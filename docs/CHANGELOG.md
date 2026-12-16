@@ -7,8 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-16
-
 ### Changed
 
 - **Upload form opens in a deferred modal** (REQ-UI-001 modals rule 8). The list page's *Upload a document* action is
