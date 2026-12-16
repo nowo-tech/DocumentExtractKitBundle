@@ -43,6 +43,13 @@ final class TempScratchFiles implements ScratchFilesInterface
         return $path;
     }
 
+    public int $sweeps = 0;
+
+    public function sweep(): void
+    {
+        ++$this->sweeps;
+    }
+
     public function remove(string $path): void
     {
         $this->removed[] = $path;

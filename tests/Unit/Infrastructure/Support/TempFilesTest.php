@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Support;
 
 use LogicException;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\ScratchJanitor;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -27,7 +28,10 @@ use function preg_quote;
 use function rewind;
 use function rmdir;
 use function rtrim;
+use function symlink;
 use function sys_get_temp_dir;
+use function time;
+use function touch;
 use function unlink;
 
 /**
@@ -35,6 +39,7 @@ use function unlink;
  * work directory checks, safe removal.
  */
 #[CoversClass(TempFiles::class)]
+#[CoversClass(ScratchJanitor::class)]
 final class TempFilesTest extends TestCase
 {
     private string $base;
@@ -205,6 +210,73 @@ final class TempFilesTest extends TestCase
         self::assertStringStartsWith(rtrim(sys_get_temp_dir(), '/') . '/nowo-dxs-', $path);
         $temp->remove($path);
         self::assertDirectoryDoesNotExist(dirname($path));
+    }
+
+    /**
+     * ZLA-v3-L-1: a run that died (fatal error) before its cleanup leaves its directories; the next run sweeps the
+     * stale ones, and only those that are ours.
+     */
+    public function testSweepRemovesStaleDirectoriesOnly(): void
+    {
+        $temp = new TempFiles($this->base, 600);
+        mkdir($this->base, 0700);
+        $stale = [$this->base . '/nowo-dx-0123456789abcdef', $this->base . '/nowo-dxs-fedcba9876543210'];
+        $fresh = $this->base . '/nowo-dxs-00000000000000ff';
+        $other = $this->base . '/nowo-dx-not-ours';
+        foreach ([...$stale, $fresh, $other] as $dir) {
+            mkdir($dir, 0700);
+            file_put_contents($dir . '/source', 'secret');
+        }
+        symlink($this->base . '/nowo-dx-0123456789abcdef/source', $this->base . '/nowo-dx-0123456789abcdef/link');
+        foreach ([...$stale, $other] as $dir) {
+            touch($dir, time() - 601);
+        }
+
+        $temp->sweep();
+
+        foreach ($stale as $dir) {
+            self::assertDirectoryDoesNotExist($dir);
+        }
+        self::assertFileExists($fresh . '/source', 'younger than the stale age');
+        self::assertFileExists($other . '/source', 'not a name of ours');
+        (new TempFiles($this->base . '-missing'))->sweep();
+    }
+
+    public function testTheJanitorTracksLiveDirectoriesUntilTheyAreRemoved(): void
+    {
+        $temp   = new TempFiles($this->base);
+        $stream = fopen('php://memory', 'r+');
+        self::assertIsResource($stream);
+        fwrite($stream, 'x');
+        rewind($stream);
+        $path = $temp->fromStream($stream);
+        fclose($stream);
+        $dir = dirname($path);
+
+        self::assertTrue(ScratchJanitor::tracks($dir));
+        $temp->remove($path);
+        self::assertFalse(ScratchJanitor::tracks($dir));
+
+        $inside = null;
+        $temp->with('x', 'pdf', static function (string $file, string $d) use (&$inside): void {
+            $inside = ScratchJanitor::tracks($d);
+        });
+        self::assertTrue($inside);
+    }
+
+    public function testTheShutdownCleanupRemovesWhatAFatalErrorLeft(): void
+    {
+        $temp   = new TempFiles($this->base);
+        $stream = fopen('php://memory', 'r+');
+        self::assertIsResource($stream);
+        $path = $temp->fromStream($stream);
+        fclose($stream);
+
+        ScratchJanitor::cleanup();
+
+        self::assertDirectoryDoesNotExist(dirname($path));
+        self::assertFalse(ScratchJanitor::tracks(dirname($path)));
+        ScratchJanitor::purge($this->base . '/missing');
     }
 
     public function testRemoveIgnoresFilesOutsideItsOwnCopies(): void

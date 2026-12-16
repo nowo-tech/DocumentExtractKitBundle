@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Engine;
 
+use Closure;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageCopier;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
 use function array_slice;
 use function bin2hex;
 use function count;
@@ -19,16 +23,17 @@ use function file_put_contents;
 use function is_dir;
 use function is_file;
 use function is_string;
-use function mkdir;
 use function random_bytes;
 use function rmdir;
-use function str_replace;
+use function str_repeat;
 use function sys_get_temp_dir;
 use function unlink;
+use function usleep;
 
 /**
- * pdfseparate + pdfunite through a scripted runner: arguments, every failure answers null, the result is a private
- * scratch copy; the work directory of the call is removed.
+ * pdfseparate page by page + pdfunite through a scripted runner: arguments and file size caps, the running total,
+ * the page-object check, which failures are transient; the result is a private scratch copy and the work directory
+ * of the call is removed.
  */
 #[CoversClass(PopplerPageCopier::class)]
 final class PopplerPageCopierTest extends TestCase
@@ -50,102 +55,166 @@ final class PopplerPageCopierTest extends TestCase
         @rmdir($this->work);
     }
 
-    public function testSeparatesTheCountedPagesAndJoinsThemIntoAScratchCopy(): void
+    public function testSeparatesEachCountedPageAndJoinsThemIntoAScratchCopy(): void
     {
-        $runner = new FakeCommandRunner([
-            static function (array $command): CommandResult {
-                $pattern = $command[6];
-                for ($page = 1; $page <= 2; ++$page) {
-                    file_put_contents(str_replace('%d', (string) $page, $pattern), 'page ' . $page);
-                }
+        $runner = new FakeCommandRunner([self::page('p1'), self::page('p2'), self::join('/Type /Page /Type /Page')]);
+        $temp   = new TempFiles($this->work);
 
-                return new CommandResult(0, '');
-            },
-            static function (array $command): CommandResult {
-                file_put_contents($command[count($command) - 1], 'joined');
+        $copy = (new PopplerPageCopier($runner, $temp, '/opt/pdfseparate', '/opt/pdfunite', 12.0, 4.0))->firstPages($this->source, 2, 1000000);
 
-                return new CommandResult(0, '');
-            },
-        ]);
-        $temp = new TempFiles($this->work);
-
-        $copy = (new PopplerPageCopier($runner, $temp, '/opt/pdfseparate', '/opt/pdfunite', 12.0, 4.0))->firstPages($this->source, 2);
-
-        self::assertNotNull($copy);
-        self::assertSame('joined', file_get_contents($copy));
-        [$separate, $unite] = $runner->calls;
-        $dir                = dirname($separate['command'][5]);
-        self::assertSame(['/opt/pdfseparate', '-f', '1', '-l', '2', $dir . '/input.pdf', $dir . '/page-%d.pdf'], $separate['command']);
+        self::assertIsString($copy);
+        self::assertSame('/Type /Page /Type /Page', file_get_contents($copy));
+        [$first, $second, $unite] = $runner->calls;
+        $dir                      = dirname($first['command'][5]);
+        $limit                    = 13 + PdfPageCopierInterface::SLACK_BYTES;
+        self::assertSame(['/opt/pdfseparate', '-f', '1', '-l', '1', $dir . '/input.pdf', $dir . '/page-1.pdf'], $first['command']);
+        self::assertSame(['/opt/pdfseparate', '-f', '2', '-l', '2', $dir . '/input.pdf', $dir . '/page-2.pdf'], $second['command']);
         self::assertSame(['/opt/pdfunite', $dir . '/page-1.pdf', $dir . '/page-2.pdf', $dir . '/first-pages.pdf'], $unite['command']);
-        self::assertSame([12.0, 4.0], [$separate['timeout'], $separate['idle']]);
+        self::assertSame([$limit + 1, $limit - 1, $limit + 1], array_column($runner->calls, 'fsize'), 'each program capped at what is left, plus the byte that shows an overflow');
+        self::assertLessThanOrEqual(12.0, $first['timeout']);
+        self::assertLessThanOrEqual(4.0, $first['idle']);
+        self::assertSame([12.0, 4.0], [$unite['timeout'], $unite['idle']]);
         self::assertFalse(is_dir($dir), 'the call directory is removed');
         $temp->remove($copy);
         self::assertFalse(is_file($copy));
     }
 
-    public function testAtLeastOnePageWithTheDefaults(): void
+    public function testAtLeastOnePageWithTheDefaultsAndTheByteCapWins(): void
     {
         $runner = new FakeCommandRunner([new CommandResult(1, '')]);
 
-        self::assertNull((new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 0));
+        self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 0, 100));
         self::assertSame(['/usr/bin/pdfseparate', '-f', '1', '-l', '1'], array_slice($runner->calls[0]['command'], 0, 5));
-        self::assertSame(30.0, $runner->calls[0]['timeout']);
+        self::assertSame(101, $runner->calls[0]['fsize'], 'max_bytes below source + slack');
+        self::assertLessThanOrEqual(30.0, $runner->calls[0]['timeout']);
     }
 
-    public function testAMissingPageIsNull(): void
+    /**
+     * ZLA-v3-L-1: a shared resource copied into every page makes the pages add up past the allowance: refused as
+     * soon as the running total is over it, before the next page or the join runs.
+     */
+    public function testTheRunningTotalOfThePagesIsBounded(): void
     {
-        $runner = new FakeCommandRunner([new CommandResult(0, '')]);
+        $runner = new FakeCommandRunner([self::page(str_repeat('x', 60)), self::page(str_repeat('x', 60))]);
 
-        self::assertNull((new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1));
-        self::assertCount(1, $runner->calls, 'nothing to join');
+        self::assertSame(PdfCopyFailure::TooLarge, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 3, 100));
+        self::assertCount(2, $runner->calls);
+        self::assertSame([101, 41], array_column($runner->calls, 'fsize'));
     }
 
-    public function testAFailedJoinIsNull(): void
+    public function testAPageStoppedAtTheFileSizeCapIsTooLarge(): void
     {
-        $split = static function (array $command): CommandResult {
-            file_put_contents(str_replace('%d', '1', is_string($command[6]) ? $command[6] : ''), 'page');
+        // What the system leaves when prlimit --fsize stops the program: the capped bytes and a failure.
+        $runner = new FakeCommandRunner([static function (array $command): CommandResult {
+            file_put_contents(self::arg($command, 6), str_repeat('x', 101));
 
-            return new CommandResult(0, '');
-        };
+            return new CommandResult(153, '');
+        }]);
 
-        self::assertNull((new PopplerPageCopier(new FakeCommandRunner([$split, new CommandResult(1, '')]), new TempFiles($this->work)))->firstPages($this->source, 1));
-        self::assertNull((new PopplerPageCopier(new FakeCommandRunner([$split, new CommandResult(0, '')]), new TempFiles($this->work)))->firstPages($this->source, 1), 'exit 0 without the file');
+        self::assertSame(PdfCopyFailure::TooLarge, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1, 100));
     }
 
-    public function testTheJoinedFileMustBeReadable(): void
+    public function testTheJoinedCopyIsBounded(): void
     {
-        $runner = new FakeCommandRunner([
-            static function (array $command): CommandResult {
-                file_put_contents(str_replace('%d', '1', $command[6]), 'page');
+        $runner = new FakeCommandRunner([self::page('p'), self::join(str_repeat('x', 101))]);
 
-                return new CommandResult(0, '');
-            },
-            static function (array $command): CommandResult {
-                // A directory where the joined file should be: is_file() is false.
-                mkdir($command[count($command) - 1]);
-
-                return new CommandResult(0, '');
-            },
-        ]);
-
-        self::assertNull((new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1));
-        $out = $runner->calls[1]['command'][2];
-        @rmdir($out);
-        @rmdir(dirname($out));
+        self::assertSame(PdfCopyFailure::TooLarge, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1, 100));
     }
 
-    public function testAnUnreadableSourceOrWorkDirectoryIsNull(): void
+    /**
+     * ZLA-v3-I-1: pages reachable from another reference are copied along; the copy must hold the counted ones only.
+     */
+    public function testTheCopyMustHoldExactlyTheCountedPageObjects(): void
     {
+        $runner = new FakeCommandRunner([self::page('p'), self::join('/Type /Page /Type /Page')]);
+
+        self::assertSame(PdfCopyFailure::PageCount, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+    }
+
+    public function testBrokenFilesAndMissingPagesAreRefused(): void
+    {
+        $missing = new FakeCommandRunner([new CommandResult(0, '')]);
+        self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($missing, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+        self::assertCount(1, $missing->calls, 'nothing to join');
+
+        $join = new FakeCommandRunner([self::page('p'), new CommandResult(1, '')]);
+        self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($join, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+
+        $noFile = new FakeCommandRunner([self::page('p'), new CommandResult(0, '')]);
+        self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($noFile, new TempFiles($this->work)))->firstPages($this->source, 1, 1000), 'exit 0 without the file');
+    }
+
+    /**
+     * ZLA-v3-I-2: what a later attempt may fix is transient.
+     */
+    public function testTimeoutsToolsThatDoNotStartAndTheWorkDirectoryAreTransient(): void
+    {
+        $timeout = new FakeCommandRunner([new CommandResult(null, '', true)]);
+        self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($timeout, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+
+        $start = new FakeCommandRunner([self::page('p'), new CommandResult(null, '')]);
+        self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($start, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+
+        self::assertTrue(PdfCopyFailure::Unavailable->isTransient());
+        self::assertFalse(PdfCopyFailure::TooLarge->isTransient());
+
         $runner = new FakeCommandRunner();
-        self::assertNull((new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source . '.missing', 1));
-
+        self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source . '.missing', 1, 1000));
         $blocker = sys_get_temp_dir() . '/dx-cutfile-' . bin2hex(random_bytes(6));
         file_put_contents($blocker, 'x');
         try {
-            self::assertNull((new PopplerPageCopier($runner, new TempFiles($blocker . '/sub')))->firstPages($this->source, 1));
+            self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($runner, new TempFiles($blocker . '/sub')))->firstPages($this->source, 1, 1000));
         } finally {
             unlink($blocker);
         }
         self::assertSame([], $runner->calls);
+    }
+
+    public function testThePagesShareOneDeadline(): void
+    {
+        $slow = static function (array $command): CommandResult {
+            usleep(20000);
+            file_put_contents(self::arg($command, 6), 'p');
+
+            return new CommandResult(0, '');
+        };
+        $runner = new FakeCommandRunner([$slow, $slow]);
+
+        self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($runner, new TempFiles($this->work), timeout: 0.01))->firstPages($this->source, 2, 1000));
+        self::assertCount(1, $runner->calls, 'no time left for the second page');
+    }
+
+    /**
+     * A runner step that writes `$bytes` as the page file named by the pdfseparate command.
+     */
+    private static function page(string $bytes): Closure
+    {
+        return static function (array $command) use ($bytes): CommandResult {
+            file_put_contents(self::arg($command, 6), $bytes);
+
+            return new CommandResult(0, '');
+        };
+    }
+
+    /**
+     * A runner step that writes `$bytes` as the joined file (the last pdfunite argument).
+     */
+    private static function join(string $bytes): Closure
+    {
+        return static function (array $command) use ($bytes): CommandResult {
+            file_put_contents(self::arg($command, count($command) - 1), $bytes);
+
+            return new CommandResult(0, '');
+        };
+    }
+
+    /**
+     * @param array<mixed> $command
+     */
+    private static function arg(array $command, int $index): string
+    {
+        $value = $command[$index] ?? null;
+
+        return is_string($value) ? $value : '';
     }
 }

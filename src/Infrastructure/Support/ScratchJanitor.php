@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Infrastructure\Support;
+
+use function array_keys;
+use function glob;
+use function is_dir;
+use function is_file;
+use function is_link;
+use function register_shutdown_function;
+use function rmdir;
+use function unlink;
+
+/**
+ * Removes the private directories of {@see TempFiles} that a fatal error (memory exhausted, a killed worker) left
+ * behind: every live directory is tracked until it is removed, and one shutdown function, registered once per
+ * process, removes whatever is still tracked. The list only holds directories in use, so it stays empty between
+ * documents in a long-running worker (FrankenPHP, Messenger).
+ */
+final class ScratchJanitor
+{
+    // @igor-ignore - process-wide list of live temporary directories, emptied as each one is removed (bounded, no request data)
+    /** @var array<string, true> directories created and not removed yet */
+    private static array $live = []; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
+
+    // @igor-ignore - set once per process when the shutdown cleanup is registered
+    private static bool $registered = false; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
+
+    /**
+     * Tracks a directory just created.
+     */
+    public static function track(string $dir): void
+    {
+        if (!self::$registered) {
+            register_shutdown_function(self::cleanup(...));
+            self::$registered = true;
+        }
+        self::$live[$dir] = true;
+    }
+
+    /**
+     * Removes a directory and the regular files in it (links are removed, never followed), and stops tracking it.
+     */
+    public static function purge(string $dir): void
+    {
+        unset(self::$live[$dir]);
+        if (is_link($dir) || !is_dir($dir)) {
+            return;
+        }
+        foreach (glob($dir . '/*') ?: [] as $entry) {
+            if (is_link($entry) || is_file($entry)) {
+                @unlink($entry);
+            }
+        }
+        @rmdir($dir);
+    }
+
+    /**
+     * Removes every tracked directory (the shutdown function).
+     */
+    public static function cleanup(): void
+    {
+        foreach (array_keys(self::$live) as $dir) {
+            self::purge($dir);
+        }
+    }
+
+    /**
+     * Whether a directory is tracked.
+     */
+    public static function tracks(string $dir): bool
+    {
+        return isset(self::$live[$dir]);
+    }
+}

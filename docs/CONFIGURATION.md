@@ -106,7 +106,7 @@ nowo_document_extract_kit:
         pdf_pages:                      # cuts a PDF to the counted pages before any remote call (no PDF goes remote without them)
             pdfseparate: /usr/bin/pdfseparate   # env-only (poppler-utils)
             pdfunite: /usr/bin/pdfunite         # env-only (poppler-utils)
-            timeout: 30.0               # seconds per command, 1..600
+            timeout: 30.0               # seconds for all the pages together, and again for the join, 1..600
             idle_timeout: 30.0          # seconds, 1..600
         pdf_text:
             binary: /usr/bin/pdftotext  # env-only

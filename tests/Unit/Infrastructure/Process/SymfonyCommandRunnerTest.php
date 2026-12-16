@@ -95,12 +95,16 @@ final class SymfonyCommandRunnerTest extends TestCase
         try {
             $wrapped = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 268435456))->run(['/bin/echo', 'a b'], 5.0, 5.0);
             $off     = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 0))->run(['/bin/echo', 'plain'], 5.0, 5.0);
+            $both    = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 268435456))->run(['/bin/echo', 'x'], 5.0, 5.0, 4096);
+            $fsize   = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 0))->run(['/bin/echo', 'y'], 5.0, 5.0, 4096);
         } finally {
             unlink($prlimit);
         }
 
         self::assertSame("--as=268435456 -- /bin/echo a b\n", $wrapped->output);
         self::assertSame("plain\n", $off->output);
+        self::assertSame("--as=268435456 --fsize=4096 -- /bin/echo x\n", $both->output);
+        self::assertSame("--fsize=4096 -- /bin/echo y\n", $fsize->output);
     }
 
     public function testRunsWithoutTheLimitWhenPrlimitIsMissing(): void
@@ -108,9 +112,12 @@ final class SymfonyCommandRunnerTest extends TestCase
         $logger = new RecordingLogger();
         $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 268435456, $logger))->run(['/bin/echo', 'free'], 5.0, 5.0);
         (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 0, $logger))->run(['/bin/echo', 'no limit asked'], 5.0, 5.0);
+        $capped = (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 0, $logger))->run(['/bin/echo', 'size cap asked'], 5.0, 5.0, 4096);
 
         self::assertSame("free\n", $result->output);
-        self::assertSame(['warning: Document extract: prlimit is not installed, an external program runs without engines.memory_limit; see nowo:document-extract:engines.'], $logger->lines());
+        self::assertSame("size cap asked\n", $capped->output);
+        $warning = 'warning: Document extract: prlimit is not installed, an external program runs without engines.memory_limit or its file size cap; see nowo:document-extract:engines.';
+        self::assertSame([$warning, $warning], $logger->lines());
     }
 
     public function testTheRealPrlimitCapsTheAddressSpace(): void
@@ -122,5 +129,22 @@ final class SymfonyCommandRunnerTest extends TestCase
         $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/usr/bin/prlimit', 268435456))->run(['/bin/sh', '-c', 'ulimit -v'], 5.0, 5.0);
 
         self::assertSame("262144\n", $result->output);
+    }
+
+    public function testTheRealPrlimitStopsAProgramWritingMoreThanTheFileSizeCap(): void
+    {
+        if (!is_executable('/usr/bin/prlimit')) {
+            self::markTestSkipped('prlimit (util-linux) is not installed.');
+        }
+        $file = sys_get_temp_dir() . '/dx-fsize-' . bin2hex(random_bytes(6));
+        try {
+            $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/usr/bin/prlimit'))->run(['/bin/dd', 'if=/dev/zero', 'of=' . $file, 'bs=1024', 'count=64'], 5.0, 5.0, 8192);
+            clearstatcache();
+
+            self::assertFalse($result->succeeded());
+            self::assertLessThanOrEqual(8192, (int) @filesize($file));
+        } finally {
+            @unlink($file);
+        }
     }
 }

@@ -233,7 +233,7 @@ final class ServiceDefinitions
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
-        self::engines($container, $config['engines'], $logger);
+        self::engines($container, $config['engines'], $logger, $config['routing']['processing_lease']);
         $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
 
         $container->setDefinition(JsonExportFormatter::class, (new Definition(JsonExportFormatter::class))->addTag(self::FORMATTER_TAG));
@@ -429,11 +429,13 @@ final class ServiceDefinitions
      * The built-in engines.
      *
      * @param Engines $engines
+     * @param int $lease routing.processing_lease, seconds
      */
-    private static function engines(ContainerBuilder $container, array $engines, Reference $logger): void
+    private static function engines(ContainerBuilder $container, array $engines, Reference $logger, int $lease): void
     {
         $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : null;
-        $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
+        // A private directory older than twice the processing lease belongs to a run that died: sweep() removes it.
+        $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir, 2 * $lease]));
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
         $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/'), $engines['prlimit'], $engines['memory_limit'], $logger]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);

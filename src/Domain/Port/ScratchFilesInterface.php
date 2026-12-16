@@ -24,4 +24,9 @@ interface ScratchFilesInterface
      * Removes a copy made by {@see self::fromStream()}; a missing file is not an error.
      */
     public function remove(string $path): void;
+
+    /**
+     * Removes the private files a run that died left behind (older than any run may last). Called before each run.
+     */
+    public function sweep(): void;
 }

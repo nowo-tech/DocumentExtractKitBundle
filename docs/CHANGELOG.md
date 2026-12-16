@@ -122,10 +122,15 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   count) is an unknown count, never trusted by position. The count drives `intake.max_pages`, `remote.max_pages`, the
   daily page cap and the token estimate. `nowo:document-extract:engines --check` fails when `pdfinfo`, `pdftotext`,
   `pdftoppm`, `tesseract` or (with a memory limit) `prlimit` is missing; without `prlimit` every run logs a warning.
-- A remote engine receives the PDF rebuilt from the counted pages (`engines.pdf_pages`: `pdfseparate` + `pdfunite`),
-  never the original, so a page tree claiming fewer pages than it holds cannot send more pages than were counted,
-  capped and paid for; without the copy no remote engine runs (`remote_call` denied `pdf_copy`). The processing lease
-  check adds twice `pdf_pages.timeout` when the Claude engine is on.
+- A remote engine receives the PDF rebuilt page by page from the counted pages (`engines.pdf_pages`: `pdfseparate` +
+  `pdfunite`), never the original, so a page tree claiming fewer pages than it holds cannot send more pages than were
+  counted, capped and paid for. The copy must hold exactly the counted page objects and stay within `intake.max_bytes`
+  and its source size plus 512 KiB, bounded while it is written (`prlimit --fsize`, running total per page); otherwise
+  no remote engine runs (`remote_call` denied `pdf_copy`, `remote_skipped` = `pdf_copy`). A copy that timed out is
+  retried like an unavailable engine. The processing lease check adds twice `pdf_pages.timeout` when the Claude
+  engine is on. `CommandRunnerInterface::run()` takes an optional file size cap.
+- Scratch files are removed even after a fatal error (shutdown cleanup of the live private directories) and each run
+  first sweeps private directories older than twice `routing.processing_lease` (`ScratchFilesInterface::sweep()`).
 - Maintenance and erasure read and write metadata only: a row whose extracted data cannot be decrypted never stops a
   run, and is still purged, re-queued, unlinked or erased (its party candidates are dropped unread). Erasing a host
   record also removes it from the party candidates of every document of the tenant; erasing the placeholder actor

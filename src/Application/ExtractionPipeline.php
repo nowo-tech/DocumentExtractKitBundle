@@ -27,6 +27,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
@@ -245,6 +246,9 @@ final readonly class ExtractionPipeline
         if ($doc->isSourcePurged()) {
             return ['status' => ExtractionStatus::Failed, 'failure' => 'source_purged'];
         }
+        // Files a run that died (a fatal error) left behind go first.
+        // @igor-ignore - ScratchFilesInterface::sweep() deletes stale temporary files on disk; the service holds no per-request state.
+        $this->scratch->sweep();
         $stream = null;
         $path   = null;
         try {
@@ -286,17 +290,17 @@ final readonly class ExtractionPipeline
     }
 
     /**
-     * The PDF cut to its counted pages for a remote engine: made once per run (`$copy`: null not tried yet, false
-     * failed, else the scratch path); false when it cannot be made, or when no page copier is configured.
+     * The PDF cut to its counted pages for a remote engine: made once per run (`$copy`: null not tried yet, else the
+     * scratch path or why there is none); {@see PdfCopyFailure::Broken} when no page copier is configured.
      *
-     * @param-out false|string $copy
+     * @param-out PdfCopyFailure|string $copy
      */
-    private function remoteCopy(ExtractionInput $input, string|false|null &$copy): string|false
+    private function remoteCopy(ExtractionInput $input, string|PdfCopyFailure|null &$copy): string|PdfCopyFailure
     {
         if ($copy === null) {
-            $copy = $this->pdfPages?->firstPages($input->path, $input->pages) ?? false;
-            if ($copy === false) {
-                $this->logger->warning('Document extract: the PDF could not be cut to its counted pages; remote engines are skipped.', ['document_id' => $input->documentId->value]);
+            $copy = $this->pdfPages?->firstPages($input->path, $input->pages, $this->settings->maxBytes($input->tenant)) ?? PdfCopyFailure::Broken;
+            if ($copy instanceof PdfCopyFailure) {
+                $this->logger->warning('Document extract: the PDF could not be cut to its counted pages; remote engines are skipped.', ['document_id' => $input->documentId->value, 'reason' => $copy->value, 'transient' => $copy->isTransient()]);
             }
         }
 
@@ -306,17 +310,18 @@ final readonly class ExtractionPipeline
     /**
      * The engine loop of {@see self::cascade()}.
      *
-     * @param-out false|string|null $copy
+     * @param-out PdfCopyFailure|string|null $copy
      *
      * @return Outcome
      */
-    private function tryEngines(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input, string|false|null &$copy): array
+    private function tryEngines(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input, string|PdfCopyFailure|null &$copy): array
     {
         $doc       = $claim->doc;
         $accept    = $this->settings->acceptConfidence($doc->tenant);
         $best      = null;
         $transient = false;
         $denial    = null;
+        $skipped   = null;
         foreach ($this->engines->all() as $engine) {
             if (!$engine->isAvailable($doc->tenant) || !$engine->supports($input, $type)) {
                 continue;
@@ -332,9 +337,13 @@ final readonly class ExtractionPipeline
                 }
                 // A remote engine gets the PDF rebuilt from the pages that were counted (and capped, and paid for),
                 // never the original: a page tree claiming fewer pages than it holds cannot smuggle the rest out.
-                if ($input->isPdf() && $this->remoteCopy($input, $copy) === false) {
+                // A copy that timed out or could not be written is retried like an unavailable engine; a refused one
+                // (too large, hidden pages, broken) is final. Either way the reviewer sees why no remote engine ran.
+                if ($input->isPdf() && ($failure = $this->remoteCopy($input, $copy)) instanceof PdfCopyFailure) {
                     $this->release($decision);
-                    $this->audit->record(AuditEntry::REMOTE_CALL, AuditEntry::OUTCOME_DENIED, $input->tenant, $input->actor, $input->documentId, 'pdf_copy', ['engine' => $engine->name()]);
+                    $this->audit->record(AuditEntry::REMOTE_CALL, AuditEntry::OUTCOME_DENIED, $input->tenant, $input->actor, $input->documentId, 'pdf_copy', ['engine' => $engine->name(), 'copy' => $failure->value]);
+                    $skipped   = 'pdf_copy';
+                    $transient = $transient || $failure->isTransient();
                     continue;
                 }
                 try {
@@ -386,18 +395,18 @@ final readonly class ExtractionPipeline
                 'region'           => $best->region,
                 'retention'        => $best->retention,
                 'failure'          => null,
-                'remoteSkipped'    => $denial?->reason,
+                'remoteSkipped'    => $denial?->reason ?? $skipped,
                 'remoteRetryAfter' => $denial?->retryAfter,
             ];
         }
         if ($transient) {
-            return $this->retryOrFail($doc, 'engine_unavailable');
+            return [...$this->retryOrFail($doc, 'engine_unavailable'), 'remoteSkipped' => $skipped];
         }
         if ($denial instanceof BudgetDecision) {
             return ['status' => ExtractionStatus::Deferred, 'failure' => 'budget', 'retryAfter' => $denial->retryAfter, 'attempts' => $doc->attempts - 1];
         }
 
-        return ['status' => ExtractionStatus::Failed, 'failure' => 'no_engine'];
+        return ['status' => ExtractionStatus::Failed, 'failure' => 'no_engine', 'remoteSkipped' => $skipped];
     }
 
     /**

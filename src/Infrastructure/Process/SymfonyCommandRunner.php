@@ -16,8 +16,8 @@ use function is_executable;
  * {@see CommandRunnerInterface} on symfony/process: argument list (no shell), the PHP process environment plus
  * `OMP_THREAD_LIMIT=1` (one OCR thread per call) and `LC_ALL=C.UTF-8`, total and idle timeouts (REQ-RUNTIME-001).
  * With a memory limit and an executable `prlimit` (util-linux), every program runs under `prlimit --as=<bytes>`: an
- * address-space cap, so a decompression bomb ends the program instead of the host's memory. Without `prlimit` the
- * program still runs (uncapped) and every run logs a warning.
+ * address-space cap, so a decompression bomb ends the program instead of the host's memory; a run with a file size
+ * cap adds `--fsize=<bytes>`. Without `prlimit` the program still runs (uncapped) and every capped run logs a warning.
  */
 final readonly class SymfonyCommandRunner implements CommandRunnerInterface
 {
@@ -34,13 +34,20 @@ final readonly class SymfonyCommandRunner implements CommandRunnerInterface
     /**
      * {@inheritDoc}
      */
-    public function run(array $command, float $timeout, float $idleTimeout): CommandResult
+    public function run(array $command, float $timeout, float $idleTimeout, int $maxFileBytes = 0): CommandResult
     {
+        $limits = [];
         if ($this->memoryLimit > 0) {
+            $limits[] = '--as=' . $this->memoryLimit;
+        }
+        if ($maxFileBytes > 0) {
+            $limits[] = '--fsize=' . $maxFileBytes;
+        }
+        if ($limits !== []) {
             if (is_executable($this->prlimit)) {
-                $command = [$this->prlimit, '--as=' . $this->memoryLimit, '--', ...$command];
+                $command = [$this->prlimit, ...$limits, '--', ...$command];
             } else {
-                $this->logger->warning('Document extract: prlimit is not installed, an external program runs without engines.memory_limit; see nowo:document-extract:engines.');
+                $this->logger->warning('Document extract: prlimit is not installed, an external program runs without engines.memory_limit or its file size cap; see nowo:document-extract:engines.');
             }
         }
         $process = new Process($command, $this->workDir, ['OMP_THREAD_LIMIT' => '1', 'LC_ALL' => 'C.UTF-8'], null, $timeout);

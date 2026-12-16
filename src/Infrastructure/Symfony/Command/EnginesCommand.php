@@ -36,7 +36,7 @@ final class EnginesCommand extends Command
         'pdftotext'   => 'text layer of PDFs (missing: the pdf_text engine is unavailable)',
         'pdftoppm'    => 'renders PDF pages for OCR (missing: no OCR of PDFs)',
         'tesseract'   => 'OCR of images and scanned PDFs (missing: the tesseract engine is unavailable)',
-        'prlimit'     => 'applies engines.memory_limit (missing: programs run uncapped, a warning is logged)',
+        'prlimit'     => 'applies engines.memory_limit and the size cap of the PDF copy (missing: programs run uncapped, a warning is logged)',
     ];
 
     /**

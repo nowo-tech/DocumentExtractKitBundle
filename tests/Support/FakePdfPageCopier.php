@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Support;
 
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use RuntimeException;
 
@@ -19,22 +20,22 @@ use function rewind;
  */
 final class FakePdfPageCopier implements PdfPageCopierInterface
 {
-    /** @var list<array{string, int}> path and page count of every call */
+    /** @var list<array{string, int, int}> path, page count and byte cap of every call */
     public array $calls = [];
 
-    public function __construct(private readonly TempScratchFiles $scratch, public bool $fails = false)
+    public function __construct(private readonly TempScratchFiles $scratch, public ?PdfCopyFailure $fails = null)
     {
     }
 
-    public function firstPages(string $path, int $pages): ?string
+    public function firstPages(string $path, int $pages, int $maxBytes): string|PdfCopyFailure
     {
-        $this->calls[] = [$path, $pages];
-        if ($this->fails) {
-            return null;
+        $this->calls[] = [$path, $pages, $maxBytes];
+        if ($this->fails instanceof PdfCopyFailure) {
+            return $this->fails;
         }
         $stream = fopen('php://memory', 'r+');
         if ($stream === false) {
-            return null;
+            return PdfCopyFailure::Unavailable;
         }
         try {
             fwrite($stream, 'first ' . $pages . ' pages of ' . file_get_contents($path));
@@ -42,7 +43,7 @@ final class FakePdfPageCopier implements PdfPageCopierInterface
 
             return $this->scratch->fromStream($stream);
         } catch (RuntimeException) {
-            return null;
+            return PdfCopyFailure::Unavailable;
         } finally {
             fclose($stream);
         }
