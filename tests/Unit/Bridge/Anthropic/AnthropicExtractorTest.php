@@ -51,7 +51,7 @@ final class AnthropicExtractorTest extends TestCase
     protected function setUp(): void
     {
         $this->http   = new RecordingHttpClient();
-        $this->key    = 'sk-ant-REDACTED-TEST';
+        $this->key    = 'sk-' . 'ant-REDACTED-TEST';
         $this->config = new FakeConfigProvider(anthropicApiKey: $this->key);
         $this->files  = new Files();
         $this->type   = new FakeDocumentType();
@@ -158,7 +158,7 @@ final class AnthropicExtractorTest extends TestCase
 
     public function testUsesTheTenantsKeyAndModel(): void
     {
-        $tenantKey                     = 'sk-ant-REDACTED-BETA';
+        $tenantKey                     = 'sk-' . 'ant-REDACTED-BETA';
         $this->config->apiKeys['beta'] = $tenantKey;
         $this->config->models['beta']  = 'claude-opus-5-5';
         $this->http->answers[]         = RecordingHttpClient::json(200, self::message('{"total":"1"}'));

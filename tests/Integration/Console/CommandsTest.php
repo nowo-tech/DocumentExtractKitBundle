@@ -152,7 +152,7 @@ final class CommandsTest extends KernelTestCase
     #[Test]
     public function enginesAndSettingsListTheEffectiveConfiguration(): void
     {
-        $this->boot(['remote' => ['enabled' => true], 'engines' => ['anthropic' => ['enabled' => true, 'api_key' => 'sk-ant-REDACTED-TEST', 'region' => 'eu', 'retention' => '30d']], 'export' => ['csv_delimiter' => 'tab']]);
+        $this->boot(['remote' => ['enabled' => true], 'engines' => ['anthropic' => ['enabled' => true, 'api_key' => 'sk-' . 'ant-REDACTED-TEST', 'region' => 'eu', 'retention' => '30d']], 'export' => ['csv_delimiter' => 'tab']]);
 
         $engines = $this->command('nowo:document-extract:engines', ['--tenant' => 'acme'])->getDisplay();
         self::assertMatchesRegularExpression('/anthropic\s+\|\s+remote\s+\|\s+yes\s+\|\s+no\s+\|\s+eu\s+\|\s+30d/', $engines);

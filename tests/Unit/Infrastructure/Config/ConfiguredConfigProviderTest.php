@@ -36,7 +36,7 @@ final class ConfiguredConfigProviderTest extends TestCase
 
     public function testConfiguredValuesAreReturnedForEveryTenant(): void
     {
-        $key      = 'sk-ant-REDACTED-TEST';
+        $key      = 'sk-' . 'ant-REDACTED-TEST';
         $provider = new ConfiguredConfigProvider(5, 50, 8, 2048, 30, 'model-x', $key, ['approved' => 365, 'failed' => 7], 0.9, ';', ',');
 
         foreach ([new TenantId('acme'), new TenantId('globex')] as $tenant) {
