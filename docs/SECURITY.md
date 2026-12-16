@@ -165,7 +165,9 @@ mode 0600 before they are written. A configured `engines.work_dir` must belong t
 group and others, or the engines refuse to use it. Tesseract renders at most `engines.tesseract.max_pages` pages.
 
 PDF page counts come from `pdfinfo`, not from a byte pattern (pages in compressed object streams are counted), and a
-PDF whose pages cannot be counted is refused at intake (`pages`): the intake page limit, the remote page cap and the
+PDF whose pages cannot be counted is refused at intake (`pdf_unreadable`, or `pdf_inspector_missing` without
+`pdfinfo`). pdfinfo prints the Info strings (Title, Author…) verbatim before the real `Pages:` line, so an answer with
+more than one line starting with `Pages:` is an unknown count (refused), never the first or the last one: the intake page limit, the remote page cap and the
 daily page budget cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
 dimensions are read from the header and refused above `engines.tesseract.max_megapixels`, PDF pages are rendered at a
 resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), and every program runs under the

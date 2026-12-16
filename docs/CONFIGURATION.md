@@ -58,6 +58,8 @@ nowo_document_extract_kit:
     party_keys:                         # keyed search keys of party tax ids, IBANs, e-mails (data-subject search)
         enabled: false                  # off: no keys stored, party search refused
         secret: null                    # env-only, >= 32 bytes, e.g. '%env(DOCUMENT_EXTRACT_PARTY_KEY_SECRET)%'; required when enabled
+                                        # (a literal or previous secret under 32 bytes fails the container build; an env value
+                                        # fails when the container first builds the store, never at the first write)
         key_id: k1                      # stored with each key; change it with the secret when rotating
         previous: {}                    # key id => earlier env-only secret, searched (never written) after a rotation
     scanner:
@@ -429,9 +431,12 @@ and connection); the tables are mapped read-only with PHP attributes on the enti
 
 - **Page count.** Intake counts the pages of a PDF with `pdfinfo` (poppler-utils, `engines.pdf_info`), after the
   malware scan. Pages inside compressed object streams count like any other; the `/Type /Page` objects visible in the
-  raw bytes only act as a lower bound. A PDF whose pages cannot be counted (`pdfinfo` missing, too slow, a broken or
-  password-protected file) is refused with `DOCX_001` reason `pages`. That count drives `intake.max_pages`,
-  `remote.max_pages`, the daily page cap and the remote token estimate.
+  raw bytes only act as a lower bound. A PDF whose pages cannot be counted (too slow, a broken or password-protected
+  file, or an answer with more than one `Pages:` line: pdfinfo prints the document's Title and other Info strings
+  verbatim before the count, so a string with a newline could forge one) is refused with `DOCX_001` reason
+  `pdf_unreadable`; when `pdfinfo` is not installed the reason is `pdf_inspector_missing` (logged as an error; check
+  with `nowo:document-extract:engines --check`). More pages than allowed is reason `pages`. That count drives
+  `intake.max_pages`, `remote.max_pages`, the daily page cap and the remote token estimate.
 - **Pixels.** OCR reads an image only when its header (nothing decoded) says at most `tesseract.max_megapixels`
   million pixels. PDF pages are rendered at `tesseract.dpi`, lowered until the largest page (size and MediaBox read by
   `pdfinfo`) fits in `tesseract.max_megapixels`; below 72 dpi the document is refused, and `pdftoppm` is told to render
@@ -439,7 +444,7 @@ and connection); the tables are mapped read-only with PHP attributes on the enti
   `unreadable`), never retried.
 - **Memory.** With `prlimit` (util-linux) installed, every external program (`pdfinfo`, `pdftotext`, `pdftoppm`,
   `tesseract`) runs under `prlimit --as=<engines.memory_limit>` (default 1 GiB of address space). Without it the limit
-  is skipped: cap the worker's memory instead (`ulimit -v` in the service script, a container memory limit or a
+  is skipped (every run logs a warning, `nowo:document-extract:engines --check` fails): cap the worker's memory instead (`ulimit -v` in the service script, a container memory limit or a
   systemd `MemoryMax=`).
 - **Work directory.** Without `engines.work_dir`, every engine call and every source copy gets a fresh directory with a
   random name and mode 0700 directly in the system temporary directory (which must be sticky or closed to others).

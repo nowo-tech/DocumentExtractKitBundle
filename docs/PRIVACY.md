@@ -73,8 +73,8 @@ Notes:
 
 | Scope | Export | Erase |
 | --- | --- | --- |
-| `actor` (uploader or reviewer id; `--tenant`, or every tenant with `--all-tenants`) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document (each change audited); the business documents stay |
-| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others and dropped from their party candidates |
+| `actor` (uploader or reviewer id; `--tenant`, or every tenant with `--all-tenants`) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document (each change audited; an erased uploader's retry key goes too); the business documents stay. Erasure reads metadata only, so documents whose data cannot be decrypted are covered |
+| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others and dropped from the party candidates of every document of the tenant (linked or not; a document whose data cannot be decrypted loses all its candidates) |
 | `party` (tax id, IBAN or e-mail of a person who is not a host record) | The documents whose parties carry that key, with their extracted data | Not by party: erase the documents found |
 | `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted |
 | `tenant` (organisation deletion) | — | Every document of the tenant |

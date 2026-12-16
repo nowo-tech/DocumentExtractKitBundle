@@ -149,6 +149,10 @@ connection.
   `duplicateOf` names the earlier one. With `intake.reuse_duplicates: true` the earlier extraction is returned instead,
   but only when it was uploaded by the same person for the same records and is neither rejected nor failed. An upload
   never returns another uploader's document.
+- The review page shows the duplicate notice, with a link to the earlier upload, **only to a viewer who may view that
+  earlier upload**. Anyone else sees the document as a first upload: no notice at all, so the page never reveals that
+  someone else uploaded the same file (a neutral "uploaded before" notice would). `duplicateOf` itself stays on the
+  extraction for your own code.
 
 ## Processing
 
@@ -716,7 +720,7 @@ Multi-tenant hosts (`tenant.required`) pass `--tenant` to every command that has
 | `nowo:document-extract:intake` | `file`, `--type`, `--tenant`, `--actor=cli`, `--subject=type:id` (repeatable), `--idempotency-key` | Scan, store and queue a file; prints `<id> <status>` |
 | `nowo:document-extract:process` | `id` | Process a queued or due deferred document now; prints the status |
 | `nowo:document-extract:maintain` | `--stalled-minutes=30`, `--limit=500` | Purge sources and data past retention, re-queue waiting documents, forget day-old retry keys |
-| `nowo:document-extract:engines` | `--tenant` | The engines in cascade order: kind, availability, host-metered, region, retention |
+| `nowo:document-extract:engines` | `--tenant`, `--check` | The engines in cascade order (kind, availability, host-metered, region, retention), then the external programs `pdfinfo`, `pdftotext`, `pdftoppm`, `tesseract` and `prlimit` with whether each is executable; `--check` exits 1 when a needed one is missing (`prlimit` only while `engines.memory_limit` is set): a deploy or health check |
 | `nowo:document-extract:settings` | `--tenant` | Every setting with its type, default and effective value (a secret shows only whether it is set) |
 | `nowo:document-extract:export` | `type`, `format=json`, `--table=header`, `--tenant`, `--output` (`-o`) | Export approved extractions |
 | `nowo:document-extract:personal-data` | `scope` (`actor`, `subject`, `party`, `document`, `tenant`), `value`, `--erase`, `--tenant`, `--all-tenants` (actor only), `--by=cli` | Export or erase personal data (exit 1 when rows remain) |
@@ -725,7 +729,11 @@ Multi-tenant hosts (`tenant.required`) pass `--tenant` to every command that has
 bin/console nowo:document-extract:intake var/in/ticket.jpg --type=receipt --subject=expense:42
 bin/console nowo:document-extract:export invoice csv --table=lines -o var/invoice-lines.csv
 bin/console nowo:document-extract:maintain        # cron / Scheduler, e.g. every 15 minutes
+bin/console nowo:document-extract:engines --check # after a deploy: exit 1 when pdfinfo & co. are missing
 ```
+
+Without `pdfinfo` every PDF upload is refused with reason `pdf_inspector_missing` (logged as an error), never as
+"too many pages"; without `prlimit` the programs run without `engines.memory_limit` and every run logs a warning.
 
 ## Personal data (GDPR)
 
@@ -734,13 +742,17 @@ bin/console nowo:document-extract:maintain        # cron / Scheduler, e.g. every
 | Call | Scope |
 | --- | --- |
 | `export(?TenantId, ActorId)` / `eraseActor(?TenantId, ActorId, ActorId $by)` | Extractions an actor uploaded or reviewed in the tenant (`null`: every tenant, an explicit operator choice); erasure replaces the actor id with `erased` |
-| `exportSubject(TenantId, SubjectRef)` / `eraseSubject(TenantId, SubjectRef, ActorId $by)` | Documents linked to one of your records: erased when linked only to it, else unlinked |
+| `exportSubject(TenantId, SubjectRef)` / `eraseSubject(TenantId, SubjectRef, ActorId $by)` | Documents linked to one of your records: erased when linked only to it, else unlinked; the record also leaves the party candidates of every document of the tenant, linked or not |
 | `findByPartyKey(TenantId, string)` | Documents whose parties carry that tax id, IBAN or e-mail (matched by keyed hash; needs `party_keys.enabled`) |
 | `eraseDocument(TenantId, DocumentId, ActorId $by)` | One extraction and its source file |
 | `eraseTenant(TenantId, ActorId $by)` | Every extraction of a tenant (organisation deletion) |
 
 The erase calls return an `ErasureResult` (`done`, `remaining`, `isComplete()`): they loop in bounded batches of
-`PersonalData::BATCH` until nothing matches, and report rows that kept changing concurrently as `remaining`. Each erased extraction dispatches `DocumentErased`, so you drop your own links to it. From the console:
+`PersonalData::BATCH` until nothing matches, and report rows that kept changing concurrently as `remaining`. Each erased extraction dispatches `DocumentErased`, so you drop your own links to it. Erasure (like the maintenance
+command) reads and writes metadata only, so a row whose extracted data cannot be decrypted (a lost or rotated
+cipher key) is still erased or unlinked; such a row loses all its party candidates, since they cannot be filtered
+without reading them (logged with the document id and the exception class). `eraseActor` with the placeholder
+`erased` itself does nothing. From the console:
 
 ```bash
 bin/console nowo:document-extract:personal-data subject customer:77 --erase --by=dpo
@@ -771,7 +783,7 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 
 | Code | Exception | HTTP (pages) | Meaning |
 | --- | --- | --- | --- |
-| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages`, `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF), `subject`, `idempotency_key` |
+| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages` (too many), `pdf_unreadable` (broken, encrypted or ambiguous PDF), `pdf_inspector_missing` (`pdfinfo` not installed), `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF), `subject`, `idempotency_key` |
 | `DOCX_002` | `ExtractionNotFoundException` | 404 | Unknown id, or another tenant's (ids cannot be probed) |
 | `DOCX_003` | `StaleExtractionException` | 409 | Changed since loaded: reload, do not repeat |
 | `DOCX_004` | `InvalidReviewDataException` | 422 | Corrections do not fit the type (`fields` lists the paths) |
