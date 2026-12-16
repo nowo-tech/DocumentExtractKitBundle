@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16
+
 First release (0.1.0, not tagged yet). Everything below ships together; there is no earlier version to upgrade from.
 
 ### Added
