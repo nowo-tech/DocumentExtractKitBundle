@@ -49,6 +49,14 @@ final readonly class ExtractionInput
     }
 
     /**
+     * A copy reading another file (the PDF cut to its counted pages before a remote call).
+     */
+    public function withPath(string $path): self
+    {
+        return new self($this->documentId, $this->tenant, $this->actor, $this->mediaType, $path, $this->pages, $this->subjects, $this->text, $this->textConfidence);
+    }
+
+    /**
      * The document's bytes.
      *
      * @throws RuntimeException when the copy cannot be read

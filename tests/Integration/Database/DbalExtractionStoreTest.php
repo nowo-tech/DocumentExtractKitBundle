@@ -24,6 +24,7 @@ use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestPayloadCipher;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 
+use function array_keys;
 use function array_map;
 use function str_repeat;
 use function str_starts_with;
@@ -367,6 +368,8 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
             self::assertCount(2, $first->subjects);
         }
         self::assertNull($this->store->metadataOf(self::id(9)));
+        // ZLA-v2-I-2: metadata reads select the metadata columns, which with the data columns are the whole row.
+        self::assertEqualsCanonicalizing(array_keys((new ExtractionRowMapper())->toRow(self::extraction(5))), [...ExtractionRowMapper::METADATA_COLUMNS, ...ExtractionRowMapper::SECRET_COLUMNS]);
         $linked = fn (): array => array_map(static fn (Extraction $e): string => $e->id->value, $this->store->linkedTo(new TenantId('default'), new SubjectRef('customer', '7'), 10));
         self::assertSame([self::id(1)->value, self::id(2)->value], $linked());
         self::assertSame([self::id(2)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 10, self::id(1))));

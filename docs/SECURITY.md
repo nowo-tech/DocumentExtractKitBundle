@@ -167,7 +167,13 @@ group and others, or the engines refuse to use it. Tesseract renders at most `en
 PDF page counts come from `pdfinfo`, not from a byte pattern (pages in compressed object streams are counted), and a
 PDF whose pages cannot be counted is refused at intake (`pdf_unreadable`, or `pdf_inspector_missing` without
 `pdfinfo`). pdfinfo prints the Info strings (Title, Author…) verbatim before the real `Pages:` line, so an answer with
-more than one line starting with `Pages:` is an unknown count (refused), never the first or the last one: the intake page limit, the remote page cap and the
+more than one line starting with `Pages:` is an unknown count (refused), never the first or the last one. A page tree
+can still claim fewer pages than it holds (`/Count 1` over 50 `/Kids`): poppler then counts, renders and reads 1 page,
+but another reader (a remote model) might see 50. So a remote engine never receives the uploaded PDF: before any
+remote call the PDF is rebuilt from the counted pages only (`pdfseparate -f 1 -l N` and `pdfunite`, poppler-utils,
+same argument list, timeouts, memory cap and private 0700 directory as every external program). When the copy cannot
+be made (tools missing, broken file) no remote engine runs for that document (audited `remote_call` denied
+`pdf_copy`). The count, the caps, the budget and the bytes sent therefore always agree: the intake page limit, the remote page cap and the
 daily page budget cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
 dimensions are read from the header and refused above `engines.tesseract.max_megapixels`, PDF pages are rendered at a
 resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), and every program runs under the

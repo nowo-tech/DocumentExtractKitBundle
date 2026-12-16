@@ -77,6 +77,15 @@ final class PartyKeysTest extends TestCase
         new PartyKeys(self::secret('a'), 'k2', ['k1' => 'short']);
     }
 
+    public function testAPreviousKeyCannotReuseTheCurrentKeyId(): void
+    {
+        // ZLA-v2-I-1: with one merged map the previous (long) secret hid the short current one.
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('"k1" is both the current and a previous key');
+
+        new PartyKeys('short', 'k1', ['k1' => self::secret('a')]);
+    }
+
     public function testABadKeyIdFailsWhenBuilt(): void
     {
         $this->expectException(UnexpectedValueException::class);

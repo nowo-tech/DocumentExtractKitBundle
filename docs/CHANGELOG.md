@@ -122,12 +122,17 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   count) is an unknown count, never trusted by position. The count drives `intake.max_pages`, `remote.max_pages`, the
   daily page cap and the token estimate. `nowo:document-extract:engines --check` fails when `pdfinfo`, `pdftotext`,
   `pdftoppm`, `tesseract` or (with a memory limit) `prlimit` is missing; without `prlimit` every run logs a warning.
+- A remote engine receives the PDF rebuilt from the counted pages (`engines.pdf_pages`: `pdfseparate` + `pdfunite`),
+  never the original, so a page tree claiming fewer pages than it holds cannot send more pages than were counted,
+  capped and paid for; without the copy no remote engine runs (`remote_call` denied `pdf_copy`). The processing lease
+  check adds twice `pdf_pages.timeout` when the Claude engine is on.
 - Maintenance and erasure read and write metadata only: a row whose extracted data cannot be decrypted never stops a
   run, and is still purged, re-queued, unlinked or erased (its party candidates are dropped unread). Erasing a host
   record also removes it from the party candidates of every document of the tenant; erasing the placeholder actor
   `erased` does nothing; an erased uploader's retry key is cleared with the id.
 - Party-key secrets (current and previous) shorter than 32 bytes fail the container build (literal values) or the
-  first construction of the store (env values), never the first write.
+  first construction of the store (env values), never the first write; each secret is checked on its own, and a
+  `previous` entry reusing the current `key_id` is refused. Metadata reads select the metadata columns only.
 - A host budget guard's reason is stored as a bounded code (`remote_skipped` is 64 characters; free text or longer
   codes become `host_budget`); the budget reservation is released on any failure of the claim renewal.
 - The duplicate notice on the review page appears only to a viewer who may view the earlier upload; anyone else sees

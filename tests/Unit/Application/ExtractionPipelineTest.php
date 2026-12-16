@@ -33,6 +33,7 @@ use Nowo\DocumentExtractKitBundle\Tests\Support\ConfigurableTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeConfigProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeDocumentType;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakePdfPageCopier;
 use Nowo\DocumentExtractKitBundle\Tests\Support\ImmediateWriteRunner;
 use Nowo\DocumentExtractKitBundle\Tests\Support\InMemoryExtractionStore;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingAuditSink;
@@ -72,6 +73,8 @@ final class ExtractionPipelineTest extends TestCase
 
     private TempScratchFiles $scratch;
 
+    private FakePdfPageCopier $pdfPages;
+
     private FakeConfigProvider $config;
 
     private ConfigurableTenantPolicy $policy;
@@ -99,6 +102,7 @@ final class ExtractionPipelineTest extends TestCase
         $this->store    = new InMemoryExtractionStore();
         $this->sources  = new TempDirSourceFileStore();
         $this->scratch  = new TempScratchFiles();
+        $this->pdfPages = new FakePdfPageCopier($this->scratch);
         $this->config   = new FakeConfigProvider(retentionDays: 30);
         $this->policy   = new ConfigurableTenantPolicy();
         $this->budget   = new ScriptedBudgetGuard();
@@ -534,6 +538,71 @@ final class ExtractionPipelineTest extends TestCase
         self::assertSame([], $this->budget->settled);
     }
 
+    /**
+     * ZLA-v2-L-1: a remote engine reads the PDF rebuilt from the counted pages (a page tree claiming /Count 1 over 50
+     * /Kids is counted and sent as 1 page), never the original; the copy is made once and removed afterwards.
+     */
+    public function testARemoteEngineGetsThePdfCutToTheCountedPages(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true, remoteMaxPages: 5);
+        $this->seed(pages: 2, bytes: 'ORIGINAL');
+        $first = new ScriptedExtractor('cloud', EngineKind::Remote, [new EngineFailedException('timeout', false)]);
+        $read  = [];
+        $ocr   = new ScriptedExtractor('ocr', EngineKind::Local, [static function (ExtractionInput $input) use (&$read): EngineCandidate {
+            $read['ocr'] = $input->bytes();
+
+            return ScriptedExtractor::candidate(['total' => '1'], [], 0.4);
+        }]);
+        $second = new ScriptedExtractor('backup', EngineKind::Remote, [static function (ExtractionInput $input) use (&$read): EngineCandidate {
+            $read['remote'] = $input->bytes();
+
+            return ScriptedExtractor::candidate(['total' => '1'], [], 0.9);
+        }]);
+
+        self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$ocr, $first, $second])->process(SequentialIdGenerator::id(1)));
+
+        self::assertSame(['ocr' => 'ORIGINAL', 'remote' => 'first 2 pages of ORIGINAL'], $read, 'local engines read the original, remote ones the cut copy');
+        self::assertCount(1, $this->pdfPages->calls, 'cut once per run');
+        self::assertSame(2, $this->pdfPages->calls[0][1]);
+        $copy = $first->inputs[0]->path;
+        self::assertSame($copy, $second->inputs[0]->path);
+        self::assertNotSame($ocr->inputs[0]->path, $copy);
+        self::assertContains($copy, $this->scratch->removed);
+        self::assertEqualsCanonicalizing($this->scratch->created, $this->scratch->removed, 'source copy and PDF cut both removed');
+        self::assertCount(2, $this->scratch->created);
+    }
+
+    public function testAPdfThatCannotBeCutSkipsTheRemoteEngines(): void
+    {
+        $this->settings        = new Settings($this->config, remoteEnabled: true);
+        $this->pdfPages->fails = true;
+        $this->seed();
+        $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+        $other  = new ScriptedExtractor('backup', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+
+        self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$ocr, $remote, $other])->process(SequentialIdGenerator::id(1)));
+
+        self::assertSame([[], []], [$remote->inputs, $other->inputs], 'no remote call without the cut copy');
+        self::assertCount(1, $this->pdfPages->calls, 'tried once');
+        self::assertSame(['res-1', 'res-2'], $this->budget->released);
+        self::assertSame('ocr', $this->stored()->engine);
+        self::assertSame(['remote_call:allowed', 'remote_call:denied', 'remote_call:allowed', 'remote_call:denied'], $this->audit->summary());
+        self::assertSame('pdf_copy', $this->audit->entries[1]->reason);
+        self::assertContains('warning: Document extract: the PDF could not be cut to its counted pages; remote engines are skipped.', $this->logger->lines());
+    }
+
+    public function testWithoutAPageCopierNoPdfReachesARemoteEngine(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $remote   = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+        $pipeline = new ExtractionPipeline($this->store, $this->sources, $this->scratch, new DocumentTypeRegistry([new FakeDocumentType()]), new EngineRegistry([$remote]), $this->settings, $this->policy, $this->budget, new PartyMatcher($this->resolver), $this->ids, new ImmediateWriteRunner(), $this->queue, $this->events, new Auditor($this->audit), $this->clock);
+
+        self::assertSame(ExtractionStatus::Failed, $pipeline->process(SequentialIdGenerator::id(1)));
+        self::assertSame([], $remote->inputs);
+    }
+
     public function testTheClaimIsRenewedBeforeEachPaidCall(): void
     {
         $this->settings = new Settings($this->config, remoteEnabled: true);
@@ -800,6 +869,7 @@ final class ExtractionPipelineTest extends TestCase
             new Auditor($this->audit),
             $this->clock,
             $this->logger,
+            $this->pdfPages,
         );
     }
 

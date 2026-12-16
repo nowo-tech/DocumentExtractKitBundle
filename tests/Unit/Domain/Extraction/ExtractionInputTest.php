@@ -58,6 +58,15 @@ final class ExtractionInputTest extends TestCase
         self::assertNull($in->withText('x')->textConfidence);
     }
 
+    public function testWithPathKeepsEverythingElse(): void
+    {
+        $in   = $this->input()->withText('hello', 0.8);
+        $with = $in->withPath('/tmp/cut.pdf');
+        self::assertSame('/tmp/cut.pdf', $with->path);
+        self::assertNotSame($in->path, $with->path);
+        self::assertSame([$in->documentId, $in->tenant, $in->actor, $in->mediaType, $in->pages, $in->subjects, 'hello', 0.8], [$with->documentId, $with->tenant, $with->actor, $with->mediaType, $with->pages, $with->subjects, $with->text, $with->textConfidence]);
+    }
+
     public function testHasText(): void
     {
         self::assertFalse($this->input()->hasText());

@@ -38,7 +38,8 @@ final readonly class PartyKeys
      * @param array<string, string> $previous key id => secret of earlier keys, searched but never written
      *
      * @throws UnexpectedValueException when enabled with a secret (current or previous) shorter than
-     *                                  {@see self::MIN_SECRET} bytes or a key id that is not 1..16 of [A-Za-z0-9_.-]
+     *                                  {@see self::MIN_SECRET} bytes, a key id that is not 1..16 of [A-Za-z0-9_.-], or a
+     *                                  previous key with the current key id
      */
     public function __construct(
         #[SensitiveParameter]
@@ -53,10 +54,13 @@ final readonly class PartyKeys
         if (preg_match('/\A[A-Za-z0-9_.-]{1,16}\z/D', $keyId) !== 1) {
             throw new UnexpectedValueException('The party key id must be 1..16 characters of [A-Za-z0-9_.-].');
         }
-        foreach ([$keyId => (string) $secret, ...$previous] as $id => $value) {
-            if (strlen($value) < self::MIN_SECRET) {
-                throw new UnexpectedValueException('The party key secret "' . $id . '" must be at least ' . self::MIN_SECRET . ' bytes.');
-            }
+        if (isset($previous[$keyId])) {
+            throw new UnexpectedValueException('The party key id "' . $keyId . '" is both the current and a previous key.');
+        }
+        // Every secret on its own (a merged map would let a previous entry hide the current one).
+        self::checkLength($keyId, (string) $secret);
+        foreach ($previous as $id => $value) {
+            self::checkLength((string) $id, $value);
         }
     }
 
@@ -113,6 +117,18 @@ final readonly class PartyKeys
         }
 
         return $keys;
+    }
+
+    /**
+     * Fails on a secret shorter than {@see self::MIN_SECRET} bytes.
+     *
+     * @throws UnexpectedValueException
+     */
+    private static function checkLength(string $id, #[SensitiveParameter] string $secret): void
+    {
+        if (strlen($secret) < self::MIN_SECRET) {
+            throw new UnexpectedValueException('The party key secret "' . $id . '" must be at least ' . self::MIN_SECRET . ' bytes.');
+        }
     }
 
     /**

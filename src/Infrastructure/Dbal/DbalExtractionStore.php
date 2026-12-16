@@ -167,7 +167,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function metadataOf(DocumentId $id): ?Extraction
     {
-        return $this->many($this->select()->where('id = :id')->setParameter('id', $id->value), true)[0] ?? null;
+        return $this->many($this->select(true)->where('id = :id')->setParameter('id', $id->value), true)[0] ?? null;
     }
 
     /**
@@ -175,7 +175,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function linkedTo(TenantId $tenant, SubjectRef $subject, int $limit): array
     {
-        return $this->many($this->filtered($this->select(), $tenant, [], null, $subject)
+        return $this->many($this->filtered($this->select(true), $tenant, [], null, $subject)
             ->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
@@ -206,7 +206,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function dueForSourcePurge(DateTimeImmutable $now, int $limit): array
     {
-        return $this->many($this->select()
+        return $this->many($this->select(true)
             ->where('source_purged_at IS NULL')->andWhere('source_purge_after IS NOT NULL')->andWhere('source_purge_after < :now')
             ->setParameter('now', ExtractionRowMapper::date($now))
             ->orderBy('source_purge_after', 'ASC')->setMaxResults(max(1, $limit)), true);
@@ -217,7 +217,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function dueForDataPurge(DateTimeImmutable $now, int $limit): array
     {
-        return $this->many($this->select()
+        return $this->many($this->select(true)
             ->where('data_purged_at IS NULL')->andWhere('data_purge_after IS NOT NULL')->andWhere('data_purge_after < :now')
             ->setParameter('now', ExtractionRowMapper::date($now))
             ->orderBy('data_purge_after', 'ASC')->setMaxResults(max(1, $limit)), true);
@@ -228,7 +228,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function stalled(DateTimeImmutable $now, DateTimeImmutable $waitingBefore, DateTimeImmutable $leaseBefore, int $limit): array
     {
-        $qb = $this->select();
+        $qb = $this->select(true);
 
         return $this->many($qb
             ->where($qb->expr()->or(
@@ -270,7 +270,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array
     {
-        $qb = $this->select()->where('(uploaded_by = :actor OR reviewed_by = :actor)')->setParameter('actor', $actor->value);
+        $qb = $this->select(true)->where('(uploaded_by = :actor OR reviewed_by = :actor)')->setParameter('actor', $actor->value);
         if ($tenant instanceof TenantId) {
             $qb->andWhere('tenant = :tenant')->setParameter('tenant', $tenant->value);
         }
@@ -319,11 +319,12 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     }
 
     /**
-     * Base select of the extraction table.
+     * Base select of the extraction table: every column, or the metadata columns only (the extracted data is not
+     * even fetched).
      */
-    private function select(): QueryBuilder
+    private function select(bool $metadataOnly = false): QueryBuilder
     {
-        return $this->connection->createQueryBuilder()->select('*')->from($this->tables->extraction());
+        return $this->connection->createQueryBuilder()->select(...($metadataOnly ? ExtractionRowMapper::METADATA_COLUMNS : ['*']))->from($this->tables->extraction());
     }
 
     /**

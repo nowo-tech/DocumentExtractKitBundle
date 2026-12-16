@@ -54,6 +54,9 @@ final readonly class ExtractionRowMapper
     /** The encrypted JSON columns. */
     public const SECRET_COLUMNS = ['payload', 'issues', 'field_confidence', 'party_matches'];
 
+    /** Every column of the extraction table except the extracted data (metadata reads select only these). */
+    public const METADATA_COLUMNS = ['id', 'tenant', 'document_type', 'status', 'version', 'source_ref', 'media_type', 'size_bytes', 'sha256', 'pages', 'uploaded_by', 'reviewed_by', 'engine', 'model', 'confidence', 'failure', 'attempts', 'duplicate_of', 'idempotency_key', 'region', 'retention', 'remote_skipped', 'remote_retry_after', 'created_at', 'updated_at', 'reviewed_at', 'claimed_at', 'retry_after', 'source_purge_after', 'source_purged_at', 'data_purge_after', 'data_purged_at'];
+
     /** The column of each extracted-data field ({@see ExtractionStoreInterface::DATA_FIELDS}). */
     public const DATA_COLUMNS = ['payload' => 'payload', 'issues' => 'issues', 'fieldConfidence' => 'field_confidence', 'partyMatches' => 'party_matches'];
 
