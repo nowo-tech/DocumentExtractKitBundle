@@ -45,9 +45,10 @@ final class ConfigurationTreeTest extends TestCase
             'doctrine' => ['table_prefix' => ''],
             'scanner'  => ['clamd' => ['dsn' => 'tcp://clamav:3310']],
             'engines'  => [
-                'tesseract' => ['languages' => 'spa+eng+cat'],
-                'anthropic' => ['base_url' => 'https://proxy.example.com:8443/v1'],
-                'csv'       => ['mappings' => ['bank' => ['header' => 'Date;Amount', 'columns' => ['date' => 0, 'amount' => 1]]]],
+                'tesseract'    => ['languages' => 'spa+eng+cat'],
+                'memory_limit' => 0,
+                'anthropic'    => ['base_url' => 'https://proxy.example.com:8443/v1'],
+                'csv'          => ['mappings' => ['bank' => ['header' => 'Date;Amount', 'columns' => ['date' => 0, 'amount' => 1]]]],
             ],
             'ui'       => ['path_prefix' => '/admin/documents'],
             'security' => ['access_checker' => 'allow_all', 'allow_unauthenticated' => true],
@@ -55,6 +56,9 @@ final class ConfigurationTreeTest extends TestCase
 
         self::assertSame('', self::at($config, 'doctrine', 'table_prefix'));
         self::assertSame('tcp://clamav:3310', self::at($config, 'scanner', 'clamd', 'dsn'));
+        self::assertSame(0, self::at($config, 'engines', 'memory_limit'));
+        self::assertSame(300, self::at($config, 'engines', 'tesseract', 'dpi'));
+        self::assertSame('/usr/bin/pdfinfo', self::at($config, 'engines', 'pdf_info', 'binary'));
         self::assertSame(['date' => 0, 'amount' => 1], self::at($config, 'engines', 'csv', 'mappings', 'bank', 'columns'));
         self::assertSame(',', self::at($config, 'engines', 'csv', 'mappings', 'bank', 'delimiter'));
         self::assertSame('/admin/documents', self::at($config, 'ui', 'path_prefix'));
@@ -80,6 +84,10 @@ final class ConfigurationTreeTest extends TestCase
         yield 'dsn type' => [['scanner' => ['clamd' => ['dsn' => 1]]], 'dsn must start'];
         yield 'languages' => [['engines' => ['tesseract' => ['languages' => 'spa eng']]], 'languages must look like'];
         yield 'languages type' => [['engines' => ['tesseract' => ['languages' => 1]]], 'languages must look like'];
+        yield 'memory limit too small' => [['engines' => ['memory_limit' => 1048576]], 'memory_limit must be 0 or at least 67108864'];
+        yield 'memory limit negative' => [['engines' => ['memory_limit' => -1]], 'memory_limit must be 0 or at least 67108864'];
+        yield 'dpi' => [['engines' => ['tesseract' => ['dpi' => 1200]]], 'dpi'];
+        yield 'megapixels' => [['engines' => ['tesseract' => ['max_megapixels' => 0]]], 'max_megapixels'];
         yield 'base url' => [['engines' => ['anthropic' => ['base_url' => 'http://api.example.com']]], 'base_url must be an https URL'];
         yield 'base url type' => [['engines' => ['anthropic' => ['base_url' => 1]]], 'base_url must be an https URL'];
         yield 'path prefix' => [['ui' => ['path_prefix' => 'relative']], 'path_prefix must be an absolute path'];

@@ -145,7 +145,7 @@ use function sys_get_temp_dir;
  *     disabled: list<string>,
  *     pdf_info: array{binary: string, timeout: float, idle_timeout: float},
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
- *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int},
+ *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
  *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, max_retries: int, region: string|null, retention: string|null}
  * }
@@ -443,7 +443,7 @@ final class ServiceDefinitions
         $pdf = $engines['pdf_text'];
         $container->setDefinition(PdfTextEngine::class, (new Definition(PdfTextEngine::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), $pdf['binary'], $pdf['timeout'], $pdf['idle_timeout']]))->addTag(self::ENGINE_TAG, ['priority' => 50]));
         $ocr = $engines['tesseract'];
-        $container->setDefinition(TesseractEngine::class, (new Definition(TesseractEngine::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), $ocr['binary'], $ocr['pdftoppm'], $ocr['languages'], $ocr['timeout'], $ocr['idle_timeout'], $ocr['max_pages']]))->addTag(self::ENGINE_TAG, ['priority' => 10]));
+        $container->setDefinition(TesseractEngine::class, (new Definition(TesseractEngine::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), new Reference(PdfInspectorInterface::class), $ocr['binary'], $ocr['pdftoppm'], $ocr['languages'], $ocr['timeout'], $ocr['idle_timeout'], $ocr['max_pages'], $ocr['dpi'], $ocr['max_megapixels']]))->addTag(self::ENGINE_TAG, ['priority' => 10]));
 
         $anthropic = $engines['anthropic'];
         if (!$anthropic['enabled']) {

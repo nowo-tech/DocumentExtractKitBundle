@@ -240,6 +240,8 @@ final class ConfigurationTree
                             ->floatNode('timeout')->min(1)->max(600)->defaultValue(60.0)->end()
                             ->floatNode('idle_timeout')->min(1)->max(600)->defaultValue(30.0)->end()
                             ->integerNode('max_pages')->min(1)->max(100)->defaultValue(10)->end()
+                            ->integerNode('dpi')->info('Highest render resolution of PDF pages; lowered to fit max_megapixels.')->min(72)->max(600)->defaultValue(300)->end()
+                            ->integerNode('max_megapixels')->info('Largest image or rendered PDF page OCR reads, in millions of pixels.')->min(1)->max(200)->defaultValue(40)->end()
                         ->end()
                     ->end()
                     ->arrayNode('csv')
