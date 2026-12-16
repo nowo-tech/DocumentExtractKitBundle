@@ -1,0 +1,19 @@
+{#- REQ-DEMO-014: the demo runs inside UiKit's shared demo platform shell (@NowoUiKit/demo_platform/layout.html.twig):
+    the same top bar, aside, content width, theme and footer as every other nowo-tech bundle demo. This file only
+    declares the demo (nowo_ui_demo_platform). The bundle's review pages (/documents) extend UiKit scaffolds on this
+    layout (ui.layout). -#}
+{% extends '@NowoUiKit/demo_platform/layout.html.twig' %}
+{% set nowo_ui_demo_platform = {
+    bundle: 'Document Extract Kit',
+    home_route: 'demo_home',
+    repository: 'https://github.com/nowo-tech/DocumentExtractKitBundle',
+    translation_domain: false,
+    locales: [],
+    auth: {login_route: 'demo_login', logout_route: 'demo_logout'},
+    nav: [
+        {label: 'Overview', route: 'demo_home'},
+        {label: 'Documents', route: 'nowo_document_extract_kit_index'},
+    ],
+} %}
+
+{% block nowo_ui_document_title %}{% block title %}Document Extract Kit Bundle demo{% endblock %} — Symfony 8{% endblock %}

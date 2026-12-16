@@ -1,0 +1,9 @@
+SUPERMERCADO EJEMPLO SA
+CIF A58818501
+Ticket: T-2026-0042
+Fecha: 05/01/2026
+Pan                 1,20
+Leche               0,95
+IVA                 0,22
+TOTAL A PAGAR EUR   2,15
+Pago con tarjeta VISA

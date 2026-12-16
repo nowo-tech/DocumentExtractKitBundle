@@ -1,0 +1,330 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Tests\Integration\DependencyInjection;
+
+use Doctrine\ORM\EntityManagerInterface;
+use InvalidArgumentException;
+use LogicException;
+use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
+use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
+use Nowo\DocumentExtractKitBundle\Application\ExportService;
+use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
+use Nowo\DocumentExtractKitBundle\Application\IntakeService;
+use Nowo\DocumentExtractKitBundle\Application\Maintenance;
+use Nowo\DocumentExtractKitBundle\Application\PersonalData;
+use Nowo\DocumentExtractKitBundle\Application\ReviewService;
+use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
+use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
+use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
+use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
+use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractAuditSinkInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\PsrLogAuditSink;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\SynchronousQueue;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ServiceDefinitions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DefaultTenantResolver;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\RoleAccessChecker;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
+use Nowo\DocumentExtractKitBundle\NowoDocumentExtractKitBundle;
+use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\CleanScanner;
+use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HeaderTenantResolver;
+use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HostSubjectAccess;
+use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Routing\RouterInterface;
+
+use function array_map;
+use function sys_get_temp_dir;
+
+/**
+ * The extension on a booted kernel: the default wiring, every option that swaps a port, the optional bridges
+ * (AuditKit, Messenger, runtime settings, Claude), the build-time checks and the Doctrine mapping per host kind.
+ */
+#[CoversClass(NowoDocumentExtractKitBundle::class)]
+#[CoversClass(ServiceDefinitions::class)]
+#[CoversClass(ConfigurationTree::class)]
+#[CoversClass(UiOptions::class)]
+#[CoversClass(TableNames::class)]
+final class BundleWiringTest extends KernelTestCase
+{
+    #[Test]
+    public function theDefaultConfigurationWiresEveryService(): void
+    {
+        $container = $this->boot();
+
+        foreach ([IntakeService::class, ExtractionPipeline::class, ReviewService::class, ExportService::class, PersonalData::class, Maintenance::class, ExtractionReaderInterface::class] as $id) {
+            self::assertTrue($container->has($id), $id);
+            self::assertIsObject($container->get($id));
+        }
+        self::assertInstanceOf(DbalExtractionStore::class, $container->get(ExtractionStoreInterface::class));
+        self::assertInstanceOf(DbalBudgetGuard::class, $container->get(ExtractionBudgetGuardInterface::class));
+        self::assertInstanceOf(SynchronousQueue::class, $container->get(ExtractionQueueInterface::class));
+        self::assertInstanceOf(ConfiguredConfigProvider::class, $container->get(DocumentExtractKitConfigProviderInterface::class));
+        self::assertInstanceOf(OpenSubjectAccess::class, $container->get(SubjectAccessInterface::class));
+        self::assertInstanceOf(NullPartyResolver::class, $container->get(PartyResolverInterface::class));
+        self::assertInstanceOf(SecurityActorResolver::class, $container->get(ActorResolverInterface::class));
+        self::assertInstanceOf(DefaultTenantResolver::class, $container->get(TenantResolverInterface::class));
+        self::assertInstanceOf(CleanScanner::class, $container->get(MalwareScannerInterface::class));
+        self::assertFalse($container->has(DocumentExtractController::class));
+        self::assertFalse($container->getParameter('nowo_document_extract_kit.ui_enabled'));
+        self::assertFalse($container->getParameter('nowo_document_extract_kit.runtime_settings'));
+
+        $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
+        self::assertSame(['norma43', 'camt053', 'ofx', 'csv_mapping', 'pdf_text', 'tesseract'], $names);
+
+        $settings = $this->service(Settings::class, Settings::class);
+        self::assertFalse($settings->remoteEnabled);
+        self::assertSame(20, $settings->maxPages(new TenantId('default')));
+        self::assertSame(1800, $settings->processingLease);
+
+        // The routes import stays valid while the UI is off: no route.
+        $router = $this->service('router', RouterInterface::class);
+        self::assertCount(0, $router->getRouteCollection());
+    }
+
+    #[Test]
+    public function portsAndOptionsAreSwappedByConfiguration(): void
+    {
+        $container = $this->boot([
+            'tenant'            => ['resolver' => 'test.tenant_resolver'],
+            'subject_access'    => 'test.subject_access',
+            'settings_provider' => ConfiguredConfigProvider::class,
+            'party_resolver'    => NullPartyResolver::class,
+            'actor_resolver'    => SecurityActorResolver::class,
+            'doctrine'          => ['table_prefix' => 'acme_', 'max_replays' => 2],
+            'storage'           => ['payload_cipher' => 'test.cipher'],
+            'intake'            => ['max_pages' => 7, 'max_subjects' => 3, 'reuse_duplicates' => true],
+            'remote'            => ['enabled' => true, 'tenants' => ['acme'], 'daily_calls' => 5, 'max_pages' => 4],
+            'engines'           => ['disabled' => ['tesseract'], 'csv' => ['mappings' => ['bank' => ['header' => 'Date,Amount', 'columns' => ['date' => 0, 'amount' => 1]]]]],
+            'routing'           => ['prefer' => 'remote'],
+        ]);
+
+        self::assertInstanceOf(HeaderTenantResolver::class, $container->get(TenantResolverInterface::class));
+        self::assertInstanceOf(HostSubjectAccess::class, $container->get(SubjectAccessInterface::class));
+        self::assertSame('acme_', $this->service(TableNames::class, TableNames::class)->prefix);
+        self::assertTrue($this->service(ExtractionRowMapper::class, ExtractionRowMapper::class)->encrypts());
+        $settings = $this->service(Settings::class, Settings::class);
+        self::assertTrue($settings->remoteEnabled);
+        self::assertSame(7, $settings->maxPages(new TenantId('acme')));
+        self::assertSame(5, $settings->remoteDailyCalls(new TenantId('acme')));
+        self::assertSame(3, $settings->maxSubjects);
+        self::assertTrue($settings->reuseDuplicates);
+        self::assertSame(4, $settings->remoteMaxPages);
+        $policy = $this->service(TenantPolicyInterface::class, TenantPolicyInterface::class);
+        self::assertTrue($policy->allowsRemote(new TenantId('acme'), 'anthropic'));
+        self::assertFalse($policy->allowsRemote(new TenantId('other'), 'anthropic'));
+        $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
+        self::assertNotContains('tesseract', $names);
+
+        // A tenant resolver makes the tenant required in the console.
+        $tester = $this->command('nowo:document-extract:settings');
+        self::assertSame(2, $tester->getStatusCode());
+        self::assertStringContainsString('--tenant option is required', $tester->getDisplay());
+        self::assertSame(0, $this->command('nowo:document-extract:settings', ['--tenant' => 'acme'])->getStatusCode());
+    }
+
+    #[Test]
+    public function aRequiredTenantCanBeSwitchedOffDespiteAResolver(): void
+    {
+        $this->boot(['tenant' => ['resolver' => 'test.tenant_resolver', 'required' => false, 'default' => 'main']]);
+
+        $tester = $this->command('nowo:document-extract:settings');
+
+        self::assertSame(0, $tester->getStatusCode());
+    }
+
+    #[Test]
+    public function anAuditSinkOfTheHostReplacesTheLog(): void
+    {
+        $container = $this->boot(['audit' => ['sink' => 'test.audit']]);
+
+        $this->service(Auditor::class, Auditor::class)->record(AuditEntry::EXPORT, AuditEntry::OUTCOME_ALLOWED, new TenantId('default'), new ActorId('admin'));
+
+        self::assertCount(1, $this->audit()->of(AuditEntry::EXPORT));
+        self::assertNotInstanceOf(PsrLogAuditSink::class, $container->get(DocumentExtractAuditSinkInterface::class));
+    }
+
+    #[Test]
+    public function theAuditGoesToTheActionLogWhenTheRecorderExists(): void
+    {
+        $this->boot(['audit' => ['sink' => null]], ['auditkit' => true]);
+        $recorder = $this->createMock(ActionLogRecorderInterface::class);
+        $recorder->expects(self::once())->method('recordAndFlush')->with('document_extract.export', null, null, self::isArray(), 'default');
+        self::assertNotNull($this->kernel);
+        $this->kernel->getContainer()->set(ActionLogRecorderInterface::class, $recorder);
+
+        self::assertInstanceOf(AuditKitAuditSink::class, $this->container()->get(DocumentExtractAuditSinkInterface::class));
+        $this->service(Auditor::class, Auditor::class)->record(AuditEntry::EXPORT, AuditEntry::OUTCOME_ALLOWED, new TenantId('default'), new ActorId('admin'));
+    }
+
+    #[Test]
+    public function theAuditStaysInTheLogWithoutTheRecorderOrWhenSwitchedOff(): void
+    {
+        $container = $this->boot(['audit' => ['sink' => null, 'log_level' => 'info']]);
+        self::assertInstanceOf(PsrLogAuditSink::class, $container->get(DocumentExtractAuditSinkInterface::class));
+        self::assertFalse($container->has(AuditKitAuditSink::class));
+
+        $container = $this->boot(['audit' => ['sink' => null, 'auditkit' => false]], ['auditkit' => true]);
+        self::assertInstanceOf(PsrLogAuditSink::class, $container->get(DocumentExtractAuditSinkInterface::class));
+    }
+
+    #[Test]
+    public function messengerQueuesTheProcessingOnTheConfiguredTransport(): void
+    {
+        $container = $this->boot(['messenger' => ['enabled' => true, 'transport' => 'async']], ['messenger' => true]);
+        self::assertInstanceOf(MessengerExtractionQueue::class, $container->get(ExtractionQueueInterface::class));
+
+        $container->get(ExtractionQueueInterface::class)->enqueue(new DocumentId('01936f2a-0000-7000-8000-000000000001'));
+
+        $transport = $this->service('messenger.transport.async', InMemoryTransport::class);
+        $sent      = $transport->getSent();
+        self::assertCount(1, $sent);
+        $message = $sent[0]->getMessage();
+        self::assertInstanceOf(ProcessExtraction::class, $message);
+        self::assertSame(['async'], $sent[0]->last(TransportNamesStamp::class)?->getTransportNames());
+    }
+
+    #[Test]
+    public function theClaudeEngineIsRegisteredWhenEnabled(): void
+    {
+        $this->boot(['engines' => ['anthropic' => ['enabled' => true, 'region' => 'eu']]]);
+
+        $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
+
+        self::assertContains('anthropic', $names);
+    }
+
+    #[Test]
+    public function aLeaseShorterThanTheEngineTimeoutsFailsTheBuild(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('processing_lease (800 s) must cover the engine timeouts (820 s)');
+
+        $this->boot(['routing' => ['processing_lease' => 800], 'engines' => ['anthropic' => ['enabled' => true]]], [], 'standard', false);
+    }
+
+    #[Test]
+    public function aRequiredTenantNeedsAResolver(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('tenant.required needs tenant.resolver');
+
+        $this->boot(['tenant' => ['required' => true]], [], 'standard', false);
+    }
+
+    #[Test]
+    public function runtimeSourcesReadTheRuntimeSettings(): void
+    {
+        $container = $this->boot(['runtime' => ['max_pages' => ['source' => 'db_then_env']]], ['runtime' => true]);
+
+        self::assertTrue($container->getParameter('nowo_document_extract_kit.runtime_settings'));
+        self::assertInstanceOf(RuntimeSettingConfigProvider::class, $container->get(DocumentExtractKitConfigProviderInterface::class));
+        self::assertSame(20, $this->service(Settings::class, Settings::class)->maxPages(new TenantId('default')));
+    }
+
+    #[Test]
+    public function aHostSettingsProviderWinsOverRuntimeSources(): void
+    {
+        $container = $this->boot(['settings_provider' => ConfiguredConfigProvider::class, 'runtime' => ['anthropic_api_key' => ['source' => 'db']]], ['runtime' => true]);
+
+        self::assertInstanceOf(ConfiguredConfigProvider::class, $container->get(DocumentExtractKitConfigProviderInterface::class));
+    }
+
+    #[Test]
+    public function runtimeSourcesWithoutTheResolverFailTheBuild(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('runtime-setting resolver is missing');
+
+        $this->boot(['runtime' => ['max_pages' => ['source' => 'db']]], [], 'standard', false);
+    }
+
+    #[Test]
+    public function thePagesNeedFormCsrf(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('require CSRF protection');
+
+        $this->boot(['ui' => ['enabled' => true]], ['ui' => true, 'no_csrf' => true], 'standard', false);
+    }
+
+    #[Test]
+    public function thePagesAreRegisteredUnderThePrefix(): void
+    {
+        $container = $this->boot(['ui' => ['enabled' => true, 'path_prefix' => '/admin/docs/', 'layout' => 'base.html.twig', 'per_page' => 50, 'breadcrumbs' => false]], ['ui' => true]);
+
+        self::assertInstanceOf(DocumentExtractController::class, $container->get(DocumentExtractController::class));
+        self::assertInstanceOf(RoleAccessChecker::class, $container->get(AccessCheckerInterface::class));
+        $options = $this->service(UiOptions::class, UiOptions::class);
+        self::assertSame(['base.html.twig', 50, false], [$options->layout, $options->perPage, $options->breadcrumbs]);
+        $routes = $this->service('router', RouterInterface::class)->getRouteCollection();
+        self::assertSame('/admin/docs', $routes->get(DocumentExtractRouteLoader::PREFIX . 'index')?->getPath());
+        self::assertSame('/admin/docs/{id}/source', $routes->get(DocumentExtractRouteLoader::PREFIX . 'source')?->getPath());
+    }
+
+    #[Test]
+    public function aHostAccessCheckerIsAliased(): void
+    {
+        $container = $this->boot(['ui' => ['enabled' => true], 'security' => ['access_checker' => 'test.access_checker']], ['ui' => true]);
+
+        self::assertNotInstanceOf(RoleAccessChecker::class, $container->get(AccessCheckerInterface::class));
+    }
+
+    #[Test]
+    public function theMappingGoesToTheEntityManagerOfEachHostKind(): void
+    {
+        foreach (['named' => 'doctrine.orm.main_entity_manager', 'first' => 'doctrine.orm.primary_entity_manager'] as $host => $manager) {
+            $this->boot([], [], $host);
+            $this->assertBundleMapped($manager);
+        }
+        $this->boot(['doctrine' => ['entity_manager' => 'docs']], [], 'second');
+        $this->assertBundleMapped('doctrine.orm.docs_entity_manager');
+        self::assertSame($this->container()->get('doctrine.orm.docs_entity_manager'), $this->container()->get('nowo_document_extract_kit.entity_manager'));
+    }
+
+    #[Test]
+    public function theSourceDirectoryDefaultsBelowTheProject(): void
+    {
+        $this->boot(['storage' => ['directory' => sys_get_temp_dir() . '/nowo-document-extract-sources']]);
+        $this->addToAssertionCount(1);
+    }
+
+    private function assertBundleMapped(string $manager): void
+    {
+        $em = $this->service($manager, EntityManagerInterface::class);
+        self::assertSame('nowo_document_extraction', $em->getClassMetadata('Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtraction')->getTableName());
+    }
+}

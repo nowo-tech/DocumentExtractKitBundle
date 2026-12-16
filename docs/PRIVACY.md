@@ -1,0 +1,132 @@
+# Privacy (GDPR)
+
+## Table of contents
+
+- [Roles](#roles)
+- [What is stored](#what-is-stored)
+- [What is never stored or logged](#what-is-never-stored-or-logged)
+- [Retention](#retention)
+- [Data-subject requests](#data-subject-requests)
+- [Remote processors](#remote-processors)
+- [Encryption at rest](#encryption-at-rest)
+- [Events and the audit trail](#events-and-the-audit-trail)
+- [Host checklist](#host-checklist)
+
+## Roles
+
+The host application is the controller of the documents its users upload. The bundle stores and processes them on
+the host's behalf and gives the host the hooks it needs for retention, access, export and erasure. When a tenant opts
+in to a remote engine, that provider becomes a (sub)processor of the host: the host needs a data-processing agreement
+with it and must tell its tenants.
+
+Documents such as invoices, receipts and bank statements carry personal data: names, addresses, tax ids (NIF / NIE),
+IBANs, e-mail addresses and, in bank statements, a person's movements.
+
+## What is stored
+
+| Where | Data | Personal data |
+| --- | --- | --- |
+| Source store (`storage.directory` or the host store) | The uploaded file, as uploaded | Everything printed on the document |
+| `document_extraction` | Ids, tenant, type, status, version, source reference, media type, size, SHA-256 of the file, pages, uploader and reviewer ids, engine, model, confidence, `payload` (the extracted fields), `issues` (codes and field paths), `field_confidence`, `party_matches` (host record references, confidence, reason), failure code, attempts, `duplicate_of`, idempotency key (24 h), provider region and retention, dates | Uploader / reviewer ids; the payload holds the parties' names, tax ids, IBANs, e-mails, addresses |
+| `document_extraction_subject` | Links to host records (type, id) | Pseudonymous references |
+| `document_extraction_party_key` | Only with `party_keys.enabled`: HMAC-SHA256 (env-only secret, tenant-bound) of each party's normalised tax id, IBAN and e-mail, with the key id, for search | Pseudonymous (keyed; without the secret a reader cannot test guesses) |
+| `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
+| `document_extract_usage` | Tenant, UTC day, remote calls and pages | None |
+
+Host record **labels** (company or person names) are never stored: `SubjectAccessInterface::label()` renders them at
+view time and can hide records the viewer may not see.
+
+## What is never stored or logged
+
+- Document text, prompts and model answers are not logged. Logs, exception messages, events and audit entries carry
+  ids, statuses, engine names, reason codes and counts only. Corrections are audited by field name, not value.
+- The client's file name is not kept; the stored path is derived from the tenant hash and the document id.
+- OpenTelemetry is off in the Claude client, so no content reaches traces.
+
+## Retention
+
+| Data | Kept until | Setting (per tenant through the provider port) |
+| --- | --- | --- |
+| Source file | `retention.days` (default 90, 1..3 650) after the review decision or the failure | `retention_days` |
+| Source file and extracted data of a document never reviewed | `retention.pending_days` (default 180, 1..3 650) after it reached review; it then ends `failed` (`review_expired`) | `pending_retention_days` |
+| Extracted data of an `approved` document | Kept (`0`) by default | `retention.data_days.approved` |
+| Extracted data of a `rejected` document | 90 days after the decision | `retention.data_days.rejected` |
+| Extracted data of a `failed` document | 90 days after the failure | `retention.data_days.failed` |
+| Idempotency key | 24 hours | fixed |
+| Daily usage counters | Not purged by the bundle (no personal data) | — |
+
+`nowo:document-extract:maintain` deletes the source files and purges the extracted data that are due. A data purge
+empties `payload`, `issues`, `field_confidence`, `party_matches` and the line, movement and party-key rows, and keeps a
+**tombstone**: the row with its ids, type, status, subject links and dates, and `data_purged_at`, for the audit trail.
+
+Notes:
+
+- The purge dates are fixed when the document is decided (or fails), from the settings at that moment. A later change
+  of the settings is not retroactive.
+- Documents still waiting for review have no purge date. Decide or erase them.
+- Approved data is kept by default because hosts usually book it (accounting retention). Set
+  `retention.data_days.approved` when your own records are the copy of reference.
+
+## Data-subject requests
+
+`PersonalData` (and `nowo:document-extract:personal-data <scope> [value] [--erase] [--tenant] [--by]`):
+
+| Scope | Export | Erase |
+| --- | --- | --- |
+| `actor` (uploader or reviewer id; `--tenant`, or every tenant with `--all-tenants`) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document (each change audited; an erased uploader's retry key goes too); the business documents stay. Erasure reads metadata only, so documents whose data cannot be decrypted are covered |
+| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others and dropped from the party candidates of every document of the tenant (linked or not; a document whose data cannot be decrypted loses all its candidates) |
+| `party` (tax id, IBAN or e-mail of a person who is not a host record) | The documents whose parties carry that key, with their extracted data | Not by party: erase the documents found |
+| `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted |
+| `tenant` (organisation deletion) | — | Every document of the tenant |
+
+Erasure deletes the row (no tombstone), its child rows and the source file, dispatches `DocumentErased` (tenant, id,
+type, subjects, reason) after the commit so hosts drop their own links and notifications, and is audited. Erasures
+run in bounded batches of 500 (one transaction per document write) until nothing matches; a batch where every row
+lost a race to a concurrent change is retried up to 3 times, then the call returns an `ErasureResult` with the rows
+that remain (`isComplete()` false) and the command exits with a failure: run it again.
+
+Party search (only with `party_keys.enabled`; refused otherwise) keys the value the operator types with the same
+normalisation (upper-case alphanumerics for tax ids and IBANs, lower-case e-mail) and the current and previous
+secrets, so formatting differences and a rotation do not matter.
+
+## Remote processors
+
+- Remote engines are off unless the env-only kill switch is on **and** the tenant opted in **and** the caps allow it.
+  The host's tenant policy is where consent and the processor acknowledgement are recorded.
+- Engines whose terms allow training on submitted data are not offered.
+- Each engine states its data **region** and **retention** (`engines.anthropic.region`, `engines.anthropic.retention`
+  for the Claude engine; a host engine answers per tenant). The values used are stored on each extraction, so the
+  host can tell a data subject where their document was processed.
+- The Claude engine sends only the document (PDF or image), the type's extraction instructions and JSON schema, and a
+  fixed system prompt: no uploader id, no tenant id, no host record. The usage event (tokens, pages, cost) carries no content.
+- What a provider keeps is governed by the host's agreement with it, not by this bundle; erasure in the bundle does not
+  reach the provider.
+
+## Encryption at rest
+
+- Optional `PayloadCipherInterface` (`storage.payload_cipher`, off by default): `payload`, `issues`,
+  `field_confidence` and `party_matches` are encrypted per tenant. The line and movement tables are then not written
+  (they would hold the same data in clear). Party keys stay keyed hashes, so party search keeps working.
+- The cipher receives the tenant and the extraction id and must bind both as authenticated associated data, so a
+  ciphertext copied to another row or tenant does not decrypt. A row that cannot be decrypted (wrong or rotated key,
+  tampering) is refused with an error and logged (id and exception class only); it is never read as empty, so no
+  later write can overwrite the stored data.
+- The bundle ships no cipher: alias one over your encryption service.
+- Source files are **not** encrypted by the bundle: they are stored as uploaded. Encrypt them through your own
+  `SourceFileStoreInterface` (for example over your storage bundle) or an encrypted volume.
+
+## Events and the audit trail
+
+- Events carry ids, tenant, type, status, subject references and counts, never extracted values.
+- Audit entries name the actor, the tenant, the document and the outcome. An actor erasure does not rewrite audit
+  entries already written to the host's audit log; handle them with the host's audit retention.
+
+## Host checklist
+
+- [ ] Tell users which documents are processed, by which engines, in which regions.
+- [ ] Record tenant consent for remote engines in your tenant policy; keep the kill switch env-only.
+- [ ] Set retention for sources and for rejected / failed / approved data to match your records policy.
+- [ ] Schedule `nowo:document-extract:maintain`.
+- [ ] Wire your data-subject process to `PersonalData` (actor, subject, party, document, tenant) and listen to
+      `DocumentErased`.
+- [ ] Alias a payload cipher if extracted data must be encrypted at rest.

@@ -1,0 +1,15 @@
+# REQ-DEMO-014: UiKit's default theme, unchanged (no CSS framework, no CDN, no token override); the demo platform shell
+# (templates/base.html.twig) is the admin and guest layout of every page.
+nowo_ui_kit:
+    css_framework: custom
+    base_stylesheet: true
+    icon_set: svg_inline   # icons drawn inline (no font, no CDN); the bundle passes kinds, UiKit draws their icon
+    # One icon per action kind (the Document Extract Kit pages pass kinds, never icon names: create, download, prev).
+    # Under svg_inline the kit draws its own glyph of each mapped kind; a host on ux_icon / tabler names its icons here.
+    action_icons:
+        create: 'bi:upload'
+        download: 'bi:download'
+        prev: 'bi:chevron-left'
+    layouts:
+        admin: base.html.twig
+        guest: base.html.twig

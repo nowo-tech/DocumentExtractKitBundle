@@ -1,0 +1,9 @@
+Nowo Document Extract Kit Bundle installed.
+
+Create the tables with doctrine:migrations:diff (the bundle maps them read-only on the entity manager in
+nowo_document_extract_kit.doctrine.entity_manager; see docs/INSTALLATION.md#create-the-tables).
+
+Every upload is scanned before it is stored: point scanner.clamd.dsn at a clamd (CLAMD_DSN) or alias your own scanner.
+Remote engines (Claude) stay off until remote.enabled, a tenant opt-in and a budget are set.
+
+Docs: https://github.com/nowo-tech/DocumentExtractKitBundle/tree/main/docs

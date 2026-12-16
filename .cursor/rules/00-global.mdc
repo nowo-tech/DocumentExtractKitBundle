@@ -1,0 +1,36 @@
+---
+description: Global rules for Symfony bundle repository
+alwaysApply: true
+---
+
+Assume this repository is a reusable Symfony bundle: **DocumentExtractKitBundle** (`nowo-tech/document-extract-kit-bundle`).
+Reads receipts, invoices and bank statements (PDF, images, Norma 43, CAMT.053, OFX, CSV) through an engine cascade
+(deterministic parsers, PDF text, Tesseract OCR, an opt-in Claude engine, host engines), validates the result
+deterministically, lets a person review it (UiKit + FormKit pages) and exports approved data as JSON or CSV, with
+events, Messenger processing, a budget guard, retention, GDPR hooks and audit. 0.1 = core + UI + console; REST API in 0.2.
+
+Key rules of this repository:
+- `specs/001-baseline/spec.md` is the behaviour baseline; `docs/ROADMAP.md` says which minor builds what.
+- Never name a host application anywhere in the repository: say "a host".
+- Standard Symfony host by default, DDD / hexagonal host opt-in: public ports (`src/Domain/Port`) are interfaces +
+  value objects, no Doctrine / Symfony / HTTP / Console types in them (Deptrac: Domain, Application, Infrastructure,
+  UI, DependencyInjection, Bridge); every tenant-dependent method takes a `TenantId`; the bundle writes its tables
+  through DBAL, conditionally on the row version, and never persists, flushes, clears or resets any EntityManager;
+  events after commit, carrying ids.
+- Document content is untrusted: model output only fills the type's JSON schema, is validated and reviewed by a
+  person, and never triggers an action. Remote engines are off by default (env-only kill switch, tenant opt-in, caps).
+- Access is checked per document; every action is audited; messages, logs, events and audit entries never carry
+  document text, field values, file names or secrets.
+- FrankenPHP worker mode with the kernel kept alive and NOT reset: no request / user / tenant / secret data in service
+  properties or statics; no memo.
+- Never commit anything that looks like a credential (GitGuardian), not even in tests or demos.
+- Keep the spec, `docs/CHANGELOG.md` and `docs/CONFIGURATION.md` in sync with `src/`; 100% coverage (`make test-coverage-100`).
+
+Prefer:
+- minimal, local changes
+- starting with files already open or explicitly mentioned
+- the smallest viable patch first
+- preserving backward compatibility unless explicitly requested otherwise
+
+Do not scan the whole repository unless explicitly required.
+Do not read vendor, cache, generated, build, coverage, lock, or binary files unless strictly needed for the task (for example dependency/release sync).

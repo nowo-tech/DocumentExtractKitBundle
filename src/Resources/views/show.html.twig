@@ -1,0 +1,115 @@
+{#-
+  Document extract review page (REQ-UI-003 show scaffold): the source preview beside the extracted fields, the issues,
+  the field confidence, the lines / movements, the corrections form and the approve / reject buttons.
+  Variables: page (View\ShowPage), extraction, issues, fields, preview (URL or null), preview_kind (pdf|image|download),
+  review_form (FormView or null), decisions (approve / reject FormViews), subjects (label + unlink FormView or null),
+  link_form (FormView or null).
+-#}
+{% extends '@NowoUiKit/page/show.html.twig' %}
+
+{% block nowo_ui_show_after %}
+    {%- set _b = page.bundle -%}
+    {%- set _d = 'NowoDocumentExtractKitBundle' -%}
+
+    {% if issues is not empty %}
+        <section class="{{ nowo_ui_class('section', _b) }}" aria-labelledby="document-extract-issues-title" data-testid="document-extract-issues">
+            <h2 id="document-extract-issues-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.issues'|trans({}, _d) }}</h2>
+            {% for issue in issues %}
+                <div class="{{ nowo_ui_class(issue.error ? 'flash_error' : 'flash_warning', _b) }}" role="{{ issue.error ? 'alert' : 'status' }}" data-testid="document-extract-issue" data-code="{{ issue.code }}">
+                    {{ issue.message }}{% if issue.field %} — <code class="nowo-ui-code">{{ issue.field }}</code>{% endif %}
+                </div>
+            {% endfor %}
+        </section>
+    {% endif %}
+
+    <div class="document-extract-review" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:1rem;align-items:start">
+        <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-preview-title" data-testid="document-extract-preview">
+            <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-preview-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.source'|trans({}, _d) }}</h2></header>
+            <div class="{{ nowo_ui_class('card_body', _b) }}">
+                {% if preview is null %}
+                    <p class="{{ nowo_ui_class('table_cell_muted', _b) }}" data-testid="document-extract-purged">{{ 'document_extract.ui.show.purged'|trans({}, _d) }}</p>
+                {% elseif preview_kind == 'image' %}
+                    <img src="{{ preview }}" alt="{{ 'document_extract.ui.show.source_alt'|trans({}, _d) }}" loading="lazy" decoding="async" style="max-width:100%;height:auto">
+                {% elseif preview_kind == 'pdf' %}
+                    <iframe src="{{ preview }}" title="{{ 'document_extract.ui.show.source_alt'|trans({}, _d) }}" loading="lazy" referrerpolicy="no-referrer" style="width:100%;min-height:70vh;border:0"></iframe>
+                    <p><a class="nowo-ui-link" href="{{ preview }}" target="_blank" rel="noopener noreferrer">{{ 'document_extract.ui.show.open_source'|trans({}, _d) }}</a></p>
+                {% else %}
+                    <p><a class="nowo-ui-link" href="{{ preview }}" data-testid="document-extract-download-source">{{ 'document_extract.ui.show.download_source'|trans({}, _d) }}</a></p>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-fields-title" data-testid="document-extract-fields">
+            <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-fields-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.fields'|trans({}, _d) }}</h2></header>
+            <div class="{{ nowo_ui_class('card_body', _b) }}">
+                {% if review_form %}
+                    {{ form_start(review_form, {attr: {class: nowo_ui_class('form', _b), 'data-testid': 'document-extract-review-form'}}) }}
+                        {{ form_errors(review_form) }}
+                        {% for child in review_form %}
+                            {% if not child.rendered %}{{ form_row(child) }}{% endif %}
+                        {% endfor %}
+                        <div class="{{ nowo_ui_class('form_actions', _b) }}">
+                            <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-testid="document-extract-save">{{ 'document_extract.ui.show.save'|trans({}, _d) }}</button>
+                        </div>
+                    {{ form_end(review_form) }}
+                {% endif %}
+                <div class="{{ nowo_ui_class('table_wrap', _b) }}" tabindex="0">
+                    <table class="{{ nowo_ui_class('table', _b) }}">
+                        <caption class="visually-hidden">{{ 'document_extract.ui.show.fields_caption'|trans({}, _d) }}</caption>
+                        <thead><tr>
+                            <th scope="col">{{ 'document_extract.ui.show.field'|trans({}, _d) }}</th>
+                            <th scope="col">{{ 'document_extract.ui.show.value'|trans({}, _d) }}</th>
+                            <th scope="col" class="nowo-ui-cell--end">{{ 'document_extract.ui.show.confidence'|trans({}, _d) }}</th>
+                        </tr></thead>
+                        <tbody>
+                            {% for field in fields %}
+                                <tr data-testid="document-extract-field" data-path="{{ field.path }}">
+                                    <th scope="row"><span title="{{ field.path }}">{{ field.label }}</span></th>
+                                    <td>{{ field.value ?? '—' }}</td>
+                                    <td class="nowo-ui-cell--end">{% if field.confidence is not null %}<span class="{{ nowo_ui_class(field.confidence >= 0.9 ? 'badge_success' : (field.confidence >= 0.6 ? 'badge_warning' : 'badge_danger'), _b) }}">{{ (field.confidence * 100)|round }} %</span>{% else %}—{% endif %}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-subjects-title" data-testid="document-extract-subjects">
+        <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-subjects-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.subjects'|trans({}, _d) }}</h2></header>
+        <div class="{{ nowo_ui_class('card_body', _b) }}">
+            {% if subjects is empty %}
+                <p class="{{ nowo_ui_class('table_cell_muted', _b) }}">{{ 'document_extract.ui.show.no_subjects'|trans({}, _d) }}</p>
+            {% else %}
+                <ul class="{{ nowo_ui_class('detail_list', _b) }}">
+                    {% for subject in subjects %}
+                        <li data-testid="document-extract-subject">
+                            {{ subject.label }}
+                            {% if subject.unlink %}
+                                {{ form_start(subject.unlink, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(subject.unlink) }}<button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="document-extract-unlink">{{ 'document_extract.ui.show.unlink'|trans({}, _d) }}</button>{{ form_end(subject.unlink) }}
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if link_form %}
+                {{ form_start(link_form, {attr: {class: nowo_ui_class('form', _b), 'data-testid': 'document-extract-link-form'}}) }}
+                    {{ form_widget(link_form) }}
+                    <div class="{{ nowo_ui_class('form_actions', _b) }}">
+                        <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-testid="document-extract-link">{{ 'document_extract.ui.show.link'|trans({}, _d) }}</button>
+                    </div>
+                {{ form_end(link_form) }}
+            {% endif %}
+        </div>
+    </section>
+
+    {% if decisions is not empty %}
+        <section class="{{ nowo_ui_class('section', _b) }}" data-testid="document-extract-decisions">
+            <div class="{{ nowo_ui_class('form_actions', _b) }}">
+                {{ form_start(decisions.approve, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(decisions.approve) }}<button type="submit" class="{{ nowo_ui_class('btn_primary', _b) }}" data-testid="document-extract-approve">{{ 'document_extract.ui.show.approve'|trans({}, _d) }}</button>{{ form_end(decisions.approve) }}
+                {{ form_start(decisions.reject, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(decisions.reject) }}<button type="submit" class="{{ nowo_ui_class('btn_danger', _b) }}" data-testid="document-extract-reject">{{ 'document_extract.ui.show.reject'|trans({}, _d) }}</button>{{ form_end(decisions.reject) }}
+            </div>
+        </section>
+    {% endif %}
+{% endblock %}

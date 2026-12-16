@@ -1,0 +1,9 @@
+doctrine:
+    dbal:
+        url: '%env(resolve:DATABASE_URL)%'
+    orm:
+        validate_xml_mapping: true
+        naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
+        # No auto mapping and no demo entities: DocumentExtractKit prepends the mapping of its tables (extractions,
+        # lines, movements, subjects, party keys, usage) on the default entity manager.
+        auto_mapping: false

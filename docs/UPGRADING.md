@@ -1,0 +1,114 @@
+# Upgrading
+
+## Table of contents
+
+- [To 0.1.0 (first install)](#to-010-first-install)
+  - [Requirements](#requirements)
+  - [Database schema](#database-schema)
+  - [Minimum configuration](#minimum-configuration)
+  - [Multi-tenant hosts](#multi-tenant-hosts)
+  - [Scheduling and Messenger](#scheduling-and-messenger)
+  - [Enabling remote engines safely](#enabling-remote-engines-safely)
+  - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.1.0 (first install)
+
+0.1.0 is the first release: there is nothing to migrate from. These are the steps and decisions of a first install.
+Full option reference: [CONFIGURATION.md](CONFIGURATION.md); installation steps: [INSTALLATION.md](INSTALLATION.md).
+
+### Requirements
+
+- PHP `>=8.2 <8.7`, Symfony `^7.4 || ^8.0`, Doctrine ORM 3 and DBAL 3.8+ or 4.
+- `pdfinfo` (poppler-utils) to take PDFs in (page count; without it PDF uploads are refused), and `prlimit`
+  (util-linux) for the memory cap of the external programs (skipped without it).
+- For local engines: `pdftotext` and `pdftoppm` (poppler-utils) and `tesseract` with the language packs you set in
+  `engines.tesseract.languages` (default `spa+eng`). `nowo:document-extract:engines` shows which engines are
+  available.
+- A clamd socket (`scanner.clamd.dsn`, env-only) or your own `MalwareScannerInterface` (`scanner.service`). The scan
+  is mandatory: without a clean verdict every upload is refused (`DOCX_001` reason `scan_failed`).
+- For the review pages (`ui.enabled`): SecurityBundle, Twig, `symfony/form`, `symfony/validator`,
+  `symfony/security-csrf` (CSRF must be on; the container build fails otherwise), UiKit and FormKit.
+
+### Database schema
+
+The bundle maps six tables on the configured entity manager (`doctrine.entity_manager`, default the host's), with the
+prefix `doctrine.table_prefix` (default `nowo_`): `document_extraction`, `document_extraction_subject`,
+`document_extraction_party_key`, `document_extraction_line`, `document_extraction_movement` and
+`document_extract_usage`. The mapping is read-only (the bundle writes through DBAL). Create the tables with your usual
+migration flow:
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+Choose `doctrine.table_prefix` before the first migration; changing it later means renaming the tables yourself.
+
+### Minimum configuration
+
+```yaml
+# config/packages/nowo_document_extract_kit.yaml
+nowo_document_extract_kit:
+    scanner:
+        clamd:
+            dsn: '%env(DOCUMENT_EXTRACT_CLAMD_DSN)%'
+    storage:
+        directory: '%kernel.project_dir%/var/document-extract'   # private, outside the web root
+    ui:
+        enabled: true
+```
+
+Remote engines stay off; parsers and local engines work as soon as their binaries exist.
+
+### Multi-tenant hosts
+
+- Alias `tenant.resolver` to your `TenantResolverInterface`. `tenant.required` is then on by default: a request or a
+  message without a tenant is refused instead of falling back to `tenant.default`, and console commands need
+  `--tenant`.
+- Alias `security.access_checker` to your own `AccessCheckerInterface`: the default role checker does not tell
+  tenants apart. It receives the document for per-document decisions.
+- Alias `subject_access` (who may link a document to which record, labels at view time) and, if you match parties,
+  `party_resolver`.
+- Alias `settings_provider` for per-tenant limits, retention, CSV dialect and confidence. The runtime-setting bridge
+  serves instance-wide values only.
+- Alias `storage.service` when your files live in per-tenant storage; `read()` and `delete()` receive the tenant.
+
+### Scheduling and Messenger
+
+- Run `nowo:document-extract:maintain` regularly (for example every 10 minutes). It purges files and data past
+  retention, re-queues stalled documents and expired leases, and re-queues budget deferrals whose `retryAfter` has
+  passed. Without it, budget-deferred documents are never retried.
+- Set `messenger.enabled: true` and route `Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction` to an
+  async transport (or set `messenger.transport`). Without Messenger, OCR and remote calls run inside the upload
+  request.
+- Keep `routing.processing_lease` (default 1 800 s) above the sum of the engine timeouts; the container build checks
+  the built-in engines. Host engines' timeouts are yours to fit in.
+
+### Enabling remote engines safely
+
+Remote engines send the document to a third party. Every gate below must allow a call; leave any of them closed and no
+document leaves the server.
+
+1. **Install the SDK**: `composer require anthropic-ai/sdk symfony/http-client nyholm/psr7`.
+2. **Register the engine**: `engines.anthropic.enabled: true`. Give the key through an env variable or the encrypted
+   runtime setting `anthropic_api_key`, never in a committed file.
+3. **State region and retention** (`engines.anthropic.region`, `engines.anthropic.retention`) as agreed with the
+   provider; they are recorded on each extraction for administrators.
+4. **Kill switch** (env-only): `remote.enabled: '%env(bool:DOCUMENT_EXTRACT_REMOTE)%'`. Setting the variable to
+   false stops every remote call at once, whatever the tenants chose.
+5. **Tenant opt-in**: list the tenants in `remote.tenants`, or alias `remote.tenant_policy` to a policy that records
+   each tenant's consent and processor acknowledgement.
+6. **Caps**: `remote.daily_calls` and `remote.daily_pages` default to 0 (no remote call at all). Set both (per
+   tenant and UTC day) plus `remote.max_pages` per document, or alias `remote.budget_guard` to your own guard (token
+   or cost caps); engines whose `meteredByHost()` is true skip the guard.
+7. **Order**: keep `routing.prefer: local` so a paid call runs only when the local engines stay below
+   `accept_confidence`.
+8. **Review** stays mandatory: the model's answer is a proposal that a person approves.
+
+Check the result with `nowo:document-extract:settings --tenant=<id>` and `nowo:document-extract:engines --tenant=<id>`.
+
+### Known limitations to plan for
+
+See "Known limitations" in [CHANGELOG.md](CHANGELOG.md). Those that affect an install: HEIC uploads are refused;
+retention changes are not retroactive; the DBAL budget guard's `settle()` is a no-op; with a payload cipher the line
+and movement tables stay empty; the `DocumentExtractUsage` entity is read with DBAL or DQL scalars.

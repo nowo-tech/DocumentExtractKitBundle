@@ -1,0 +1,252 @@
+# NowoDocumentExtractKitBundle translations (fr): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Appels au moteur distant par locataire et par jour
+  remote_daily_pages: Pages envoyées aux moteurs distants par locataire et par jour
+  max_pages: Nombre maximal de pages d'un document
+  max_bytes: Plus gros envoi en octets
+  retention_days: Jours de conservation du fichier source après la décision
+  pending_retention_days: 'Jours de conservation d''une extraction non révisée'
+  anthropic_model: Modèle Claude
+  anthropic_api_key: Clé d'API Claude
+  status:
+    queued: En file d'attente
+    deferred: En attente
+    processing: En cours de traitement
+    pending_review: À vérifier
+    approved: Approuvé
+    rejected: Rejeté
+    failed: Échec
+  type:
+    invoice: Facture
+    receipt: Reçu
+    bank_statement: Relevé bancaire
+  role:
+    issuer: Émetteur
+    recipient: Destinataire
+    merchant: Commerçant
+    account: Titulaire du compte
+  reason:
+    tax_id_exact: même numéro fiscal
+    iban_exact: même IBAN
+    email_exact: même e-mail
+    name_similar: nom similaire
+  failure:
+    document_type: Le type de document n'est plus disponible.
+    source_purged: Le fichier source a été supprimé.
+    no_engine: Aucun moteur n'a pu lire ce document.
+    budget: Le budget d'extraction distante est épuisé ; le document sera réessayé plus tard.
+    timeout: L'extraction a pris trop de temps ; elle sera réessayée.
+    unavailable: Le moteur d'extraction est indisponible ; il sera réessayé.
+    process: L'outil d'extraction local a échoué.
+    work_dir: Le répertoire de travail est inutilisable.
+    invalid_output: Le moteur a renvoyé des données illisibles.
+    refused: Le moteur a refusé de lire le document.
+    truncated: La réponse du moteur a été tronquée.
+    unexpected_stop: Le moteur s'est arrêté de façon inattendue.
+    unsupported: Le moteur ne prend pas en charge ce type de fichier.
+    attempts: 'Toutes les tentatives ont été utilisées ; le document ne sera plus traité.'
+    review_expired: 'Personne ne l''a révisée à temps ; son fichier et ses données ont été purgés.'
+  issue:
+    FIELD_MISSING: Un champ obligatoire est manquant.
+    TAX_ID_INVALID: Le numéro fiscal n'est pas valide.
+    TAX_ID_UNVERIFIED: Le numéro fiscal n'a pas pu être vérifié.
+    IBAN_INVALID: L'IBAN n'est pas valide.
+    TOTAL_MISMATCH: Le total ne correspond pas au sous-total plus les taxes.
+    TAX_TOTAL_MISMATCH: Le total des taxes ne correspond pas à la somme des taxes.
+    TAX_AMOUNT_MISMATCH: Un montant de taxe ne correspond pas à sa base et à son taux.
+    TAX_BASE_MISMATCH: Les bases de taxe ne correspondent pas au sous-total.
+    TAX_EXCEEDS_TOTAL: Les taxes dépassent le total.
+    LINES_SUM_MISMATCH: Les lignes ne totalisent pas le sous-total.
+    LINE_AMOUNT_MISMATCH: Le montant d'une ligne ne correspond pas à sa quantité et à son prix unitaire.
+    DUE_BEFORE_ISSUE: La date d'échéance est antérieure à la date d'émission.
+    CORRECTED_INVOICE_MISSING: Une facture rectificative doit indiquer la facture qu'elle corrige.
+    NEGATIVE_TOTAL: Le total est négatif.
+    CURRENCY_MISSING: La devise est manquante.
+    BALANCE_MISMATCH: Le solde d'ouverture plus les mouvements n'est pas égal au solde de clôture.
+    BALANCE_CONTINUITY: Les soldes cumulés des mouvements ne sont pas continus.
+    PERIOD_INVALID: La période se termine avant de commencer.
+    MOVEMENT_OUT_OF_PERIOD: Un mouvement se situe en dehors de la période du relevé.
+    NO_MOVEMENTS: Le relevé ne contient aucun mouvement.
+  field:
+    invoice:
+      kind: Nature
+      number: Numéro
+      issue_date: Date d'émission
+      due_date: Date d'échéance
+      currency: Devise
+      issuer:
+        name: Nom de l'émetteur
+        tax_id: Numéro fiscal de l'émetteur
+        iban: IBAN de l'émetteur
+        email: E-mail de l'émetteur
+        country: Pays de l'émetteur
+      recipient:
+        name: Nom du destinataire
+        tax_id: Numéro fiscal du destinataire
+        iban: IBAN du destinataire
+        email: E-mail du destinataire
+        country: Pays du destinataire
+      subtotal: Sous-total
+      tax_total: Total des taxes
+      withholding: Retenue
+      total: Total
+      corrected_number: Numéro de la facture corrigée
+      lines:
+        '*':
+          description: Description de la ligne
+          quantity: Quantité de la ligne
+          unit_price: Prix unitaire de la ligne
+          tax_rate: Taux de taxe de la ligne
+          amount: Montant de la ligne
+      taxes:
+        '*':
+          rate: Taux de taxe
+          base: Base de taxe
+          amount: Montant de la taxe
+    receipt:
+      number: Numéro
+      date: Date
+      currency: Devise
+      merchant:
+        name: Nom du commerçant
+        tax_id: Numéro fiscal du commerçant
+        iban: IBAN du commerçant
+        email: E-mail du commerçant
+        country: Pays du commerçant
+      tax_total: Total des taxes
+      total: Total
+      payment_method: Mode de paiement
+      lines:
+        '*':
+          description: Description de la ligne
+          quantity: Quantité de la ligne
+          unit_price: Prix unitaire de la ligne
+          tax_rate: Taux de taxe de la ligne
+          amount: Montant de la ligne
+      taxes:
+        '*':
+          rate: Taux de taxe
+          base: Base de taxe
+          amount: Montant de la taxe
+    bank_statement:
+      account:
+        name: Titulaire du compte
+        tax_id: Numéro fiscal du titulaire
+        iban: IBAN du compte
+        email: E-mail du titulaire
+        country: Pays du titulaire
+      bank: Banque
+      currency: Devise
+      period_start: Début de la période
+      period_end: Fin de la période
+      opening_balance: Solde d'ouverture
+      closing_balance: Solde de clôture
+      movements:
+        '*':
+          date: Date du mouvement
+          value_date: Date de valeur
+          amount: Montant du mouvement
+          description: Libellé du mouvement
+          reference: Référence du mouvement
+          balance: Solde après le mouvement
+  error:
+    subject: L'enregistrement lié n'est pas valide.
+    DOCX_001: L'envoi a été refusé.
+    DOCX_002: Le document n'existe pas ou n'est pas visible.
+    DOCX_003: Le document a changé depuis son ouverture ; rechargez-le et vérifiez-le à nouveau.
+    DOCX_004: Les données corrigées ne sont pas valides.
+    DOCX_005: Le moteur d'extraction a échoué.
+    DOCX_006: Le moteur ne peut pas lire ce document.
+    DOCX_007: Type de document, format ou table inconnu.
+    DOCX_008: Accès refusé.
+    DOCX_009: Le budget d'extraction distante est épuisé.
+    CONFLICT_001: La base de données a continué de refuser la modification à cause d'un conflit de verrou ; rien n'a été enregistré. Réessayez plus tard.
+    CONFLICT_002: La base de données a continué de refuser la modification à cause d'un conflit de verrou ; une partie a été enregistrée. Rechargez et vérifiez.
+    intake:
+      type: Ce type de fichier n'est pas accepté.
+      size: Le fichier est trop volumineux.
+      pages: Le document comporte trop de pages.
+      pdf_unreadable: 'Le PDF n''a pas pu être lu (endommagé, chiffré ou ambigu).'
+      pdf_inspector_missing: 'Les PDF ne peuvent pas être vérifiés pour le moment ; contactez l''administrateur.'
+      empty: Le fichier est vide.
+      infected: Le fichier a été rejeté par l'antivirus.
+      scan_failed: Le fichier n'a pas pu être analysé ; réessayez plus tard.
+      document_type: Type de document inconnu.
+      storage: Le fichier n'a pas pu être stocké ; réessayez plus tard.
+      converter: Le fichier n'a pas pu être converti.
+      subject: Un enregistrement lié n'est pas valide ou ne peut pas être lié.
+      idempotency_key: La clé de nouvelle tentative n'est pas valide.
+  ui:
+    index:
+      title: Documents
+      intro: Envoyez des reçus, des factures et des relevés bancaires, vérifiez ce qui a été lu et approuvez-le.
+      caption: Documents envoyés
+      status: Statut
+      type: Type
+      engine: Moteur
+      confidence: Confiance
+      issues: Anomalies
+      created: Envoyé
+      filter: Filtrer
+      all: Tous
+      empty_title: Aucun document pour l'instant
+      empty: Envoyez un document pour commencer.
+      pager: Pages
+      newer: Plus récents
+      older: Plus anciens
+    upload:
+      title: Envoyer un document
+      intro: PDF, image, ou fichier bancaire Norma 43, CAMT.053, OFX ou CSV.
+      type: Type de document
+      file: Fichier
+      file_help: Le fichier est analysé et conservé uniquement pendant la durée de conservation.
+      submit: Envoyer
+    show:
+      title: '%type%'
+      crumb: Document
+      back: Retour à la liste
+      summary: Résumé
+      status: Statut
+      type: Type
+      engine: Moteur
+      confidence: Confiance
+      uploaded: Envoyé
+      duplicate: Doublon
+      duplicate_of: Le même fichier a déjà été envoyé ; ouvrez le document précédent.
+      remote: 'Moteur distant'
+      remote_skipped: 'Un moteur distant a été ignoré (%reason%) ; ce résultat vient d''un moteur local.'
+      remote_skipped_until: 'Moteur distant ignoré (%reason%) jusqu''au %date% ; ce résultat vient d''un moteur local.'
+      matched: 'Suggestion : %role%'
+      failure: Motif
+      data: Données extraites
+      data_purged: Supprimées après la durée de conservation.
+      subjects: Enregistrements liés
+      no_subjects: Non lié à un enregistrement.
+      subject_type: Type d'enregistrement
+      subject_id: Id de l'enregistrement
+      link: Lier
+      unlink: Délier
+      source: Document source
+      source_alt: Aperçu du document source
+      open_source: Ouvrir le document source
+      download_source: Télécharger le document source
+      purged: Le fichier source a été supprimé.
+      issues: Anomalies
+      fields: Champs extraits
+      fields_caption: Champs extraits avec leur niveau de confiance
+      field: Champ
+      value: Valeur
+      save: Enregistrer les corrections
+      approve: Approuver
+      reject: Rejeter
+    export:
+      json: Exporter %type% (JSON)
+    message:
+      title: L'action n'a pas pu être menée à bien
+      what: Ce qui s'est passé
+      code: Code
+      back: Retour
+      conflict: Une autre modification était enregistrée en même temps ; rien n'a été enregistré. Réessayez dans un instant.
+      partial: Une autre modification était enregistrée en même temps ; une partie de la modification a été enregistrée. Rechargez et vérifiez.
+      stale: Le document a changé depuis son ouverture.
+      link_refused: L'enregistrement n'a pas pu être lié ou délié.

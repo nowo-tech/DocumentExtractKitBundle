@@ -1,0 +1,252 @@
+# NowoDocumentExtractKitBundle translations (it): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Chiamate al motore remoto per tenant e giorno
+  remote_daily_pages: Pagine inviate ai motori remoti per tenant e giorno
+  max_pages: Numero massimo di pagine di un documento
+  max_bytes: Caricamento più grande in byte
+  retention_days: Giorni di conservazione del file sorgente dopo la decisione
+  pending_retention_days: 'Giorni di conservazione di un''estrazione non revisionata'
+  anthropic_model: Modello Claude
+  anthropic_api_key: Chiave API di Claude
+  status:
+    queued: In coda
+    deferred: In attesa
+    processing: In elaborazione
+    pending_review: Da rivedere
+    approved: Approvato
+    rejected: Rifiutato
+    failed: Non riuscito
+  type:
+    invoice: Fattura
+    receipt: Ricevuta
+    bank_statement: Estratto conto
+  role:
+    issuer: Emittente
+    recipient: Destinatario
+    merchant: Esercente
+    account: Intestatario del conto
+  reason:
+    tax_id_exact: stesso codice fiscale
+    iban_exact: stesso IBAN
+    email_exact: stessa e-mail
+    name_similar: nome simile
+  failure:
+    document_type: Il tipo di documento non è più disponibile.
+    source_purged: Il file sorgente è stato eliminato.
+    no_engine: Nessun motore è riuscito a leggere questo documento.
+    budget: Il budget di estrazione remota è esaurito; il documento verrà ritentato più tardi.
+    timeout: L'estrazione ha richiesto troppo tempo; verrà ritentata.
+    unavailable: Il motore di estrazione non è disponibile; verrà ritentato.
+    process: Lo strumento di estrazione locale non è riuscito.
+    work_dir: La directory di lavoro non è utilizzabile.
+    invalid_output: Il motore ha restituito dati non leggibili.
+    refused: Il motore ha rifiutato di leggere il documento.
+    truncated: La risposta del motore è stata troncata.
+    unexpected_stop: Il motore si è interrotto in modo imprevisto.
+    unsupported: Il motore non supporta questo tipo di file.
+    attempts: 'Tutti i tentativi sono stati usati; il documento non verrà più elaborato.'
+    review_expired: 'Nessuno l''ha revisionata in tempo; file e dati sono stati eliminati.'
+  issue:
+    FIELD_MISSING: Manca un campo obbligatorio.
+    TAX_ID_INVALID: Il codice fiscale non è valido.
+    TAX_ID_UNVERIFIED: Non è stato possibile verificare il codice fiscale.
+    IBAN_INVALID: L'IBAN non è valido.
+    TOTAL_MISMATCH: Il totale non corrisponde al subtotale più le imposte.
+    TAX_TOTAL_MISMATCH: Il totale delle imposte non corrisponde alla somma delle imposte.
+    TAX_AMOUNT_MISMATCH: L'importo di un'imposta non corrisponde alla sua base e aliquota.
+    TAX_BASE_MISMATCH: Le basi imponibili non corrispondono al subtotale.
+    TAX_EXCEEDS_TOTAL: Le imposte superano il totale.
+    LINES_SUM_MISMATCH: Le righe non sommano al subtotale.
+    LINE_AMOUNT_MISMATCH: L'importo di una riga non corrisponde a quantità e prezzo unitario.
+    DUE_BEFORE_ISSUE: La data di scadenza è precedente alla data di emissione.
+    CORRECTED_INVOICE_MISSING: Una nota di rettifica deve indicare la fattura che rettifica.
+    NEGATIVE_TOTAL: Il totale è negativo.
+    CURRENCY_MISSING: Manca la valuta.
+    BALANCE_MISMATCH: Il saldo iniziale più i movimenti non è uguale al saldo finale.
+    BALANCE_CONTINUITY: I saldi progressivi dei movimenti non sono continui.
+    PERIOD_INVALID: Il periodo termina prima di iniziare.
+    MOVEMENT_OUT_OF_PERIOD: Un movimento è al di fuori del periodo dell'estratto.
+    NO_MOVEMENTS: L'estratto non contiene movimenti.
+  field:
+    invoice:
+      kind: Tipo
+      number: Numero
+      issue_date: Data di emissione
+      due_date: Data di scadenza
+      currency: Valuta
+      issuer:
+        name: Nome dell'emittente
+        tax_id: Codice fiscale dell'emittente
+        iban: IBAN dell'emittente
+        email: E-mail dell'emittente
+        country: Paese dell'emittente
+      recipient:
+        name: Nome del destinatario
+        tax_id: Codice fiscale del destinatario
+        iban: IBAN del destinatario
+        email: E-mail del destinatario
+        country: Paese del destinatario
+      subtotal: Subtotale
+      tax_total: Totale imposte
+      withholding: Ritenuta
+      total: Totale
+      corrected_number: Numero della fattura rettificata
+      lines:
+        '*':
+          description: Descrizione della riga
+          quantity: Quantità della riga
+          unit_price: Prezzo unitario della riga
+          tax_rate: Aliquota della riga
+          amount: Importo della riga
+      taxes:
+        '*':
+          rate: Aliquota
+          base: Base imponibile
+          amount: Importo dell'imposta
+    receipt:
+      number: Numero
+      date: Data
+      currency: Valuta
+      merchant:
+        name: Nome dell'esercente
+        tax_id: Codice fiscale dell'esercente
+        iban: IBAN dell'esercente
+        email: E-mail dell'esercente
+        country: Paese dell'esercente
+      tax_total: Totale imposte
+      total: Totale
+      payment_method: Metodo di pagamento
+      lines:
+        '*':
+          description: Descrizione della riga
+          quantity: Quantità della riga
+          unit_price: Prezzo unitario della riga
+          tax_rate: Aliquota della riga
+          amount: Importo della riga
+      taxes:
+        '*':
+          rate: Aliquota
+          base: Base imponibile
+          amount: Importo dell'imposta
+    bank_statement:
+      account:
+        name: Intestatario del conto
+        tax_id: Codice fiscale dell'intestatario
+        iban: IBAN del conto
+        email: E-mail dell'intestatario
+        country: Paese dell'intestatario
+      bank: Banca
+      currency: Valuta
+      period_start: Inizio del periodo
+      period_end: Fine del periodo
+      opening_balance: Saldo iniziale
+      closing_balance: Saldo finale
+      movements:
+        '*':
+          date: Data del movimento
+          value_date: Data valuta
+          amount: Importo del movimento
+          description: Descrizione del movimento
+          reference: Riferimento del movimento
+          balance: Saldo dopo il movimento
+  error:
+    subject: Il record collegato non è valido.
+    DOCX_001: Il caricamento è stato rifiutato.
+    DOCX_002: Il documento non esiste o non è visibile.
+    DOCX_003: Il documento è cambiato dopo l'apertura; ricaricarlo e rivederlo.
+    DOCX_004: I dati corretti non sono validi.
+    DOCX_005: Il motore di estrazione non è riuscito.
+    DOCX_006: Il motore non riesce a leggere questo documento.
+    DOCX_007: Tipo di documento, formato o tabella sconosciuti.
+    DOCX_008: Accesso negato.
+    DOCX_009: Il budget di estrazione remota è esaurito.
+    CONFLICT_001: Il database ha continuato a rifiutare la modifica per un conflitto di blocco; non è stato salvato nulla. Riprovare più tardi.
+    CONFLICT_002: Il database ha continuato a rifiutare la modifica per un conflitto di blocco; una parte è stata salvata. Ricaricare e verificare.
+    intake:
+      type: Questo tipo di file non è accettato.
+      size: Il file è troppo grande.
+      pages: Il documento ha troppe pagine.
+      pdf_unreadable: 'Non è stato possibile leggere il PDF (danneggiato, cifrato o ambiguo).'
+      pdf_inspector_missing: 'Al momento non è possibile verificare i PDF; contattare l''amministratore.'
+      empty: Il file è vuoto.
+      infected: Il file è stato rifiutato dall'antivirus.
+      scan_failed: Non è stato possibile analizzare il file; riprovare più tardi.
+      document_type: Tipo di documento sconosciuto.
+      storage: Non è stato possibile archiviare il file; riprovare più tardi.
+      converter: Non è stato possibile convertire il file.
+      subject: Un record collegato non è valido o non può essere collegato.
+      idempotency_key: La chiave di ripetizione non è valida.
+  ui:
+    index:
+      title: Documenti
+      intro: Carica ricevute, fatture ed estratti conto, rivedi ciò che è stato letto e approvalo.
+      caption: Documenti caricati
+      status: Stato
+      type: Tipo
+      engine: Motore
+      confidence: Affidabilità
+      issues: Problemi
+      created: Caricato
+      filter: Filtra
+      all: Tutti
+      empty_title: Ancora nessun documento
+      empty: Carica un documento per iniziare.
+      pager: Pagine
+      newer: Più recenti
+      older: Meno recenti
+    upload:
+      title: Carica un documento
+      intro: PDF, immagine o file bancario Norma 43, CAMT.053, OFX o CSV.
+      type: Tipo di documento
+      file: File
+      file_help: Il file viene analizzato e conservato solo per il periodo di conservazione.
+      submit: Carica
+    show:
+      title: '%type%'
+      crumb: Documento
+      back: Torna all'elenco
+      summary: Riepilogo
+      status: Stato
+      type: Tipo
+      engine: Motore
+      confidence: Affidabilità
+      uploaded: Caricato
+      duplicate: Duplicato
+      duplicate_of: Lo stesso file è stato caricato in precedenza; apri il documento precedente.
+      remote: 'Motore remoto'
+      remote_skipped: 'Un motore remoto è stato saltato (%reason%); questo risultato proviene da un motore locale.'
+      remote_skipped_until: 'Motore remoto saltato (%reason%) fino al %date%; questo risultato proviene da un motore locale.'
+      matched: 'Suggerito: %role%'
+      failure: Motivo
+      data: Dati estratti
+      data_purged: Eliminati dopo il periodo di conservazione.
+      subjects: Record collegati
+      no_subjects: Non collegato ad alcun record.
+      subject_type: Tipo di record
+      subject_id: Id del record
+      link: Collega
+      unlink: Scollega
+      source: Documento sorgente
+      source_alt: Anteprima del documento sorgente
+      open_source: Apri il documento sorgente
+      download_source: Scarica il documento sorgente
+      purged: Il file sorgente è stato eliminato.
+      issues: Problemi
+      fields: Campi estratti
+      fields_caption: Campi estratti con la relativa affidabilità
+      field: Campo
+      value: Valore
+      save: Salva le correzioni
+      approve: Approva
+      reject: Rifiuta
+    export:
+      json: Esporta %type% (JSON)
+    message:
+      title: Non è stato possibile completare l'azione
+      what: Cosa è successo
+      code: Codice
+      back: Indietro
+      conflict: Un'altra modifica veniva salvata nello stesso momento; non è stato salvato nulla. Riprovare tra un attimo.
+      partial: Un'altra modifica veniva salvata nello stesso momento; una parte della modifica è stata salvata. Ricaricare e verificare.
+      stale: Il documento è cambiato dopo l'apertura.
+      link_refused: Non è stato possibile collegare o scollegare il record.

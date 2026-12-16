@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Bridge\Anthropic;
+
+use Anthropic\Client;
+use Anthropic\RequestOptions;
+use Psr\Http\Client\ClientInterface;
+use SensitiveParameter;
+
+/**
+ * Builds the official SDK client for one call: the API key and base URL are always passed explicitly (the SDK then
+ * reads neither `ANTHROPIC_API_KEY` nor `ANTHROPIC_BASE_URL`), OpenTelemetry is off (no document content in spans),
+ * and the HTTP transport is the bundle's timed PSR-18 client. The SDK still adds the headers of an
+ * `ANTHROPIC_CUSTOM_HEADERS` environment variable when one is set. A client is built per call, so a rotated key is
+ * used at once and nothing outlives the request.
+ */
+final readonly class AnthropicClientFactory
+{
+    /**
+     * @param ClientInterface $transport PSR-18 client with connect and total timeouts
+     * @param string $baseUrl API base URL (env-only, https)
+     *
+     * The timeouts live on `$transport`: the SDK refuses its own `timeout` option with a transport it did not discover.
+     * SDK retries are off (`maxRetries: 0`): one budget reservation is one provider call; a transient failure is
+     * retried by the pipeline (a new attempt, a new reservation).
+     */
+    public function __construct(
+        private ClientInterface $transport,
+        private string $baseUrl = 'https://api.anthropic.com',
+    ) {
+    }
+
+    /**
+     * A client using `$apiKey`.
+     */
+    public function create(#[SensitiveParameter] string $apiKey): Client
+    {
+        return new Client(
+            apiKey: $apiKey,
+            baseUrl: $this->baseUrl,
+            requestOptions: RequestOptions::with(maxRetries: 0, transporter: $this->transport),
+            openTelemetry: false,
+        );
+    }
+}

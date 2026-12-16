@@ -1,10 +1,175 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+First release (0.1.0, not tagged yet). Everything below ships together; there is no earlier version to upgrade from.
+
 ### Added
 
-- Package skeleton (bundle class, Composer metadata) to register the package on Packagist.
+- **Security hardening before the first tag**: party search keys are HMAC-SHA256 with an env-only secret
+  (`party_keys`, off by default, tenant-bound, `key_id` column and `previous` secrets for rotation); a row whose
+  extracted data cannot be decrypted or decoded is refused (never read as empty); `PayloadCipherInterface` receives
+  the extraction id to bind as associated data; CAMT.053 files with a document type declaration are declined after
+  parsing too; the Claude SDK does not retry inside one budget reservation (`anthropic.max_retries` removed).
+- **Doctrine mapping**: read-only PHP attribute mapping of the bundle tables (no XML mapping, no `doctrine.mapping`
+  option), written through DBAL.
+
+- **Pipeline.** Intake → engine cascade → normalisation → deterministic validation → human review → export, for three
+  built-in document types: `receipt`, `invoice` (lines, tax breakdown, issuer and recipient) and `bank_statement`
+  (account, period, balances, movements). Statuses `queued`, `deferred`, `processing`, `pending_review`, `approved`,
+  `rejected`, `failed`.
+- **Intake** (`IntakeService`, `nowo:document-extract:intake`): media type sniffed from the content (PDF, JPEG, PNG,
+  WebP, GIF, TIFF, plain text, CSV, XML), size, page and subject caps per tenant, mandatory malware scan (clamd by
+  default, fail closed) before the file is stored, private source store (filesystem by default, or a host
+  `SourceFileStoreInterface`). An optional `idempotencyKey` (same tenant and uploader, 24 h) returns the first
+  extraction to a retried upload (an expired key not swept yet is freed for the new upload); a same-file upload gets a new extraction marked `duplicateOf` (or reuses the
+  uploader's own earlier one for the same records with `intake.reuse_duplicates`).
+- **Engines** (`DocumentExtractorInterface`, tag `nowo_document_extract_kit.extractor`, autoconfigured;
+  `AbstractDocumentExtractor` base class):
+  - deterministic bank-file parsers: Norma 43 (AEB), CAMT.053, OFX and CSV with named column mappings;
+  - PDF text layer through `pdftotext`;
+  - local OCR through `pdftoppm` + `tesseract` (TSV output: the text is rebuilt from the words and the mean word
+    confidence is published as the text confidence);
+  - Claude (remote, opt-in) through the official `anthropic-ai/sdk` (^1.21), default model `claude-haiku-5-5`,
+    structured output (`output_config.format` = the document type's JSON schema), stop reason checked before any
+    content is read;
+  - host engines with the same routing, opt-in and cap rules; `meteredByHost()` engines skip the bundle's budget
+    guard. The text an engine reads is handed to the engines after it (a text-only engine runs on the OCR output).
+- **Routing**: parsers first, then local OCR and remote engines by `routing.prefer` (default `local`); the cascade
+  stops at the first candidate without validation errors at or above `accept_confidence` (per tenant, default 0.85).
+- **Document types** (`DocumentTypeInterface`, tagged; `AbstractDocumentType`): JSON schema with `schema_version`,
+  normalisation, CSV columns and validators. Hosts can register their own types.
+- **Deterministic validation**: line totals, tax base × rate, tax total, NIF / CIF / NIE and IBAN check digits, date
+  plausibility, opening balance + movements = closing balance. Issues carry a code and a severity; field confidence
+  is a 0..1 value with three decimals (`DECIMAL(4,3)`), capped by the validation result.
+- **Review UI** (`ui.enabled`, UiKit scaffolds + FormKit forms, 10 translations): list filtered by status, upload, review
+  page with the source preview side by side, scalar corrections, approve / reject, link / unlink host records,
+  JSON and CSV export links.
+- **Export** (`ExportFormatterInterface`, `nowo:document-extract:export`): JSON with `format_version` and
+  `schema_version`, CSV per table (`header`, `lines`, `taxes`, `movements`) with the tenant's delimiter, decimal
+  separator and optional BOM; formula injection neutralised. Only approved data is exported, each row filtered by
+  the access checker.
+- **Subjects and parties**: up to `intake.max_subjects` (default 10, max 50) host records per document in a link
+  table, searchable by any of them, versioned link / unlink. `PartyResolverInterface` returns up to five
+  `PartyMatch` candidates with a reason (`tax_id_exact`, `iban_exact`, `email_exact`, `name_similar`); labels are never
+  stored (`SubjectAccessInterface::label()` at view time; `null` hides the record). `Party` carries `email` and
+  `country`. The resolver never creates or links anything.
+- **Events** (after the commit, ids only, with `eventId`, `occurredAt` and `extractionVersion`): `DocumentExtracted`
+  (also for `deferred`, with the reason and `retryAfter`), `DocumentApproved`, `DocumentRejected`,
+  `DocumentErased`, and `ExtractionUsageRecorded` after each engine call (`usageId` UUID v7, attempt, engine, kind,
+  model, pages, tokens, cost in micros + ISO 4217 currency + `costEstimated`, latency, failure reason, `hostMetered`).
+- **Read port** `ExtractionReaderInterface::approved(TenantId, DocumentId)` returning a typed `ApprovedDocument`.
+- **Messenger** (`messenger.enabled`): `ProcessExtraction` message carrying the document id only, retry delay
+  through `DelayStamp`, optional transport name; without Messenger the document is processed in the uploading
+  request.
+- **Budget guard** `ExtractionBudgetGuardInterface` (the request carries tenant, document, actor, subjects, engine, kind, the engine's `model()`, pages and estimated tokens): `reserve(BudgetRequest)` → `BudgetDecision` (granted, reason,
+  `retryAfter`, `reservationId`), `settle()` and `release()`. Default DBAL guard: remote calls and pages per tenant
+  and UTC day. A denial (or an engine's `EngineBudgetExceededException`) defers the document until `retryAfter`
+  without spending an attempt; when a local result already exists the document goes to review and keeps the reason
+  (`remoteSkipped`, `remoteRetryAfter`), shown as a neutral note on the review page and audited as `remote_call`
+  denied. The processing claim is renewed atomically before every remote (paid) call: a run whose lease expired and
+  whose document was claimed again stops before the call.
+- **Maintenance** (`nowo:document-extract:maintain`): purge source files and extracted data past retention (a
+  tombstone row stays), re-queue waiting documents, due budget deferrals and expired processing leases, forget
+  day-old idempotency keys. A document nobody reviews within `retention.pending_days` (per tenant, default 180) has
+  its source and data purged and ends `failed` (`review_expired`).
+- **GDPR** (`PersonalData`, `nowo:document-extract:personal-data`): export / erase by actor, by host record
+  (subject), search by party key (tax id, IBAN or e-mail), erase one document or a whole tenant. Erasures run in
+  bounded batches until nothing matches (lost version races retried, `ErasureResult` with what remains); actor
+  erasure is per tenant (`--all-tenants` in the console) and audited per document; unlinking or erasing a record
+  also drops it from the party candidates.
+- **Audit**: `DocumentExtractAuditSinkInterface` with a PSR-3 log sink and an AuditKit bridge (used automatically
+  when the recorder exists): uploads (allowed / refused with reason), source views, corrections (field names only),
+  approve, reject, link, unlink, exports (count, format), erasures, remote calls (allowed / denied with reason).
+- **Settings**: `DocumentExtractKitConfigProviderInterface` answering per tenant; default from the configuration,
+  optional runtime-setting bridge (database or env per setting, encrypted API key); `SettingsCatalog::settings()` and
+  `nowo:document-extract:settings` list every setting with its default, secrecy and env-only flag.
+- **Tenancy**: opaque `TenantId`; `tenant.required` (on when a resolver is set) refuses work without a tenant
+  instead of using `tenant.default`; console commands take `--tenant`.
+- **Access**: `AccessCheckerInterface::can(actor, tenant, action, ?document)` with the actions `view`, `upload`,
+  `review`, `approve`, `link`, `erase`, `export`; default role checker (`security.access_roles`,
+  `security.review_roles`); `SubjectAccessInterface::canLink()` at intake, on link and on unlink (403 + audit). The
+  review page links a duplicate's earlier upload only when the viewer may view it; exports need `view` and `export`
+  on each document.
+- **Payload encryption** (optional `PayloadCipherInterface`, `storage.payload_cipher`) of the extracted data at rest.
+- **Commands**: `nowo:document-extract:{intake,process,maintain,engines,settings,export,personal-data}`.
+- **Error codes**: `DOCX_001` intake refused (reasons `type`, `size`, `pages`, `empty`, `infected`, `scan_failed`,
+  `document_type`, `storage`, `converter`, `subject`, `idempotency_key`), `DOCX_002` not found, `DOCX_003` stale
+  review (409, reload), `DOCX_004` invalid review data, `DOCX_005` engine failed, `DOCX_006` engine declined,
+  `DOCX_007` export refused, `DOCX_008` access denied, `DOCX_009` remote budget exceeded; `CONFLICT_001` /
+  `CONFLICT_002` (409) on lasting lock conflicts.
+- **Quality**: PHPStan level max with the FrankenPHP rulesets, 100 % coverage of `src/`, Deptrac layers, Rector,
+  Igor worker audit (baseline with reasons), database suite on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL 17,
+  FrankenPHP worker-mode tests.
+
+### Security
+
+- Remote engines are off by default: an env-only kill switch (`remote.enabled`), a per-tenant opt-in, a page cap per
+  call and a budget reservation all have to allow a call. No URL from a document or a user is ever fetched.
+- The document sent to Claude is treated as untrusted (system prompt), the answer can only be JSON of the type's
+  schema, it is normalised and validated deterministically, it never triggers an action, and a person approves it.
+- Mandatory malware scan before storage; source files outside the web root; preview served with a restrictive
+  Content-Security-Policy, `nosniff`, `no-store` and `no-referrer`; CSRF on every form (checked at build time).
+- Logs, exceptions, events and audit entries carry ids, codes and counts only, never document content.
+- PDF pages are counted by `pdfinfo` (`engines.pdf_info`), pages inside compressed object streams included; a PDF
+  whose pages cannot be counted is refused at intake (`pdf_unreadable`; `pdf_inspector_missing` when `pdfinfo` is not
+  installed). An answer with more than one `Pages:` line (a Title or other Info string holding a newline and a forged
+  count) is an unknown count, never trusted by position. The count drives `intake.max_pages`, `remote.max_pages`, the
+  daily page cap and the token estimate. `nowo:document-extract:engines --check` fails when `pdfinfo`, `pdftotext`,
+  `pdftoppm`, `tesseract` or (with a memory limit) `prlimit` is missing; without `prlimit` every run logs a warning.
+- Maintenance and erasure read and write metadata only: a row whose extracted data cannot be decrypted never stops a
+  run, and is still purged, re-queued, unlinked or erased (its party candidates are dropped unread). Erasing a host
+  record also removes it from the party candidates of every document of the tenant; erasing the placeholder actor
+  `erased` does nothing; an erased uploader's retry key is cleared with the id.
+- Party-key secrets (current and previous) shorter than 32 bytes fail the container build (literal values) or the
+  first construction of the store (env values), never the first write.
+- A host budget guard's reason is stored as a bounded code (`remote_skipped` is 64 characters; free text or longer
+  codes become `host_budget`); the budget reservation is released on any failure of the claim renewal.
+- The duplicate notice on the review page appears only to a viewer who may view the earlier upload; anyone else sees
+  no notice, so it never reveals that someone else uploaded the same file.
+- OCR pixel limits: images above `engines.tesseract.max_megapixels` (default 40) are refused from their header, PDF
+  pages render at `engines.tesseract.dpi` (default 300) lowered to that pixel budget (refused below 72 dpi), and every
+  external program runs under `prlimit --as=engines.memory_limit` (default 1 GiB) when `prlimit` is installed.
+- Scratch files: a fresh 0700 directory per engine call and per source copy (by default directly in the system
+  temporary directory, no shared predictable path), files created exclusively with mode 0600 before writing; a
+  configured `engines.work_dir` must be owned by the process user and closed to group and others.
+- Per-document access checks on every page, download, export row and duplicate reuse; another tenant's document
+  answers 404.
+
+See [SECURITY.md](SECURITY.md) and [PRIVACY.md](PRIVACY.md).
+
+### Known limitations
+
+- The review list is paged before the per-document `View` check of a host access checker: a page may show fewer rows
+  than `ui.per_page`. Hosts that restrict visibility per document should also scope the list (tenant, subject filter).
+- Party search keys are unsalted SHA-256 hashes of the normalised tax id / IBAN / e-mail (pseudonymous, not anonymous)
+  and are written even with a payload cipher.
+- Receipt taxes are in the JSON export only (the receipt CSV has `header` and `lines`).
+- HEIC / HEIF uploads are refused (`DOCX_001` reason `converter`): convert to JPEG or PDF first.
+- OCR uses `pdftoppm` + `tesseract` (not `ocrmypdf`).
+- Only the first account of a Norma 43 file is read.
+- `findIban` needs a separator (space, line end or punctuation) after the IBAN in free text.
+- Cost is `null` / estimated unless the engine reports it (the Claude engine reports tokens; a host engine may report
+  the real cost).
+- The review UI corrects scalar fields only; lines and movements are fixed by re-extraction.
+- A stale review answers `DOCX_003` (409), not `CONFLICT_00x`.
+- StorageKit is not a bridge: alias `storage.service` to a store of your own over it.
+- The runtime-setting bridge serves instance-wide values; per-tenant values come from your own
+  `settings_provider`.
+- No DoctrineEncrypt bridge: alias `storage.payload_cipher` to a cipher of your own. With a cipher the line and
+  movement query tables are not written.
+- Source and data retention dates are fixed when the document is decided or fails; changing a retention setting is
+  not retroactive.
+- Engines read the source from a private scratch copy.
+- The default DBAL budget guard counts calls and pages: its `settle()` is a no-op.
+- Budget deferrals are re-queued by the maintenance command after `retryAfter` (schedule it).
+- The `DocumentExtractUsage` entity has a date in its id that the ORM cannot hydrate: read it with DBAL or DQL
+  scalar queries.
+- With `security.allow_unauthenticated` and no SecurityBundle, set `security.access_checker` (for example `allow_all`,
+  demos only).
+- REST API, local vision LLM and auto-approval come in 0.2 ([ROADMAP.md](ROADMAP.md)).

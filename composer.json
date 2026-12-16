@@ -1,51 +1,207 @@
 {
     "name": "nowo-tech/document-extract-kit-bundle",
-    "description": "Extracts structured data from receipts, invoices and bank statements (PDF, images, Norma 43/CAMT) with local OCR or pluggable AI providers, validation and human review.",
+    "description": "Extracts structured data from receipts, invoices and bank statements (PDF, images, Norma 43, CAMT.053, OFX, CSV) with deterministic parsers, local OCR or an opt-in AI provider, validates it (sums, tax, tax ids, IBAN, balances), queues it for human review and exports approved data as versioned JSON or CSV. FrankenPHP worker safe.",
     "type": "symfony-bundle",
+    "license": "MIT",
     "keywords": [
+        "php",
         "symfony",
         "symfony-bundle",
-        "bundle",
         "document-extraction",
         "ocr",
         "invoice",
         "receipt",
         "bank-statement",
+        "norma43",
+        "camt053",
         "ai",
         "nowo",
         "frankenphp"
     ],
     "homepage": "https://github.com/nowo-tech/DocumentExtractKitBundle",
-    "license": "MIT",
-    "authors": [
-        {
-            "name": "Héctor Franco Aceituno",
-            "email": "hectorfranco@nowo.tech",
-            "homepage": "https://github.com/HecFranco",
-            "role": "Maintainer"
-        },
-        {
-            "name": "Nowo.tech",
-            "homepage": "https://nowo.tech"
-        }
-    ],
     "support": {
         "issues": "https://github.com/nowo-tech/DocumentExtractKitBundle/issues",
         "source": "https://github.com/nowo-tech/DocumentExtractKitBundle",
         "docs": "https://github.com/nowo-tech/DocumentExtractKitBundle/tree/main/docs",
         "changelog": "https://github.com/nowo-tech/DocumentExtractKitBundle/blob/main/docs/CHANGELOG.md"
     },
+    "authors": [
+        {
+            "name": "Héctor Franco Aceituno",
+            "email": "hectorfranco@nowo.tech",
+            "homepage": "https://github.com/HecFranco",
+            "role": "Developer"
+        },
+        {
+            "name": "Nowo.tech",
+            "homepage": "https://nowo.tech"
+        }
+    ],
     "require": {
-        "php": ">=8.2 <8.6",
+        "php": ">=8.2 <8.7",
+        "ext-dom": "*",
+        "ext-fileinfo": "*",
+        "ext-json": "*",
+        "ext-libxml": "*",
+        "ext-mbstring": "*",
+        "doctrine/dbal": "^3.8.2 || ^4.0",
+        "doctrine/doctrine-bundle": "^2.8 || ^3.0",
+        "doctrine/orm": "^3.7",
+        "doctrine/persistence": "^3.4 || ^4.0",
+        "nowo-tech/runtime-setting-contract": "^1.1",
+        "nowo-tech/transaction-contract": "^1.1",
+        "nowo-tech/transaction-doctrine": "^1.10.1",
+        "psr/clock": "^1.0",
+        "psr/event-dispatcher": "^1.0",
+        "psr/log": "^2.0 || ^3.0",
+        "symfony/clock": "^7.4 || ^8.0",
         "symfony/config": "^7.4 || ^8.0",
+        "symfony/console": "^7.4 || ^8.0",
         "symfony/dependency-injection": "^7.4 || ^8.0",
-        "symfony/http-kernel": "^7.4 || ^8.0"
+        "symfony/event-dispatcher": "^7.4 || ^8.0",
+        "symfony/framework-bundle": "^7.4 || ^8.0",
+        "symfony/http-kernel": "^7.4 || ^8.0",
+        "symfony/process": "^7.4 || ^8.0",
+        "symfony/translation": "^7.4 || ^8.0",
+        "symfony/uid": "^7.4 || ^8.0",
+        "twig/extra-bundle": "^3.12",
+        "twig/string-extra": "^3.12"
+    },
+    "require-dev": {
+        "anthropic-ai/sdk": "^1.21",
+        "deptrac/deptrac": "^4.7.2",
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "igor-php/igor-php": "^0.11 || ^0.12",
+        "nowo-tech/audit-kit-bundle": "^2.1",
+        "nowo-tech/form-kit-bundle": "^2.25.1",
+        "nowo-tech/phpstan-frankenphp": "^1.4",
+        "nowo-tech/ui-kit-bundle": "^2.82",
+        "nyholm/psr7": "^1.8",
+        "phpstan/extension-installer": "^1.4",
+        "phpstan/phpstan": "^2.3",
+        "phpstan/phpstan-phpunit": "^2.0",
+        "phpstan/phpstan-symfony": "^2.0",
+        "phpunit/phpunit": "^11.5",
+        "rector/rector": "^2.8",
+        "symfony/browser-kit": "^7.4 || ^8.0",
+        "symfony/css-selector": "^7.4 || ^8.0",
+        "symfony/dom-crawler": "^7.4 || ^8.0",
+        "symfony/form": "^7.4 || ^8.0",
+        "symfony/http-client": "^7.4 || ^8.0",
+        "symfony/messenger": "^7.4 || ^8.0",
+        "symfony/mime": "^7.4 || ^8.0",
+        "symfony/phpunit-bridge": "^7.4 || ^8.0",
+        "symfony/security-bundle": "^7.4 || ^8.0",
+        "symfony/security-csrf": "^7.4 || ^8.0",
+        "symfony/twig-bundle": "^7.4 || ^8.0",
+        "symfony/validator": "^7.4 || ^8.0"
+    },
+    "suggest": {
+        "anthropic-ai/sdk": "Claude extraction engine (engines.anthropic.enabled): the official Anthropic PHP SDK (^1.21) plus a PSR-18 client and PSR-17 factories (symfony/http-client + nyholm/psr7)",
+        "symfony/http-client": "Timed PSR-18 transport of the Claude engine (connect and total timeouts)",
+        "symfony/messenger": "Asynchronous processing (messenger.enabled): route Nowo\\DocumentExtractKitBundle\\Bridge\\Messenger\\ProcessExtraction to an async transport",
+        "symfony/security-bundle": "Role-based access checker of the review pages (required by ui.enabled unless security.allow_unauthenticated)",
+        "symfony/form": "Required by the review pages (ui.enabled)",
+        "symfony/security-csrf": "Required by the review pages (ui.enabled): CSRF on every form",
+        "symfony/validator": "Required by the review pages (ui.enabled): upload constraints",
+        "nowo-tech/ui-kit-bundle": "Required by the review pages (ui.enabled): page scaffolds (^2.82)",
+        "nowo-tech/form-kit-bundle": "Required by the review pages (ui.enabled): upload, review and decision forms (^2.25.1)",
+        "nowo-tech/runtime-env-bundle": "Serve settings and the provider API key from the database (encrypted) through nowo-tech/runtime-setting-contract",
+        "nowo-tech/instance-settings-bundle": "Alternative database backend of the runtime settings (encrypted secrets)",
+        "nowo-tech/audit-kit-bundle": "Write the audit trail (uploads, source views, reviews, links, exports, erasures, remote calls, refusals) to the action log (^2.1)"
     },
     "autoload": {
         "psr-4": {
             "Nowo\\DocumentExtractKitBundle\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "Nowo\\DocumentExtractKitBundle\\Tests\\": "tests/"
+        }
+    },
+    "archive": {
+        "exclude": [
+            "/.coderabbit.yaml",
+            "/.cursor",
+            "/.cursorignore",
+            "/.githooks",
+            "/.github",
+            "/.php-cs-fixer.dist.php",
+            "/.scripts",
+            "/.scrutinizer.yml",
+            "/.specify",
+            "/.symfony",
+            "/Dockerfile",
+            "/Makefile",
+            "/demo",
+            "/deptrac.yaml",
+            "/docker-compose.yml",
+            "/docs/images",
+            "/igor.json",
+            "/phpstan.neon.dist",
+            "/phpunit.xml.dist",
+            "/rector.php",
+            "/specs",
+            "/tests"
+        ]
+    },
+    "extra": {
+        "symfony": {
+            "bundle": "Nowo\\DocumentExtractKitBundle\\NowoDocumentExtractKitBundle"
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "php-http/discovery": false,
+            "phpstan/extension-installer": true
+        },
+        "platform": {
+            "php": "8.2.0"
+        }
+    },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts": {
+        "test": "@php -d memory_limit=768M vendor/bin/phpunit --color=always",
+        "test-coverage": "@php -d memory_limit=768M vendor/bin/phpunit --color=always --coverage-html coverage --coverage-clover coverage.xml --coverage-text",
+        "test-coverage-100": [
+            "@test-coverage",
+            "php .scripts/check-coverage.php coverage.xml --min-percent=100"
+        ],
+        "validate-phpdoc": "php .scripts/complete-public-phpdoc.php",
+        "cs-check": "php-cs-fixer fix --dry-run --diff",
+        "cs-fix": "php-cs-fixer fix",
+        "rector": "rector process",
+        "rector-dry": "rector process --dry-run --no-progress-bar",
+        "phpstan": "phpstan analyse --memory-limit=1G",
+        "update": "composer update --no-interaction",
+        "validate": "composer validate --strict",
+        "qa": [
+            "@cs-check",
+            "@test"
+        ],
+        "igor": "igor-php --no-agent .",
+        "deptrac": [
+            "deptrac analyse --no-progress --fail-on-uncovered --report-uncovered",
+            "deptrac debug:unassigned"
+        ]
+    },
+    "scripts-descriptions": {
+        "test": "Run PHPUnit tests",
+        "test-coverage": "Run PHPUnit tests with code coverage",
+        "test-coverage-100": "Run test-coverage and fail if statement or element coverage is below 100% (REQ-TEST-003)",
+        "validate-phpdoc": "Fail when a class or public method in src/ has no PHPDoc (REQ-CS-001)",
+        "cs-check": "Check code style with PHP-CS-Fixer",
+        "cs-fix": "Fix code style with PHP-CS-Fixer",
+        "rector": "Apply Rector refactoring",
+        "rector-dry": "Run Rector in dry-run mode",
+        "phpstan": "Run PHPStan static analysis",
+        "update": "Update composer.lock (composer update)",
+        "validate": "Validate composer.json (composer validate --strict)",
+        "qa": "Run all quality assurance checks",
+        "igor": "Run Igor FrankenPHP worker-state audit (REQ-CS-008)",
+        "deptrac": "Check the layer dependencies of src/ with Deptrac; fail on violations, uncovered dependencies and unassigned classes (REQ-ARCH-002)"
+    }
 }

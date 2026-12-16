@@ -1,0 +1,252 @@
+# NowoDocumentExtractKitBundle translations (nl): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Aanroepen van externe engines per tenant en dag
+  remote_daily_pages: Naar externe engines gestuurde pagina's per tenant en dag
+  max_pages: Maximaal aantal pagina's van een document
+  max_bytes: Grootste upload in bytes
+  retention_days: Dagen dat een bronbestand na de beslissing bewaard blijft
+  pending_retention_days: 'Dagen dat een niet-beoordeelde extractie bewaard blijft'
+  anthropic_model: Claude-model
+  anthropic_api_key: Claude-API-sleutel
+  status:
+    queued: In wachtrij
+    deferred: Wacht
+    processing: Wordt verwerkt
+    pending_review: Te beoordelen
+    approved: Goedgekeurd
+    rejected: Afgewezen
+    failed: Mislukt
+  type:
+    invoice: Factuur
+    receipt: Bon
+    bank_statement: Bankafschrift
+  role:
+    issuer: Afzender
+    recipient: Ontvanger
+    merchant: Handelaar
+    account: Rekeninghouder
+  reason:
+    tax_id_exact: zelfde fiscaal nummer
+    iban_exact: zelfde IBAN
+    email_exact: zelfde e-mailadres
+    name_similar: vergelijkbare naam
+  failure:
+    document_type: Het documenttype is niet meer beschikbaar.
+    source_purged: Het bronbestand is verwijderd.
+    no_engine: Geen enkele engine kon dit document lezen.
+    budget: Het budget voor externe extractie is op; het document wordt later opnieuw geprobeerd.
+    timeout: De extractie duurde te lang; ze wordt opnieuw geprobeerd.
+    unavailable: De extractie-engine is niet beschikbaar; er wordt opnieuw geprobeerd.
+    process: Het lokale extractiehulpmiddel is mislukt.
+    work_dir: De werkmap is niet bruikbaar.
+    invalid_output: De engine gaf gegevens terug die niet gelezen konden worden.
+    refused: De engine weigerde het document te lezen.
+    truncated: Het antwoord van de engine was afgekapt.
+    unexpected_stop: De engine stopte onverwacht.
+    unsupported: De engine ondersteunt dit bestandstype niet.
+    attempts: 'Alle pogingen zijn gebruikt; het document wordt niet opnieuw verwerkt.'
+    review_expired: 'Niemand heeft haar op tijd beoordeeld; bestand en gegevens zijn verwijderd.'
+  issue:
+    FIELD_MISSING: Een verplicht veld ontbreekt.
+    TAX_ID_INVALID: Het fiscaal nummer is ongeldig.
+    TAX_ID_UNVERIFIED: Het fiscaal nummer kon niet worden geverifieerd.
+    IBAN_INVALID: De IBAN is ongeldig.
+    TOTAL_MISMATCH: Het totaal komt niet overeen met het subtotaal plus belastingen.
+    TAX_TOTAL_MISMATCH: Het belastingtotaal komt niet overeen met de som van de belastingen.
+    TAX_AMOUNT_MISMATCH: Een belastingbedrag komt niet overeen met grondslag en tarief.
+    TAX_BASE_MISMATCH: De belastinggrondslagen komen niet overeen met het subtotaal.
+    TAX_EXCEEDS_TOTAL: De belastingen zijn hoger dan het totaal.
+    LINES_SUM_MISMATCH: De regels tellen niet op tot het subtotaal.
+    LINE_AMOUNT_MISMATCH: Een regelbedrag komt niet overeen met aantal en eenheidsprijs.
+    DUE_BEFORE_ISSUE: De vervaldatum ligt vóór de factuurdatum.
+    CORRECTED_INVOICE_MISSING: Een correctiefactuur moet de gecorrigeerde factuur vermelden.
+    NEGATIVE_TOTAL: Het totaal is negatief.
+    CURRENCY_MISSING: De valuta ontbreekt.
+    BALANCE_MISMATCH: Beginsaldo plus mutaties is niet gelijk aan het eindsaldo.
+    BALANCE_CONTINUITY: De lopende saldi van de mutaties sluiten niet op elkaar aan.
+    PERIOD_INVALID: De periode eindigt voordat ze begint.
+    MOVEMENT_OUT_OF_PERIOD: Een mutatie valt buiten de periode van het afschrift.
+    NO_MOVEMENTS: Het afschrift bevat geen mutaties.
+  field:
+    invoice:
+      kind: Soort
+      number: Nummer
+      issue_date: Factuurdatum
+      due_date: Vervaldatum
+      currency: Valuta
+      issuer:
+        name: Naam afzender
+        tax_id: Fiscaal nummer afzender
+        iban: IBAN afzender
+        email: E-mailadres afzender
+        country: Land afzender
+      recipient:
+        name: Naam ontvanger
+        tax_id: Fiscaal nummer ontvanger
+        iban: IBAN ontvanger
+        email: E-mailadres ontvanger
+        country: Land ontvanger
+      subtotal: Subtotaal
+      tax_total: Belastingtotaal
+      withholding: Inhouding
+      total: Totaal
+      corrected_number: Nummer gecorrigeerde factuur
+      lines:
+        '*':
+          description: Regelomschrijving
+          quantity: Regelaantal
+          unit_price: Regeleenheidsprijs
+          tax_rate: Regelbelastingtarief
+          amount: Regelbedrag
+      taxes:
+        '*':
+          rate: Belastingtarief
+          base: Belastinggrondslag
+          amount: Belastingbedrag
+    receipt:
+      number: Nummer
+      date: Datum
+      currency: Valuta
+      merchant:
+        name: Naam handelaar
+        tax_id: Fiscaal nummer handelaar
+        iban: IBAN handelaar
+        email: E-mailadres handelaar
+        country: Land handelaar
+      tax_total: Belastingtotaal
+      total: Totaal
+      payment_method: Betaalmethode
+      lines:
+        '*':
+          description: Regelomschrijving
+          quantity: Regelaantal
+          unit_price: Regeleenheidsprijs
+          tax_rate: Regelbelastingtarief
+          amount: Regelbedrag
+      taxes:
+        '*':
+          rate: Belastingtarief
+          base: Belastinggrondslag
+          amount: Belastingbedrag
+    bank_statement:
+      account:
+        name: Rekeninghouder
+        tax_id: Fiscaal nummer rekeninghouder
+        iban: IBAN van de rekening
+        email: E-mailadres rekeninghouder
+        country: Land rekeninghouder
+      bank: Bank
+      currency: Valuta
+      period_start: Begin periode
+      period_end: Einde periode
+      opening_balance: Beginsaldo
+      closing_balance: Eindsaldo
+      movements:
+        '*':
+          date: Mutatiedatum
+          value_date: Valutadatum
+          amount: Mutatiebedrag
+          description: Mutatieomschrijving
+          reference: Mutatiereferentie
+          balance: Saldo na mutatie
+  error:
+    subject: Het gekoppelde record is ongeldig.
+    DOCX_001: De upload is geweigerd.
+    DOCX_002: Het document bestaat niet of is niet zichtbaar.
+    DOCX_003: Het document is gewijzigd sinds het werd geopend; laad het opnieuw en beoordeel het nogmaals.
+    DOCX_004: De gecorrigeerde gegevens zijn ongeldig.
+    DOCX_005: De extractie-engine is mislukt.
+    DOCX_006: De engine kan dit document niet lezen.
+    DOCX_007: Onbekend documenttype, formaat of tabel.
+    DOCX_008: Toegang geweigerd.
+    DOCX_009: Het budget voor externe extractie is op.
+    CONFLICT_001: De database bleef de wijziging weigeren vanwege een vergrendelingsconflict; er is niets opgeslagen. Probeer het later opnieuw.
+    CONFLICT_002: De database bleef de wijziging weigeren vanwege een vergrendelingsconflict; een deel is opgeslagen. Laad opnieuw en controleer.
+    intake:
+      type: Dit bestandstype wordt niet geaccepteerd.
+      size: Het bestand is te groot.
+      pages: Het document heeft te veel pagina's.
+      pdf_unreadable: 'De pdf kon niet worden gelezen (beschadigd, versleuteld of dubbelzinnig).'
+      pdf_inspector_missing: 'Pdf''s kunnen nu niet worden gecontroleerd; neem contact op met de beheerder.'
+      empty: Het bestand is leeg.
+      infected: Het bestand is geweigerd door de virusscanner.
+      scan_failed: Het bestand kon niet worden gescand; probeer het later opnieuw.
+      document_type: Onbekend documenttype.
+      storage: Het bestand kon niet worden opgeslagen; probeer het later opnieuw.
+      converter: Het bestand kon niet worden geconverteerd.
+      subject: Een gekoppeld record is ongeldig of mag niet worden gekoppeld.
+      idempotency_key: De herhaalsleutel is ongeldig.
+  ui:
+    index:
+      title: Documenten
+      intro: Upload bonnen, facturen en bankafschriften, controleer wat is gelezen en keur het goed.
+      caption: Geüploade documenten
+      status: Status
+      type: Type
+      engine: Engine
+      confidence: Betrouwbaarheid
+      issues: Problemen
+      created: Geüpload
+      filter: Filteren
+      all: Alle
+      empty_title: Nog geen documenten
+      empty: Upload een document om te beginnen.
+      pager: Pagina's
+      newer: Nieuwer
+      older: Ouder
+    upload:
+      title: Een document uploaden
+      intro: PDF, afbeelding of bankbestand in Norma 43, CAMT.053, OFX of CSV.
+      type: Documenttype
+      file: Bestand
+      file_help: Het bestand wordt gescand en alleen tijdens de bewaartermijn bewaard.
+      submit: Uploaden
+    show:
+      title: '%type%'
+      crumb: Document
+      back: Terug naar de lijst
+      summary: Samenvatting
+      status: Status
+      type: Type
+      engine: Engine
+      confidence: Betrouwbaarheid
+      uploaded: Geüpload
+      duplicate: Duplicaat
+      duplicate_of: Hetzelfde bestand is eerder geüpload; open het eerdere document.
+      remote: 'Externe engine'
+      remote_skipped: 'Een externe engine is overgeslagen (%reason%); dit resultaat komt van een lokale engine.'
+      remote_skipped_until: 'Externe engine overgeslagen (%reason%) tot %date%; dit resultaat komt van een lokale engine.'
+      matched: 'Voorgesteld: %role%'
+      failure: Reden
+      data: Geëxtraheerde gegevens
+      data_purged: Verwijderd na de bewaartermijn.
+      subjects: Gekoppelde records
+      no_subjects: Niet aan een record gekoppeld.
+      subject_type: Recordtype
+      subject_id: Record-id
+      link: Koppelen
+      unlink: Ontkoppelen
+      source: Brondocument
+      source_alt: Voorbeeld van het brondocument
+      open_source: Brondocument openen
+      download_source: Brondocument downloaden
+      purged: Het bronbestand is verwijderd.
+      issues: Problemen
+      fields: Geëxtraheerde velden
+      fields_caption: Geëxtraheerde velden met hun betrouwbaarheid
+      field: Veld
+      value: Waarde
+      save: Correcties opslaan
+      approve: Goedkeuren
+      reject: Afwijzen
+    export:
+      json: '%type% exporteren (JSON)'
+    message:
+      title: De actie kon niet worden voltooid
+      what: Wat er gebeurde
+      code: Code
+      back: Terug
+      conflict: Een andere wijziging werd tegelijkertijd opgeslagen; er is niets opgeslagen. Probeer het zo opnieuw.
+      partial: Een andere wijziging werd tegelijkertijd opgeslagen; een deel van de wijziging is opgeslagen. Laad opnieuw en controleer.
+      stale: Het document is gewijzigd sinds het werd geopend.
+      link_refused: Het record kon niet worden gekoppeld of ontkoppeld.

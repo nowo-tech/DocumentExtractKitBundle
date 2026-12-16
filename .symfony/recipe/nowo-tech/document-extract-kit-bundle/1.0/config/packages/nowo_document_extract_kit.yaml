@@ -1,0 +1,10 @@
+# Document Extract Kit Bundle: see https://github.com/nowo-tech/DocumentExtractKitBundle/blob/main/docs/CONFIGURATION.md
+# Every key is optional; the safe defaults apply: remote engines off, review pages off, nothing open to anonymous users.
+nowo_document_extract_kit:
+    security:
+        access_roles: [ROLE_ADMIN]      # view and upload
+        review_roles: [ROLE_ADMIN]      # review, approve, link, erase and export
+    messenger:
+        enabled: false                  # true: process through Messenger (see docs/USAGE.md#processing)
+    ui:
+        enabled: false                  # then import the routes (see docs/INSTALLATION.md#review-pages)

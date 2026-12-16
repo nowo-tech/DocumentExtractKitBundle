@@ -53,3 +53,10 @@ playwright-report/
 
 # Local tool output
 /var/
+
+# Deptrac cache
+/.deptrac.cache
+
+# Agent-local test configs
+/phpunit.agent-*.xml
+/.phpunit.cache*

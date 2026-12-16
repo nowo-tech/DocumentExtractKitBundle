@@ -1,0 +1,37 @@
+# Demo only: two in-memory users (password "demo", plaintext) and the form login of the demo. The bundle's role-based
+# checker (security.access_roles / review_roles) lets ROLE_CLERK upload and view, ROLE_ADMIN also review, approve
+# and export.
+security:
+    password_hashers:
+        Symfony\Component\Security\Core\User\InMemoryUser: plaintext
+    providers:
+        demo_users:
+            memory:
+                users:
+                    admin: { password: demo, roles: [ROLE_USER, ROLE_ADMIN] }
+                    clerk: { password: demo, roles: [ROLE_USER, ROLE_CLERK] }
+    firewalls:
+        dev:
+            pattern: ^/(_(profiler|wdt)|css|images|js|bundles|samples)/
+            security: false
+        main:
+            lazy: true
+            provider: demo_users
+            form_login:
+                login_path: demo_login
+                check_path: demo_login
+                default_target_path: demo_home
+                enable_csrf: true
+            logout:
+                path: demo_logout
+                target: demo_home
+    access_control:
+        # DocumentExtractKit UI (nowo_document_extract_kit.ui.path_prefix): the bundle's guard decides who may do what;
+        # the firewall needs a login.
+        - { path: '^/documents(/|$)', roles: IS_AUTHENTICATED_FULLY }
+        - { path: '^/', roles: PUBLIC_ACCESS }
+
+when@test:
+    security:
+        password_hashers:
+            Symfony\Component\Security\Core\User\InMemoryUser: plaintext

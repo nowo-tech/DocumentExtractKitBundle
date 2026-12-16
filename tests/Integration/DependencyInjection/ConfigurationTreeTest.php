@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Tests\Integration\DependencyInjection;
+
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Config\Definition\Builder\TreeBuilder;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
+
+use function str_repeat;
+
+/**
+ * The strict configuration tree: defaults, unknown keys, ranges and cross-field rules.
+ */
+#[CoversClass(ConfigurationTree::class)]
+final class ConfigurationTreeTest extends TestCase
+{
+    #[Test]
+    public function theDefaultsAreSafe(): void
+    {
+        $config = self::process([]);
+
+        self::assertSame(['default' => 'default', 'resolver' => null, 'required' => null], $config['tenant']);
+        self::assertSame('nowo_', self::at($config, 'doctrine', 'table_prefix'));
+        self::assertFalse(self::at($config, 'remote', 'enabled'));
+        self::assertFalse(self::at($config, 'engines', 'anthropic', 'enabled'));
+        self::assertFalse(self::at($config, 'ui', 'enabled'));
+        self::assertSame('/document-extract', self::at($config, 'ui', 'path_prefix'));
+        self::assertSame(['ROLE_ADMIN'], self::at($config, 'security', 'access_roles'));
+        self::assertSame(1800, self::at($config, 'routing', 'processing_lease'));
+        self::assertSame('env', self::at($config, 'runtime', 'max_pages', 'source'));
+        self::assertSame('document_extract.anthropic_api_key', self::at($config, 'runtime', 'anthropic_api_key', 'key'));
+        self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
+    }
+
+    #[Test]
+    public function validValuesAreKept(): void
+    {
+        $config = self::process([
+            'doctrine' => ['table_prefix' => ''],
+            'scanner'  => ['clamd' => ['dsn' => 'tcp://clamav:3310']],
+            'engines'  => [
+                'tesseract'    => ['languages' => 'spa+eng+cat'],
+                'memory_limit' => 0,
+                'anthropic'    => ['base_url' => 'https://proxy.example.com:8443/v1'],
+                'csv'          => ['mappings' => ['bank' => ['header' => 'Date;Amount', 'columns' => ['date' => 0, 'amount' => 1]]]],
+            ],
+            'ui'       => ['path_prefix' => '/admin/documents'],
+            'security' => ['access_checker' => 'allow_all', 'allow_unauthenticated' => true],
+        ]);
+
+        self::assertSame('', self::at($config, 'doctrine', 'table_prefix'));
+        self::assertSame('tcp://clamav:3310', self::at($config, 'scanner', 'clamd', 'dsn'));
+        self::assertSame(0, self::at($config, 'engines', 'memory_limit'));
+        self::assertSame(300, self::at($config, 'engines', 'tesseract', 'dpi'));
+        self::assertSame('/usr/bin/pdfinfo', self::at($config, 'engines', 'pdf_info', 'binary'));
+        self::assertSame(['date' => 0, 'amount' => 1], self::at($config, 'engines', 'csv', 'mappings', 'bank', 'columns'));
+        self::assertSame(',', self::at($config, 'engines', 'csv', 'mappings', 'bank', 'delimiter'));
+        self::assertSame('/admin/documents', self::at($config, 'ui', 'path_prefix'));
+    }
+
+    #[Test]
+    public function environmentPlaceholdersPassTheShapeChecks(): void
+    {
+        $config = self::process(['scanner' => ['clamd' => ['dsn' => '%env(CLAMD_DSN)%']], 'engines' => ['anthropic' => ['base_url' => '%env(ANTHROPIC_URL)%']]]);
+
+        self::assertSame('%env(CLAMD_DSN)%', self::at($config, 'scanner', 'clamd', 'dsn'));
+
+        $keys = self::process(['party_keys' => ['enabled' => true, 'secret' => '%env(K)%', 'previous' => ['k0' => '%env(K0)%']]]);
+        self::assertSame('%env(K)%', self::at($keys, 'party_keys', 'secret'));
+        $off = self::process(['party_keys' => ['enabled' => false, 'secret' => 'short']]);
+        self::assertSame('short', self::at($off, 'party_keys', 'secret'), 'not checked while off');
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, string}>
+     */
+    public static function invalid(): iterable
+    {
+        yield 'prefix' => [['doctrine' => ['table_prefix' => 'Bad-Prefix']], 'table_prefix must match'];
+        yield 'prefix type' => [['doctrine' => ['table_prefix' => 5]], 'table_prefix must match'];
+        yield 'mapping' => [['doctrine' => ['mapping' => 'yaml']], 'mapping'];
+        yield 'dsn' => [['scanner' => ['clamd' => ['dsn' => 'http://clamav']]], 'dsn must start with unix:// or tcp://'];
+        yield 'dsn type' => [['scanner' => ['clamd' => ['dsn' => 1]]], 'dsn must start'];
+        yield 'languages' => [['engines' => ['tesseract' => ['languages' => 'spa eng']]], 'languages must look like'];
+        yield 'languages type' => [['engines' => ['tesseract' => ['languages' => 1]]], 'languages must look like'];
+        yield 'memory limit too small' => [['engines' => ['memory_limit' => 1048576]], 'memory_limit must be 0 or at least 67108864'];
+        yield 'memory limit negative' => [['engines' => ['memory_limit' => -1]], 'memory_limit must be 0 or at least 67108864'];
+        yield 'dpi' => [['engines' => ['tesseract' => ['dpi' => 1200]]], 'dpi'];
+        yield 'megapixels' => [['engines' => ['tesseract' => ['max_megapixels' => 0]]], 'max_megapixels'];
+        yield 'base url' => [['engines' => ['anthropic' => ['base_url' => 'http://api.example.com']]], 'base_url must be an https URL'];
+        yield 'base url type' => [['engines' => ['anthropic' => ['base_url' => 1]]], 'base_url must be an https URL'];
+        yield 'path prefix' => [['ui' => ['path_prefix' => 'relative']], 'path_prefix must be an absolute path'];
+        yield 'path prefix slashes' => [['ui' => ['path_prefix' => '/a//b']], 'path_prefix must be an absolute path'];
+        yield 'path prefix placeholder' => [['ui' => ['path_prefix' => '/{tenant}/docs']], 'path_prefix must be an absolute path'];
+        yield 'path prefix type' => [['ui' => ['path_prefix' => 1]], 'path_prefix must be an absolute path'];
+        yield 'allow all' => [['security' => ['access_checker' => 'allow_all']], 'allow_all needs allow_unauthenticated'];
+        yield 'unknown key' => [['unknown' => true], 'Unrecognized option'];
+        yield 'lease' => [['routing' => ['processing_lease' => 10]], 'processing_lease'];
+        yield 'confidence' => [['routing' => ['accept_confidence' => 1.5]], 'accept_confidence'];
+        yield 'runtime source' => [['runtime' => ['max_pages' => ['source' => 'file']]], 'source'];
+        yield 'party key secret short' => [['party_keys' => ['enabled' => true, 'secret' => 'short']], 'every party_keys.previous secret must be at least 32 bytes'];
+        yield 'party key previous short' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 'short']]], 'must be at least 32 bytes'];
+        yield 'party key previous type' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 5]]], 'must be at least 32 bytes'];
+        yield 'csv header' => [['engines' => ['csv' => ['mappings' => ['bank' => ['columns' => []]]]]], 'header'];
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    #[Test]
+    #[DataProvider('invalid')]
+    public function invalidValuesFailTheBuild(array $config, string $message): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($message);
+
+        self::process($config);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return array<string, mixed>
+     */
+    private static function process(array $config): array
+    {
+        $tree = new TreeBuilder('nowo_document_extract_kit');
+        ConfigurationTree::define($tree->getRootNode());
+
+        /** @var array<string, mixed> $processed */
+        $processed = (new Processor())->process($tree->buildTree(), [$config]);
+
+        return $processed;
+    }
+
+    /**
+     * A nested value of the processed configuration.
+     */
+    private static function at(mixed $value, string ...$path): mixed
+    {
+        foreach ($path as $key) {
+            self::assertIsArray($value);
+            self::assertArrayHasKey($key, $value);
+            $value = $value[$key];
+        }
+
+        return $value;
+    }
+}

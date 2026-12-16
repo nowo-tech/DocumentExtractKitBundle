@@ -1,0 +1,153 @@
+# REQ-ARCH-002: layer dependencies of src/ checked by Deptrac (strict ruleset, no skipped violations, uncovered fails).
+# Run: composer deptrac / make deptrac. Layers follow REQ-ARCH-001; docs/ARCHITECTURE.md explains them.
+deptrac:
+  paths:
+    - ./src
+  exclude_files:
+    - '#.*/src/Resources/.*#'
+  layers:
+    # --- Bundle layers -------------------------------------------------------------------------------------------
+    # Domain: document models, extraction model, value objects, ports (SPI), events, exceptions, validation, document
+    # types and the engine base class (plain PHP).
+    - name: Domain
+      collectors:
+        - type: classLike
+          value: '^Nowo\\DocumentExtractKitBundle\\Domain\\'
+    # Application: intake, pipeline, review, export, queries, maintenance, personal data, settings, audit.
+    - name: Application
+      collectors:
+        - type: classLike
+          value: '^Nowo\\DocumentExtractKitBundle\\Application\\'
+    # UI: the console edge (commands), the HTTP edge (controller, FormKit forms, route loader) and the security edge
+    # (guard, access checkers, actor and tenant resolvers), inside Infrastructure\Symfony.
+    - name: UI
+      collectors:
+        - type: classLike
+          value: '^Nowo\\DocumentExtractKitBundle\\Infrastructure\\Symfony\\(Command|Security|Controller|Form|Routing)\\'
+    # DependencyInjection: the composition root (bundle class and its Config array shape, configuration tree, service
+    # definitions, compiler passes).
+    - name: DependencyInjection
+      collectors:
+        - type: classLike
+          value: '^Nowo\\DocumentExtractKitBundle\\(Infrastructure\\Symfony\\DependencyInjection\\|NowoDocumentExtractKitBundle$|Config$)'
+    # Infrastructure: DBAL stores, Doctrine mapping, engines (bank-file parsers, pdftotext, Tesseract), exporters,
+    # process runner, clamd scanner, file store, support adapters.
+    - name: Infrastructure
+      collectors:
+        - type: bool
+          must:
+            - type: classLike
+              value: '^Nowo\\DocumentExtractKitBundle\\Infrastructure\\'
+          must_not:
+            - type: classLike
+              value: '^Nowo\\DocumentExtractKitBundle\\Infrastructure\\Symfony\\'
+    # Bridge: optional integrations (Claude engine, Messenger queue, AuditKit sink, runtime settings). A bridge talks to
+    # the Domain ports and Application services only, never to Infrastructure.
+    - name: Bridge
+      collectors:
+        - type: classLike
+          value: '^Nowo\\DocumentExtractKitBundle\\Bridge\\'
+    # --- Vendor layers -------------------------------------------------------------------------------------------
+    # Framework-free contract packages, listed by name (Domain and Application may use them).
+    - name: Psr
+      collectors:
+        - type: classLike
+          value: '^Psr\\(Clock|Log|EventDispatcher|Container)\\'
+    - name: PsrHttp
+      collectors:
+        - type: classLike
+          value: '^Psr\\Http\\'
+    - name: TransactionContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\TransactionContract\\'
+    - name: RuntimeSettingContract
+      collectors:
+        - type: classLike
+          value: '^Nowo\\RuntimeSettingContract\\'
+    # Framework and library code: Infrastructure, UI, Bridge and DependencyInjection only.
+    - name: SymfonyContracts
+      collectors:
+        - type: classLike
+          value: '^Symfony\\Contracts\\'
+    - name: Symfony
+      collectors:
+        - type: classLike
+          value: '^Symfony\\(Component|Bundle|Bridge)\\'
+    - name: Doctrine
+      collectors:
+        - type: classLike
+          value: '^Doctrine\\'
+    - name: TransactionDoctrine
+      collectors:
+        - type: classLike
+          value: '^Nowo\\TransactionDoctrine\\'
+    # UI packages of the review pages: UiKit view models, FormKit attribute / options, Twig.
+    - name: UiPackages
+      collectors:
+        - type: classLike
+          value: '^(Nowo\\(UiKitBundle|FormKitBundle)|Twig)\\'
+    # Bridged packages (optional, suggested): the official Anthropic SDK and the audit bundle.
+    - name: Anthropic
+      collectors:
+        - type: classLike
+          value: '^Anthropic\\'
+    - name: BridgedPackages
+      collectors:
+        - type: classLike
+          value: '^Nowo\\AuditKitBundle\\'
+  ruleset:
+    Domain:
+      - Psr
+    Application:
+      - Domain
+      - Psr
+      - TransactionContract
+    Infrastructure:
+      - Domain
+      - Application
+      - Psr
+      - TransactionContract
+      - SymfonyContracts
+      - Symfony
+      - Doctrine
+      - TransactionDoctrine
+    UI:
+      - Domain
+      - Application
+      - Infrastructure
+      - Psr
+      - TransactionContract
+      - SymfonyContracts
+      - Symfony
+      - UiPackages
+    # No Infrastructure here: a bridge depends on ports and application services only.
+    Bridge:
+      - Domain
+      - Application
+      - Psr
+      - PsrHttp
+      - RuntimeSettingContract
+      - Anthropic
+      - BridgedPackages
+      # Messenger handler / queue.
+      - Symfony
+    DependencyInjection:
+      - Domain
+      - Application
+      - Infrastructure
+      - UI
+      - Bridge
+      - Psr
+      - PsrHttp
+      - TransactionContract
+      - RuntimeSettingContract
+      - SymfonyContracts
+      - Symfony
+      - Doctrine
+      - TransactionDoctrine
+      - Anthropic
+      - BridgedPackages
+      - UiPackages
+  # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
+  skip_violations: {}
