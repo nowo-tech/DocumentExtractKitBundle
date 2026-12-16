@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineDeclinedException;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 
@@ -56,7 +57,7 @@ final class CsvStatementParser extends AbstractBankFileParser
     /**
      * {@inheritDoc}
      */
-    public function isAvailable(): bool
+    public function isAvailable(TenantId $tenant): bool
     {
         return $this->mappings !== [];
     }
@@ -66,7 +67,7 @@ final class CsvStatementParser extends AbstractBankFileParser
      */
     protected function recognises(string $bytes): bool
     {
-        return $this->mapping($this->lines($bytes)[0] ?? '') !== null;
+        return $this->mapping($this->lines($bytes)[0] ?? '') instanceof CsvMapping;
     }
 
     /**
@@ -74,7 +75,7 @@ final class CsvStatementParser extends AbstractBankFileParser
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        $lines   = $this->lines($input->bytes);
+        $lines   = $this->lines($input->bytes());
         $mapping = $this->mapping($lines[0] ?? '') ?? throw new EngineDeclinedException();
 
         $movements = [];
@@ -82,8 +83,8 @@ final class CsvStatementParser extends AbstractBankFileParser
             if (trim($line) === '') {
                 continue;
             }
-            $cells = str_getcsv($line, $mapping->delimiter, '"', '');
-            $cell  = static fn (string $field): ?string => $mapping->has($field) ? ($cells[$mapping->columns[$field]] ?? null) : null;
+            $cells  = str_getcsv($line, $mapping->delimiter, '"', '');
+            $cell   = static fn (string $field): ?string => $mapping->has($field) ? ($cells[$mapping->columns[$field]] ?? null) : null;
             $amount = $mapping->amount($cell('amount'));
             if (!$mapping->has('amount')) {
                 $debit  = $mapping->amount($cell('debit'));
@@ -146,7 +147,7 @@ final class CsvStatementParser extends AbstractBankFileParser
      */
     private function lines(string $bytes): array
     {
-        $text = mb_check_encoding($bytes, 'UTF-8') ? $bytes : (string) mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1');
+        $text = mb_check_encoding($bytes, 'UTF-8') ? $bytes : mb_convert_encoding($bytes, 'UTF-8', 'ISO-8859-1');
 
         return preg_split('/\r\n|\r|\n/', $text) ?: [];
     }

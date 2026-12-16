@@ -15,7 +15,9 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SourceFile;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
+use RuntimeException;
 use UnexpectedValueException;
 
 use function array_map;
@@ -26,6 +28,8 @@ use function is_numeric;
 use function is_string;
 use function json_decode;
 use function json_encode;
+use function number_format;
+use function round;
 
 use const JSON_PRESERVE_ZERO_FRACTION;
 use const JSON_THROW_ON_ERROR;
@@ -33,89 +37,136 @@ use const JSON_UNESCAPED_SLASHES;
 use const JSON_UNESCAPED_UNICODE;
 
 /**
- * Converts between an {@see Extraction} and a row of the extraction table. Dates are stored in UTC.
+ * Converts between an {@see Extraction} and a row of the extraction table (subjects live in the link table and are
+ * passed in). Dates are stored in UTC, confidences with 3 decimals. With a payload cipher, the four JSON columns
+ * (payload, issues, field confidence, party candidates) are stored encrypted.
  */
-final class ExtractionRowMapper
+final readonly class ExtractionRowMapper
 {
     /** Stored date format. */
     public const DATE = 'Y-m-d H:i:s';
+
+    /** The encrypted JSON columns. */
+    private const SECRET_COLUMNS = ['payload', 'issues', 'field_confidence', 'party_matches'];
+
+    /**
+     * @param PayloadCipherInterface|null $cipher encryption at rest of the extracted data
+     */
+    public function __construct(private ?PayloadCipherInterface $cipher = null)
+    {
+    }
+
+    /**
+     * Whether extracted data is encrypted at rest.
+     */
+    public function encrypts(): bool
+    {
+        return $this->cipher instanceof PayloadCipherInterface;
+    }
 
     /**
      * The row of an extraction.
      *
      * @return array<string, int|string|null>
      */
-    public static function toRow(Extraction $e): array
+    public function toRow(Extraction $e): array
     {
-        return [
-            'id'               => $e->id->value,
-            'tenant'           => $e->tenant->value,
-            'document_type'    => $e->documentType,
-            'status'           => $e->status->value,
-            'version'          => $e->version,
-            'source_ref'       => $e->source->reference,
-            'media_type'       => $e->source->mediaType,
-            'size_bytes'       => $e->source->size,
-            'sha256'           => $e->source->sha256,
-            'pages'            => $e->source->pages,
-            'uploaded_by'      => $e->uploadedBy->value,
-            'reviewed_by'      => $e->reviewedBy?->value,
-            'subject_type'     => $e->subject?->type,
-            'subject_id'       => $e->subject?->id,
-            'engine'           => $e->engine,
-            'model'            => $e->model,
-            'confidence'       => $e->confidence === null ? null : (string) $e->confidence,
-            'payload'          => $e->payload === [] ? null : self::json($e->payload),
-            'issues'           => $e->issues === [] ? null : self::json(array_map(static fn (Issue $i): array => $i->toArray(), $e->issues)),
-            'field_confidence' => $e->fieldConfidence === [] ? null : self::json($e->fieldConfidence),
-            'party_matches'    => $e->partyMatches === [] ? null : self::json(array_map(static fn (PartyMatch $m): array => $m->toArray(), $e->partyMatches)),
-            'failure'          => $e->failure,
-            'attempts'         => $e->attempts,
-            'created_at'       => self::date($e->createdAt),
-            'updated_at'       => self::date($e->updatedAt),
-            'reviewed_at'      => $e->reviewedAt === null ? null : self::date($e->reviewedAt),
-            'source_purged_at' => $e->sourcePurgedAt === null ? null : self::date($e->sourcePurgedAt),
+        $matches = [];
+        foreach ($e->partyMatches as $role => $candidates) {
+            $matches[$role] = array_map(static fn (PartyMatch $m): array => $m->toArray(), $candidates);
+        }
+        $row = [
+            'id'                 => $e->id->value,
+            'tenant'             => $e->tenant->value,
+            'document_type'      => $e->documentType,
+            'status'             => $e->status->value,
+            'version'            => $e->version,
+            'source_ref'         => $e->source->reference,
+            'media_type'         => $e->source->mediaType,
+            'size_bytes'         => $e->source->size,
+            'sha256'             => $e->source->sha256,
+            'pages'              => $e->source->pages,
+            'uploaded_by'        => $e->uploadedBy->value,
+            'reviewed_by'        => $e->reviewedBy?->value,
+            'engine'             => $e->engine,
+            'model'              => $e->model,
+            'confidence'         => $e->confidence === null ? null : number_format($e->confidence, 3, '.', ''),
+            'payload'            => $e->payload === [] ? null : self::json($e->payload),
+            'issues'             => $e->issues === [] ? null : self::json(array_map(static fn (Issue $i): array => $i->toArray(), $e->issues)),
+            'field_confidence'   => $e->fieldConfidence === [] ? null : self::json($e->fieldConfidence),
+            'party_matches'      => $matches === [] ? null : self::json($matches),
+            'failure'            => $e->failure,
+            'attempts'           => $e->attempts,
+            'duplicate_of'       => $e->duplicateOf?->value,
+            'idempotency_key'    => $e->idempotencyKey,
+            'region'             => $e->region,
+            'retention'          => $e->retention,
+            'created_at'         => self::date($e->createdAt),
+            'updated_at'         => self::date($e->updatedAt),
+            'reviewed_at'        => self::nullableDate($e->reviewedAt),
+            'claimed_at'         => self::nullableDate($e->claimedAt),
+            'retry_after'        => self::nullableDate($e->retryAfter),
+            'source_purge_after' => self::nullableDate($e->sourcePurgeAfter),
+            'source_purged_at'   => self::nullableDate($e->sourcePurgedAt),
+            'data_purge_after'   => self::nullableDate($e->dataPurgeAfter),
+            'data_purged_at'     => self::nullableDate($e->dataPurgedAt),
         ];
+        if ($this->cipher instanceof PayloadCipherInterface) {
+            foreach (self::SECRET_COLUMNS as $column) {
+                $value        = $row[$column];
+                $row[$column] = is_string($value) ? $this->cipher->encrypt($e->tenant, $value) : null;
+            }
+        }
+
+        return $row;
     }
 
     /**
      * The extraction of a row.
      *
      * @param array<string, mixed> $row
+     * @param list<SubjectRef> $subjects the linked records
      *
      * @throws UnexpectedValueException on a corrupt row
      */
-    public static function fromRow(array $row): Extraction
+    public function fromRow(array $row, array $subjects = []): Extraction
     {
         $status = ExtractionStatus::tryFrom(self::str($row, 'status')) ?? throw new UnexpectedValueException('Corrupt extraction row.');
+        $tenant = new TenantId(self::str($row, 'tenant'));
         $issues = [];
-        foreach (self::decode($row['issues'] ?? null) as $data) {
+        foreach ($this->decode($tenant, $row['issues'] ?? null) as $data) {
             $issue = is_array($data) ? Issue::fromArray($data) : null;
-            if ($issue !== null) {
+            if ($issue instanceof Issue) {
                 $issues[] = $issue;
             }
         }
         $matches = [];
-        foreach (self::decode($row['party_matches'] ?? null) as $role => $data) {
-            $match = is_array($data) ? PartyMatch::fromArray($data) : null;
-            if ($match !== null && is_string($role)) {
-                $matches[$role] = $match;
+        foreach ($this->decode($tenant, $row['party_matches'] ?? null) as $role => $candidates) {
+            $list = [];
+            foreach (is_array($candidates) ? $candidates : [] as $data) {
+                $match = is_array($data) ? PartyMatch::fromArray($data) : null;
+                if ($match instanceof PartyMatch) {
+                    $list[] = $match;
+                }
+            }
+            if ($list !== [] && is_string($role)) {
+                $matches[$role] = $list;
             }
         }
         $confidence = [];
-        foreach (self::decode($row['field_confidence'] ?? null) as $field => $value) {
+        foreach ($this->decode($tenant, $row['field_confidence'] ?? null) as $field => $value) {
             if (is_string($field) && (is_float($value) || is_int($value))) {
                 $confidence[$field] = (float) $value;
             }
         }
         $payload = [];
-        foreach (self::decode($row['payload'] ?? null) as $key => $value) {
+        foreach ($this->decode($tenant, $row['payload'] ?? null) as $key => $value) {
             $payload[(string) $key] = $value;
         }
 
         return new Extraction(
             new DocumentId(self::str($row, 'id')),
-            new TenantId(self::str($row, 'tenant')),
+            $tenant,
             self::str($row, 'document_type'),
             $status,
             new SourceFile(self::str($row, 'source_ref'), self::str($row, 'media_type'), self::int($row, 'size_bytes'), self::str($row, 'sha256'), self::int($row, 'pages')),
@@ -123,19 +174,28 @@ final class ExtractionRowMapper
             self::toDate(self::str($row, 'created_at')),
             self::toDate(self::str($row, 'updated_at')),
             self::int($row, 'version'),
-            SubjectRef::fromNullable(self::nullable($row, 'subject_type'), self::nullable($row, 'subject_id')),
+            $subjects,
             self::nullable($row, 'engine'),
             self::nullable($row, 'model'),
-            is_numeric($row['confidence'] ?? null) ? (float) $row['confidence'] : null,
+            is_numeric($row['confidence'] ?? null) ? round((float) $row['confidence'], 3) : null,
             $payload,
             $issues,
             $confidence,
             $matches,
             ($by = self::nullable($row, 'reviewed_by')) === null ? null : new ActorId($by),
-            ($at = self::nullable($row, 'reviewed_at')) === null ? null : self::toDate($at),
+            self::optionalDate($row, 'reviewed_at'),
             self::nullable($row, 'failure'),
             self::int($row, 'attempts'),
-            ($purged = self::nullable($row, 'source_purged_at')) === null ? null : self::toDate($purged),
+            self::optionalDate($row, 'source_purged_at'),
+            ($dup = self::nullable($row, 'duplicate_of')) === null ? null : new DocumentId($dup),
+            self::nullable($row, 'idempotency_key'),
+            self::optionalDate($row, 'claimed_at'),
+            self::optionalDate($row, 'retry_after'),
+            self::optionalDate($row, 'source_purge_after'),
+            self::optionalDate($row, 'data_purge_after'),
+            self::optionalDate($row, 'data_purged_at'),
+            self::nullable($row, 'region'),
+            self::nullable($row, 'retention'),
         );
     }
 
@@ -148,11 +208,31 @@ final class ExtractionRowMapper
     }
 
     /**
+     * UTC text of an optional date.
+     */
+    private static function nullableDate(?DateTimeImmutable $date): ?string
+    {
+        return $date instanceof DateTimeImmutable ? self::date($date) : null;
+    }
+
+    /**
+     * An optional date column.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function optionalDate(array $row, string $key): ?DateTimeImmutable
+    {
+        $text = self::nullable($row, $key);
+
+        return $text === null ? null : self::toDate($text);
+    }
+
+    /**
      * A date of stored UTC text.
      */
     private static function toDate(string $text): DateTimeImmutable
     {
-        $date = DateTimeImmutable::createFromFormat('!' . self::DATE, \substr($text, 0, 19), new DateTimeZone('UTC'));
+        $date = DateTimeImmutable::createFromFormat('!' . self::DATE, substr($text, 0, 19), new DateTimeZone('UTC'));
 
         return $date !== false ? $date : throw new UnexpectedValueException('Corrupt extraction row.');
     }
@@ -168,18 +248,19 @@ final class ExtractionRowMapper
     }
 
     /**
-     * Decoded JSON object or list (empty when null or corrupt).
+     * Decoded JSON object or list (empty when null or corrupt), decrypted first with a cipher.
      *
      * @return array<array-key, mixed>
      */
-    private static function decode(mixed $json): array
+    private function decode(TenantId $tenant, mixed $json): array
     {
         if (!is_string($json) || $json === '') {
             return [];
         }
         try {
-            $data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
+            $plain = $this->cipher instanceof PayloadCipherInterface ? $this->cipher->decrypt($tenant, $json) : $json;
+            $data  = json_decode($plain, true, 64, JSON_THROW_ON_ERROR);
+        } catch (JsonException|RuntimeException) {
             return [];
         }
 

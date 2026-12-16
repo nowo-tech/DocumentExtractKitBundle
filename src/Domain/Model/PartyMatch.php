@@ -6,41 +6,61 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Model;
 
 use InvalidArgumentException;
 
-use function mb_strlen;
+use function is_float;
+use function is_int;
+use function is_string;
 use function preg_match;
+use function round;
 
 /**
- * The host record a document party (issuer, recipient, merchant, account holder) was matched to by
- * {@see \Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface}: the subject, a confidence between 0 and 1
- * and the label the review page shows ("matched to …", written by the host). A match is only a suggestion: nothing is
- * created or linked by the bundle.
+ * A candidate host record for a document party, as suggested by the host's party resolver: the record, a confidence
+ * 0..1 (3 decimals) and why it matched. No label is stored: the review page asks the host for the label at view time
+ * (and hides records the viewer may not see), so a renamed or erased record never lingers in the extraction.
  */
 final readonly class PartyMatch
 {
-    /** Longest label. */
-    public const MAX_LABEL = 200;
+    /** The tax id is the same (normalised). */
+    public const TAX_ID_EXACT = 'tax_id_exact';
+
+    /** The IBAN is the same. */
+    public const IBAN_EXACT = 'iban_exact';
+
+    /** The e-mail address is the same. */
+    public const EMAIL_EXACT = 'email_exact';
+
+    /** The name is similar. */
+    public const NAME_SIMILAR = 'name_similar';
+
+    /** Most candidates kept per party. */
+    public const MAX_PER_PARTY = 5;
+
+    /** Rounded confidence. */
+    public float $confidence;
 
     /**
+     * @param string $reason a constant of this class or a host code, `[a-z][a-z0-9_]{0,31}`
+     *
      * @throws InvalidArgumentException
      */
-    public function __construct(public SubjectRef $subject, public float $confidence, public string $label)
+    public function __construct(public SubjectRef $subject, float $confidence, public string $reason)
     {
         if ($confidence < 0.0 || $confidence > 1.0) {
             throw new InvalidArgumentException('A match confidence is between 0 and 1.');
         }
-        if ($label === '' || mb_strlen($label) > self::MAX_LABEL || preg_match('/[\p{Cc}]/u', $label) === 1) {
-            throw new InvalidArgumentException('Invalid match label.');
+        if (preg_match('/\A[a-z][a-z0-9_]{0,31}\z/D', $reason) !== 1) {
+            throw new InvalidArgumentException('Invalid match reason.');
         }
+        $this->confidence = round($confidence, 3);
     }
 
     /**
      * The stored form.
      *
-     * @return array{subject_type: string, subject_id: string, confidence: float, label: string}
+     * @return array{subject_type: string, subject_id: string, confidence: float, reason: string}
      */
     public function toArray(): array
     {
-        return ['subject_type' => $this->subject->type, 'subject_id' => $this->subject->id, 'confidence' => $this->confidence, 'label' => $this->label];
+        return ['subject_type' => $this->subject->type, 'subject_id' => $this->subject->id, 'confidence' => $this->confidence, 'reason' => $this->reason];
     }
 
     /**
@@ -50,16 +70,15 @@ final readonly class PartyMatch
      */
     public static function fromArray(array $data): ?self
     {
+        $type       = $data['subject_type'] ?? null;
+        $id         = $data['subject_id'] ?? null;
+        $confidence = $data['confidence'] ?? null;
+        $reason     = $data['reason'] ?? null;
+        if (!is_string($type) || !is_string($id) || !is_float($confidence) && !is_int($confidence) || !is_string($reason)) {
+            return null;
+        }
         try {
-            $type       = $data['subject_type'] ?? null;
-            $id         = $data['subject_id'] ?? null;
-            $confidence = $data['confidence'] ?? null;
-            $label      = $data['label'] ?? null;
-            if (!\is_string($type) || !\is_string($id) || !(\is_float($confidence) || \is_int($confidence)) || !\is_string($label)) {
-                return null;
-            }
-
-            return new self(new SubjectRef($type, $id), (float) $confidence, $label);
+            return new self(new SubjectRef($type, $id), (float) $confidence, $reason);
         } catch (InvalidArgumentException) {
             return null;
         }

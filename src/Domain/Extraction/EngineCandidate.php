@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Domain\Extraction;
 
 /**
- * What an engine read, before normalisation: the raw field values (untrusted; normalised and validated by the
- * document type), the engine's confidence per field path (0 to 1), the model id when it used one, the usage and the
- * text it worked from (kept for the next engine, never logged).
+ * What an engine read: raw fields (normalised and validated by the document type afterwards), per-field confidence
+ * (self-reported by the engine; the validation caps it), what the call consumed and the text it read, which the
+ * pipeline hands to the engines after it.
  */
 final readonly class EngineCandidate
 {
@@ -15,6 +15,8 @@ final readonly class EngineCandidate
      * @param array<array-key, mixed> $fields raw values shaped like the document type's JSON schema
      * @param array<string, float> $fieldConfidence field path => 0..1 (missing paths take the engine default)
      * @param float $defaultConfidence confidence of fields the engine gave no figure for
+     * @param string|null $text the document text the engine read (text layer, OCR), for the next engines
+     * @param float|null $textConfidence 0..1 confidence of that text (OCR mean word confidence), when known
      */
     public function __construct(
         public array $fields,
@@ -23,6 +25,7 @@ final readonly class EngineCandidate
         public ?string $model = null,
         public EngineUsage $usage = new EngineUsage(),
         public ?string $text = null,
+        public ?float $textConfidence = null,
     ) {
     }
 }

@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
@@ -72,7 +73,7 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function isAvailable(): bool
+    public function isAvailable(TenantId $tenant): bool
     {
         return is_executable($this->tesseract);
     }
@@ -80,7 +81,7 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function region(): ?string
+    public function region(TenantId $tenant): ?string
     {
         return null;
     }
@@ -88,9 +89,25 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function retention(): ?string
+    public function retention(TenantId $tenant): ?string
     {
         return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function meteredByHost(): bool
+    {
+        return false;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function estimate(ExtractionInput $input, DocumentTypeInterface $type): EngineUsage
+    {
+        return new EngineUsage(0);
     }
 
     /**
@@ -108,7 +125,7 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
     {
         $extension = self::IMAGES[$input->mediaType] ?? 'pdf';
         try {
-            $text = $this->temp->with($input->bytes, $extension, fn (string $file, string $dir): string => $extension === 'pdf' ? $this->pdf($file, $dir) : $this->ocr($file));
+            $text = $this->temp->with($input->bytes(), $extension, fn (string $file, string $dir): string => $extension === 'pdf' ? $this->pdf($file, $dir) : $this->ocr($file));
         } catch (RuntimeException $e) {
             throw new EngineFailedException('work_dir', true, $e);
         }
@@ -116,7 +133,7 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
             throw new EngineDeclinedException();
         }
 
-        return new EngineCandidate($type->findFields($text), [], 0.5, null, new EngineUsage($input->pages));
+        return new EngineCandidate($type->findFields($text), [], 0.5, null, new EngineUsage($input->pages), $text);
     }
 
     /**
@@ -159,5 +176,4 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
             throw new EngineFailedException('process', false);
         }
     }
-
 }

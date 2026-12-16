@@ -10,6 +10,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 use function array_map;
 use function array_slice;
 use function array_values;
+use function in_array;
 use function is_array;
 
 /**
@@ -63,7 +64,7 @@ final readonly class Receipt
             array_map(TaxLine::fromArray(...), $taxes),
             Coerce::decimal($data['tax_total'] ?? null),
             Coerce::decimal($data['total'] ?? null),
-            \in_array($payment, ['cash', 'card', 'transfer', 'other'], true) ? $payment : null,
+            in_array($payment, ['cash', 'card', 'transfer', 'other'], true) ? $payment : null,
         );
     }
 

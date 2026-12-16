@@ -9,8 +9,9 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use RuntimeException;
 
 /**
- * Where source files live (a private local directory by default, StorageKit through the bridge). References are
- * opaque to the rest of the bundle.
+ * Where source files live (a private local directory by default; a host aliases `storage.service` to its own, for
+ * example its object storage). References are opaque to the rest of the bundle and bound to their tenant: a store
+ * refuses a reference of another tenant. Files are scanned before `put()`.
  */
 interface SourceFileStoreInterface
 {
@@ -22,14 +23,18 @@ interface SourceFileStoreInterface
     public function put(TenantId $tenant, DocumentId $id, string $path, string $mediaType): string;
 
     /**
-     * The bytes of a stored file.
+     * A readable stream of a stored file (the caller closes it).
      *
-     * @throws RuntimeException when it cannot be read
+     * @throws RuntimeException when it cannot be read or belongs to another tenant
+     *
+     * @return resource
      */
-    public function read(string $reference): string;
+    public function read(TenantId $tenant, string $reference);
 
     /**
      * Deletes a stored file; a missing file is not an error.
+     *
+     * @throws RuntimeException when the reference belongs to another tenant
      */
-    public function delete(string $reference): void;
+    public function delete(TenantId $tenant, string $reference): void;
 }

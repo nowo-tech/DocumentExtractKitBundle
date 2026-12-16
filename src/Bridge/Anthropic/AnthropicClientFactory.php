@@ -7,6 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Bridge\Anthropic;
 use Anthropic\Client;
 use Anthropic\RequestOptions;
 use Psr\Http\Client\ClientInterface;
+use SensitiveParameter;
 
 /**
  * Builds the official SDK client for one call: the API key and base URL are always passed explicitly (the SDK then
@@ -33,7 +34,7 @@ final readonly class AnthropicClientFactory
     /**
      * A client using `$apiKey`.
      */
-    public function create(#[\SensitiveParameter] string $apiKey): Client
+    public function create(#[SensitiveParameter] string $apiKey): Client
     {
         return new Client(
             apiKey: $apiKey,

@@ -7,6 +7,8 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Document;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 
+use function is_array;
+
 /**
  * One tax of a document: rate (percent), taxable base and tax amount.
  */
@@ -24,7 +26,7 @@ final readonly class TaxLine
      */
     public static function fromArray(mixed $data): self
     {
-        if (!\is_array($data)) {
+        if (!is_array($data)) {
             return new self();
         }
 

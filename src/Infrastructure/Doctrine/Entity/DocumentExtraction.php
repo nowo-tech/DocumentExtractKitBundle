@@ -8,11 +8,11 @@ use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Read-only mapping of `<prefix>document_extraction`: Extractions (one per uploaded document). Written through DBAL only; XML twin in
+ * Read-only mapping of `<prefix>document_extraction`: One uploaded document and what was read from it. Written through DBAL only; XML twin in
  * `Resources/config/doctrine`. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
-#[ORM\Table(name: 'document_extraction', uniqueConstraints: [new ORM\UniqueConstraint(name: 'document_extraction_file', columns: ['tenant', 'sha256', 'document_type'])], indexes: [new ORM\Index(name: 'document_extraction_list', columns: ['tenant', 'status', 'created_at']), new ORM\Index(name: 'document_extraction_subject', columns: ['tenant', 'subject_type', 'subject_id']), new ORM\Index(name: 'document_extraction_due', columns: ['status', 'updated_at']), new ORM\Index(name: 'document_extraction_uploader', columns: ['uploaded_by']), new ORM\Index(name: 'document_extraction_reviewer', columns: ['reviewed_by'])])]
+#[ORM\Table(name: 'document_extraction', indexes: [new ORM\Index(name: 'document_extraction_list', columns: ['tenant', 'status', 'created_at']), new ORM\Index(name: 'document_extraction_file', columns: ['tenant', 'sha256', 'document_type']), new ORM\Index(name: 'document_extraction_waiting', columns: ['status', 'updated_at']), new ORM\Index(name: 'document_extraction_uploader', columns: ['uploaded_by']), new ORM\Index(name: 'document_extraction_reviewer', columns: ['reviewed_by']), new ORM\Index(name: 'document_extraction_source_due', columns: ['source_purge_after']), new ORM\Index(name: 'document_extraction_data_due', columns: ['data_purge_after'])], uniqueConstraints: [new ORM\UniqueConstraint(name: 'document_extraction_retry_key', columns: ['tenant', 'uploaded_by', 'idempotency_key'])])]
 class DocumentExtraction
 {
     /**
@@ -44,15 +44,11 @@ class DocumentExtraction
         public readonly string $uploadedBy,
         #[ORM\Column(name: 'reviewed_by', type: 'string', length: 128, nullable: true)]
         public readonly ?string $reviewedBy,
-        #[ORM\Column(name: 'subject_type', type: 'string', length: 64, nullable: true)]
-        public readonly ?string $subjectType,
-        #[ORM\Column(name: 'subject_id', type: 'string', length: 128, nullable: true)]
-        public readonly ?string $subjectId,
         #[ORM\Column(name: 'engine', type: 'string', length: 32, nullable: true)]
         public readonly ?string $engine,
         #[ORM\Column(name: 'model', type: 'string', length: 64, nullable: true)]
         public readonly ?string $model,
-        #[ORM\Column(name: 'confidence', type: 'decimal', precision: 5, scale: 3, nullable: true)]
+        #[ORM\Column(name: 'confidence', type: 'decimal', precision: 4, scale: 3, nullable: true)]
         public readonly ?string $confidence,
         #[ORM\Column(name: 'payload', type: 'text', nullable: true)]
         public readonly ?string $payload,
@@ -66,14 +62,32 @@ class DocumentExtraction
         public readonly ?string $failure,
         #[ORM\Column(name: 'attempts', type: 'integer')]
         public readonly int $attempts,
+        #[ORM\Column(name: 'duplicate_of', type: 'string', length: 36, nullable: true)]
+        public readonly ?string $duplicateOf,
+        #[ORM\Column(name: 'idempotency_key', type: 'string', length: 64, nullable: true)]
+        public readonly ?string $idempotencyKey,
+        #[ORM\Column(name: 'region', type: 'string', length: 32, nullable: true)]
+        public readonly ?string $region,
+        #[ORM\Column(name: 'retention', type: 'string', length: 64, nullable: true)]
+        public readonly ?string $retention,
         #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
         public readonly DateTimeImmutable $createdAt,
         #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]
         public readonly DateTimeImmutable $updatedAt,
         #[ORM\Column(name: 'reviewed_at', type: 'datetime_immutable', nullable: true)]
         public readonly ?DateTimeImmutable $reviewedAt,
+        #[ORM\Column(name: 'claimed_at', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $claimedAt,
+        #[ORM\Column(name: 'retry_after', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $retryAfter,
+        #[ORM\Column(name: 'source_purge_after', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $sourcePurgeAfter,
         #[ORM\Column(name: 'source_purged_at', type: 'datetime_immutable', nullable: true)]
         public readonly ?DateTimeImmutable $sourcePurgedAt,
+        #[ORM\Column(name: 'data_purge_after', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $dataPurgeAfter,
+        #[ORM\Column(name: 'data_purged_at', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $dataPurgedAt,
     ) {
     }
 }

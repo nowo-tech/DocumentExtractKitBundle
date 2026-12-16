@@ -7,6 +7,8 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Document;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 
+use function is_array;
+
 /**
  * One line of an invoice or receipt: description, quantity, unit price, tax rate (percent) and the line amount before
  * tax. Any of them may be missing.
@@ -30,7 +32,7 @@ final readonly class InvoiceLine
      */
     public static function fromArray(mixed $data): self
     {
-        if (!\is_array($data)) {
+        if (!is_array($data)) {
             return new self();
         }
 

@@ -7,12 +7,17 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Port;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 
 /**
- * New extraction ids.
+ * New ids (UUID v7 by default): extractions, events and usage records.
  */
 interface IdGeneratorInterface
 {
     /**
-     * A new id.
+     * A new extraction id.
      */
     public function next(): DocumentId;
+
+    /**
+     * A new event or usage id (RFC 4122 text).
+     */
+    public function uuid(): string;
 }

@@ -63,8 +63,8 @@ final class ConfigurationTree
     }
 
     /**
-     * `tenant`, `actor_resolver`, `doctrine`, `intake`, `storage`, `scanner`, `retention`, `routing`, `export`,
-     * `party_resolver`, `messenger`.
+     * `tenant`, `settings_provider`, `subject_access`, `actor_resolver`, `party_resolver`, `doctrine`, `intake`,
+     * `storage`, `scanner`, `retention`, `routing`, `export`, `messenger`, `audit`.
      */
     private static function core(NodeBuilder $children): void
     {
@@ -74,8 +74,11 @@ final class ConfigurationTree
                 ->children()
                     ->scalarNode('default')->info('Tenant of single-tenant hosts (and of the console by default).')->defaultValue('default')->cannotBeEmpty()->end()
                     ->scalarNode('resolver')->info('Service id of a TenantResolverInterface (the tenant of the current web request).')->defaultNull()->end()
+                    ->enumNode('required')->info('Refuse work without a tenant instead of using tenant.default (null: on when a resolver is set). Console commands then need --tenant.')->values([null, true, false])->defaultNull()->end()
                 ->end()
             ->end()
+            ->scalarNode('settings_provider')->info('Service id of a DocumentExtractKitConfigProviderInterface answering per tenant (default: this configuration, or the runtime settings).')->defaultNull()->end()
+            ->scalarNode('subject_access')->info('Service id of a SubjectAccessInterface: who may link a document to a host record, and the record labels (default: all links allowed, "type #id").')->defaultNull()->end()
             ->scalarNode('actor_resolver')->info('Service id of an ActorResolverInterface (default: the signed-in user identifier).')->defaultNull()->end()
             ->scalarNode('party_resolver')->info('Service id of a PartyResolverInterface that matches document parties to host records (default: no match).')->defaultNull()->end()
             ->arrayNode('doctrine')
@@ -98,6 +101,8 @@ final class ConfigurationTree
                 ->children()
                     ->scalarNode('max_bytes')->info('Largest upload in bytes (runtime setting max_bytes; 1 KiB..100 MiB).')->defaultValue(20971520)->end()
                     ->scalarNode('max_pages')->info('Most pages of a document (runtime setting max_pages; 1..500).')->defaultValue(20)->end()
+                    ->integerNode('max_subjects')->info('Most host records linked to one document.')->min(1)->max(50)->defaultValue(10)->end()
+                    ->booleanNode('reuse_duplicates')->info('Return the earlier extraction for a same-file upload by the same uploader for the same records (else a new one marked as a duplicate).')->defaultFalse()->end()
                 ->end()
             ->end()
             ->arrayNode('storage')
@@ -105,6 +110,7 @@ final class ConfigurationTree
                 ->children()
                     ->scalarNode('directory')->info('Private directory of the source files (env-only; outside the web root).')->defaultValue('%kernel.project_dir%/var/document-extract')->cannotBeEmpty()->end()
                     ->scalarNode('service')->info('Service id of a SourceFileStoreInterface instead of the directory.')->defaultNull()->end()
+                    ->scalarNode('payload_cipher')->info('Service id of a PayloadCipherInterface: encrypt the extracted data at rest (the line and movement tables are then not written).')->defaultNull()->end()
                 ->end()
             ->end()
             ->arrayNode('scanner')
@@ -132,16 +138,26 @@ final class ConfigurationTree
             ->arrayNode('retention')
                 ->addDefaultsIfNotSet()
                 ->children()
-                    ->scalarNode('days')->info('Days a source file is kept after the review decision (runtime setting retention_days; 1..3650).')->defaultValue(90)->end()
+                    ->scalarNode('days')->info('Days a source file is kept after the review decision or the failure (runtime setting retention_days; 1..3650).')->defaultValue(90)->end()
+                    ->arrayNode('data_days')
+                        ->info('Days the extracted data is kept after the decision, by final status (0 = kept); a tombstone row stays.')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->integerNode('approved')->min(0)->max(36500)->defaultValue(0)->end()
+                            ->integerNode('rejected')->min(0)->max(36500)->defaultValue(90)->end()
+                            ->integerNode('failed')->min(0)->max(36500)->defaultValue(90)->end()
+                        ->end()
+                    ->end()
                 ->end()
             ->end()
             ->arrayNode('routing')
                 ->addDefaultsIfNotSet()
                 ->children()
-                    ->enumNode('prefer')->info('After the parsers: try an allowed remote engine before local OCR (remote) or after it (local).')->values(['remote', 'local'])->defaultValue('remote')->end()
+                    ->enumNode('prefer')->info('After the parsers: free local OCR first and an allowed remote engine only below accept_confidence (local), or the remote engine first (remote).')->values(['remote', 'local'])->defaultValue('local')->end()
                     ->floatNode('accept_confidence')->info('The cascade stops at the first candidate without errors at or above this confidence.')->min(0.0)->max(1.0)->defaultValue(0.85)->end()
                     ->integerNode('max_attempts')->min(1)->max(10)->defaultValue(3)->end()
                     ->integerNode('retry_delay')->info('Seconds before a transient failure is retried (Messenger).')->min(1)->max(86400)->defaultValue(300)->end()
+                    ->integerNode('processing_lease')->info('Seconds a claimed document belongs to its worker before maintenance re-queues it; at least the sum of the engine timeouts (checked).')->min(60)->max(86400)->defaultValue(1800)->end()
                 ->end()
             ->end()
             ->arrayNode('export')
@@ -156,8 +172,17 @@ final class ConfigurationTree
             ->arrayNode('messenger')
                 ->addDefaultsIfNotSet()
                 ->children()
-                    ->booleanNode('enabled')->info('Process documents through Messenger (route Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessDocument to an async transport); else in the uploading request.')->defaultFalse()->end()
+                    ->booleanNode('enabled')->info('Process documents through Messenger (route Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction to an async transport); else in the uploading request.')->defaultFalse()->end()
                     ->scalarNode('bus')->defaultValue('messenger.default_bus')->end()
+                    ->scalarNode('transport')->info('Transport the messages go to (null: the host\'s messenger routing).')->defaultNull()->end()
+                ->end()
+            ->end()
+            ->arrayNode('audit')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('auditkit')->info('Write audit entries to the audit bundle\'s action log when its recorder exists.')->defaultTrue()->end()
+                    ->scalarNode('sink')->info('Service id of a DocumentExtractAuditSinkInterface instead.')->defaultNull()->end()
+                    ->enumNode('log_level')->values(['debug', 'info', 'notice', 'warning'])->defaultValue('notice')->end()
                 ->end()
             ->end();
     }
@@ -214,7 +239,7 @@ final class ConfigurationTree
                                         ->scalarNode('currency')->defaultNull()->end()
                                         ->scalarNode('iban')->defaultNull()->end()
                                         ->arrayNode('columns')
-                                            ->info('Field => 0-based column: ' . \implode(', ', CsvMapping::FIELDS) . '.')
+                                            ->info('Field => 0-based column: ' . implode(', ', CsvMapping::FIELDS) . '.')
                                             ->useAttributeAsKey('field')
                                             ->integerPrototype()->min(0)->max(255)->end()
                                         ->end()

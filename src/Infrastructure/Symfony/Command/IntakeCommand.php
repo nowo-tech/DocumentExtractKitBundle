@@ -18,6 +18,9 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
+use function count;
+use function is_string;
+
 /**
  * Takes in a local file (scanned, stored, queued) as the console actor `cli:<user>`.
  */
@@ -27,7 +30,7 @@ final class IntakeCommand extends Command
     /**
      * Collaborators.
      */
-    public function __construct(private readonly IntakeService $intake, private readonly string $defaultTenant = TenantId::DEFAULT)
+    public function __construct(private readonly IntakeService $intake, private readonly ?string $defaultTenant = TenantId::DEFAULT)
     {
         parent::__construct();
     }
@@ -40,10 +43,10 @@ final class IntakeCommand extends Command
         $this
             ->addArgument('file', InputArgument::REQUIRED, 'Path of the document')
             ->addOption('type', null, InputOption::VALUE_REQUIRED, 'Document type (receipt, invoice, bank_statement…)')
-            ->addOption('tenant', null, InputOption::VALUE_REQUIRED, 'Tenant id', $this->defaultTenant)
+            ->addOption('tenant', null, InputOption::VALUE_REQUIRED, 'Tenant id' . ($this->defaultTenant === null ? ' (required)' : ''), $this->defaultTenant)
             ->addOption('actor', null, InputOption::VALUE_REQUIRED, 'Actor recorded as uploader', 'cli')
-            ->addOption('subject-type', null, InputOption::VALUE_REQUIRED, 'Host record type to attach it to')
-            ->addOption('subject-id', null, InputOption::VALUE_REQUIRED, 'Host record id to attach it to');
+            ->addOption('subject', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Host record to link it to, as type:id (repeatable)')
+            ->addOption('idempotency-key', null, InputOption::VALUE_REQUIRED, 'Retry key: the same key returns the same extraction for a day');
     }
 
     /**
@@ -53,11 +56,12 @@ final class IntakeCommand extends Command
     {
         try {
             $request = new IntakeRequest(
-                new TenantId((string) $input->getOption('tenant')),
-                new ActorId('cli:' . (string) $input->getOption('actor')),
-                (string) $input->getOption('type'),
-                (string) $input->getArgument('file'),
-                SubjectRef::fromNullable(self::opt($input, 'subject-type'), self::opt($input, 'subject-id')),
+                TenantOption::of($input, $this->defaultTenant),
+                new ActorId('cli:' . ConsoleValue::string($input->getOption('actor'))),
+                ConsoleValue::string($input->getOption('type')),
+                ConsoleValue::string($input->getArgument('file')),
+                self::subjects($input),
+                self::opt($input, 'idempotency-key'),
             );
             $extraction = $this->intake->intake($request);
         } catch (IntakeRefusedException $e) {
@@ -75,12 +79,33 @@ final class IntakeCommand extends Command
     }
 
     /**
+     * The `--subject type:id` options.
+     *
+     * @throws InvalidArgumentException on a malformed one
+     *
+     * @return list<SubjectRef>
+     */
+    private static function subjects(InputInterface $input): array
+    {
+        $out = [];
+        foreach ((array) $input->getOption('subject') as $value) {
+            $parts = explode(':', ConsoleValue::string($value), 2);
+            if (count($parts) !== 2) {
+                throw new InvalidArgumentException('A --subject is type:id.');
+            }
+            $out[] = new SubjectRef($parts[0], $parts[1]);
+        }
+
+        return $out;
+    }
+
+    /**
      * A string option or null.
      */
     private static function opt(InputInterface $input, string $name): ?string
     {
         $value = $input->getOption($name);
 
-        return \is_string($value) && $value !== '' ? $value : null;
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }

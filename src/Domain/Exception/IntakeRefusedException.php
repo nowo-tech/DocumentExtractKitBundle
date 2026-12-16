@@ -36,6 +36,12 @@ final class IntakeRefusedException extends DocumentExtractKitException
     /** The image format needs converting before upload (HEIC / HEIF). */
     public const CONVERTER = 'converter';
 
+    /** Too many subjects, or a subject the uploader may not link to. */
+    public const SUBJECT = 'subject';
+
+    /** Malformed idempotency key. */
+    public const IDEMPOTENCY_KEY = 'idempotency_key';
+
     /**
      * @param string $reason one of the constants
      */

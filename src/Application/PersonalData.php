@@ -4,22 +4,43 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Psr\Clock\ClockInterface;
+use Psr\EventDispatcher\EventDispatcherInterface;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Throwable;
 
+use function array_filter;
 use function array_map;
+use function array_values;
+use function count;
+
+use const DATE_ATOM;
 
 /**
- * GDPR hooks for the host's data-subject requests: what the bundle holds about an actor (uploads and reviews), erasing
- * an actor (their id is replaced by `erased` on every extraction; the business documents stay), and erasing one
- * document entirely (record, rows and source file).
+ * GDPR hooks for the host's data-subject requests and deletions:
+ *
+ * - an actor (uploader or reviewer): export what the bundle holds about them; erase their id (replaced by `erased`;
+ *   the business documents stay);
+ * - a host record (subject): export its documents; erase the documents linked only to it and unlink it from the
+ *   others;
+ * - a person who is not a host record: find the documents whose parties carry their tax id, IBAN or e-mail;
+ * - one document, or a whole tenant (batched): delete records, rows, links and source files.
+ *
+ * Every deletion dispatches {@see DocumentErased} after its commit and is audited.
  */
 final readonly class PersonalData
 {
@@ -35,8 +56,12 @@ final readonly class PersonalData
     public function __construct(
         private ExtractionStoreInterface $store,
         private SourceFileStoreInterface $sources,
+        private IdGeneratorInterface $ids,
         private WriteRunnerInterface $writer,
+        private EventDispatcherInterface $events,
+        private Auditor $audit,
         private ClockInterface $clock,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
     }
 
@@ -79,16 +104,108 @@ final readonly class PersonalData
     }
 
     /**
+     * The documents linked to a host record, with their extracted data (the record's access request).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function exportSubject(TenantId $tenant, SubjectRef $subject): array
+    {
+        return array_map(self::describe(...), $this->store->search($tenant, [], null, $subject, 0, self::BATCH * 20));
+    }
+
+    /**
+     * Erases the documents linked only to `$subject` and unlinks it from the others; returns how many documents were
+     * erased or unlinked. Call again while it returns {@see self::BATCH}.
+     */
+    public function eraseSubject(TenantId $tenant, SubjectRef $subject, ActorId $actor): int
+    {
+        $done = 0;
+        foreach ($this->store->search($tenant, [], null, $subject, 0, self::BATCH) as $extraction) {
+            if (count($extraction->subjects) <= 1) {
+                $done += $this->erase($extraction, $actor, DocumentErased::REASON_SUBJECT) ? 1 : 0;
+                continue;
+            }
+            $next = ExtractionChanges::apply($extraction, ['subjects' => array_values(array_filter($extraction->subjects, static fn (SubjectRef $s): bool => !$s->equals($subject)))], $this->clock->now());
+            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+                $this->audit->record(AuditEntry::UNLINK, AuditEntry::OUTCOME_ALLOWED, $tenant, $actor, $extraction->id, 'erase_subject', ['subject_type' => $subject->type, 'subject_id' => $subject->id]);
+                ++$done;
+            }
+        }
+
+        return $done;
+    }
+
+    /**
+     * The documents whose parties carry that tax id, IBAN or e-mail (a person who is not a host record).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function findByPartyKey(TenantId $tenant, string $taxIdIbanOrEmail): array
+    {
+        return array_map(self::describe(...), $this->store->byPartyKey($tenant, Party::key($taxIdIbanOrEmail), self::BATCH * 20));
+    }
+
+    /**
      * Deletes one extraction and its source file.
      *
      * @throws ExtractionNotFoundException
      */
-    public function eraseDocument(TenantId $tenant, DocumentId $id): void
+    public function eraseDocument(TenantId $tenant, DocumentId $id, ActorId $actor): void
     {
         $extraction = $this->store->findForTenant($tenant, $id) ?? throw new ExtractionNotFoundException();
-        $this->writer->write(function () use ($id): void {
-            $this->store->delete($id);
+        $this->erase($extraction, $actor, DocumentErased::REASON_DOCUMENT);
+    }
+
+    /**
+     * Deletes up to {@see self::BATCH} extractions of the tenant (organisation deletion); returns how many. Call
+     * again until it returns 0.
+     */
+    public function eraseTenant(TenantId $tenant, ActorId $actor): int
+    {
+        $done = 0;
+        foreach ($this->store->idsOfTenant($tenant, self::BATCH) as $id) {
+            $extraction = $this->store->find($id);
+            if ($extraction instanceof Extraction && $this->erase($extraction, $actor, DocumentErased::REASON_TENANT)) {
+                ++$done;
+            }
+        }
+
+        return $done;
+    }
+
+    /**
+     * Deletes an extraction and its file; dispatches the event and audits.
+     */
+    private function erase(Extraction $extraction, ActorId $actor, string $reason): bool
+    {
+        $this->writer->write(function () use ($extraction): void {
+            $this->store->delete($extraction->id);
         });
-        $this->sources->delete($extraction->source->reference);
+        try {
+            $this->sources->delete($extraction->tenant, $extraction->source->reference);
+        } catch (Throwable $e) {
+            $this->logger->warning('Document extract: an erased document file could not be deleted.', ['document_id' => $extraction->id->value, 'exception_class' => $e::class]);
+        }
+        $this->audit->record(AuditEntry::ERASE, AuditEntry::OUTCOME_ALLOWED, $extraction->tenant, $actor, $extraction->id, $reason);
+        $this->events->dispatch(new DocumentErased($this->ids->uuid(), $this->clock->now(), $extraction->id, $extraction->tenant, $extraction->documentType, $extraction->subjects, $reason));
+
+        return true;
+    }
+
+    /**
+     * A document as given to a data subject.
+     *
+     * @return array<string, mixed>
+     */
+    private static function describe(Extraction $e): array
+    {
+        return [
+            'document_id'   => $e->id->value,
+            'document_type' => $e->documentType,
+            'status'        => $e->status->value,
+            'uploaded_at'   => $e->createdAt->format(DATE_ATOM),
+            'subjects'      => SubjectRef::listToArray($e->subjects),
+            'data'          => $e->payload,
+        ];
     }
 }

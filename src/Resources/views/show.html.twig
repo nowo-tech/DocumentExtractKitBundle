@@ -2,7 +2,8 @@
   Document extract review page (REQ-UI-003 show scaffold): the source preview beside the extracted fields, the issues,
   the field confidence, the lines / movements, the corrections form and the approve / reject buttons.
   Variables: page (View\ShowPage), extraction, issues, fields, preview (URL or null), preview_kind (pdf|image|download),
-  review_form (FormView or null), decisions (approve / reject FormViews).
+  review_form (FormView or null), decisions (approve / reject FormViews), subjects (label + unlink FormView or null),
+  link_form (FormView or null).
 -#}
 {% extends '@NowoUiKit/page/show.html.twig' %}
 
@@ -74,6 +75,34 @@
             </div>
         </section>
     </div>
+
+    <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-subjects-title" data-testid="document-extract-subjects">
+        <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-subjects-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.subjects'|trans({}, _d) }}</h2></header>
+        <div class="{{ nowo_ui_class('card_body', _b) }}">
+            {% if subjects is empty %}
+                <p class="{{ nowo_ui_class('table_cell_muted', _b) }}">{{ 'document_extract.ui.show.no_subjects'|trans({}, _d) }}</p>
+            {% else %}
+                <ul class="{{ nowo_ui_class('detail_list', _b) }}">
+                    {% for subject in subjects %}
+                        <li data-testid="document-extract-subject">
+                            {{ subject.label }}
+                            {% if subject.unlink %}
+                                {{ form_start(subject.unlink, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(subject.unlink) }}<button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="document-extract-unlink">{{ 'document_extract.ui.show.unlink'|trans({}, _d) }}</button>{{ form_end(subject.unlink) }}
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+            {% if link_form %}
+                {{ form_start(link_form, {attr: {class: nowo_ui_class('form', _b), 'data-testid': 'document-extract-link-form'}}) }}
+                    {{ form_widget(link_form) }}
+                    <div class="{{ nowo_ui_class('form_actions', _b) }}">
+                        <button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-testid="document-extract-link">{{ 'document_extract.ui.show.link'|trans({}, _d) }}</button>
+                    </div>
+                {{ form_end(link_form) }}
+            {% endif %}
+        </div>
+    </section>
 
     {% if decisions is not empty %}
         <section class="{{ nowo_ui_class('section', _b) }}" data-testid="document-extract-decisions">

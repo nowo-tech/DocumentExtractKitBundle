@@ -43,7 +43,7 @@ final readonly class ClamdScanner implements MalwareScannerInterface
      */
     public function scan(string $path): ScanVerdict
     {
-        $file = @fopen($path, 'rb');
+        $file = @fopen($path, 'r');
         if (!is_resource($file)) {
             return ScanVerdict::Error;
         }
@@ -80,9 +80,9 @@ final readonly class ClamdScanner implements MalwareScannerInterface
         $answer = trim($answer, "\0\r\n ");
 
         return match (true) {
-            str_ends_with($answer, ': OK')    => ScanVerdict::Clean,
-            str_ends_with($answer, ' FOUND')  => ScanVerdict::Infected,
-            default                           => ScanVerdict::Error,
+            str_ends_with($answer, ': OK')   => ScanVerdict::Clean,
+            str_ends_with($answer, ' FOUND') => ScanVerdict::Infected,
+            default                          => ScanVerdict::Error,
         };
     }
 }

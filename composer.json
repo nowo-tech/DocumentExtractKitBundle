@@ -72,6 +72,7 @@
         "deptrac/deptrac": "^4.7.2",
         "friendsofphp/php-cs-fixer": "^3.95",
         "igor-php/igor-php": "^0.11 || ^0.12",
+        "nowo-tech/audit-kit-bundle": "^2.1",
         "nowo-tech/form-kit-bundle": "^2.25.1",
         "nowo-tech/phpstan-frankenphp": "^1.4",
         "nowo-tech/ui-kit-bundle": "^2.82",
@@ -98,16 +99,16 @@
     "suggest": {
         "anthropic-ai/sdk": "Claude extraction engine (engines.anthropic.enabled): the official Anthropic PHP SDK (^1.21) plus a PSR-18 client and PSR-17 factories (symfony/http-client + nyholm/psr7)",
         "symfony/http-client": "Timed PSR-18 transport of the Claude engine (connect and total timeouts)",
-        "symfony/messenger": "Asynchronous processing (messenger.enabled): route Nowo\\DocumentExtractKitBundle\\Bridge\\Messenger\\ProcessDocument to an async transport",
+        "symfony/messenger": "Asynchronous processing (messenger.enabled): route Nowo\\DocumentExtractKitBundle\\Bridge\\Messenger\\ProcessExtraction to an async transport",
         "symfony/security-bundle": "Role-based access checker of the review pages (required by ui.enabled unless security.allow_unauthenticated)",
         "symfony/form": "Required by the review pages (ui.enabled)",
         "symfony/security-csrf": "Required by the review pages (ui.enabled): CSRF on every form",
         "symfony/validator": "Required by the review pages (ui.enabled): upload constraints",
         "nowo-tech/ui-kit-bundle": "Required by the review pages (ui.enabled): page scaffolds (^2.82)",
         "nowo-tech/form-kit-bundle": "Required by the review pages (ui.enabled): upload, review and decision forms (^2.25.1)",
-        "nowo-tech/storage-kit-bundle": "Keep source files in StorageKit buckets instead of the local directory (storage.adapter: storage_kit, ^2.2)",
         "nowo-tech/runtime-env-bundle": "Serve settings and the provider API key from the database (encrypted) through nowo-tech/runtime-setting-contract",
-        "nowo-tech/instance-settings-bundle": "Alternative database backend of the runtime settings (encrypted secrets)"
+        "nowo-tech/instance-settings-bundle": "Alternative database backend of the runtime settings (encrypted secrets)",
+        "nowo-tech/audit-kit-bundle": "Write the audit trail (uploads, source views, reviews, links, exports, erasures, remote calls, refusals) to the action log (^2.1)"
     },
     "autoload": {
         "psr-4": {

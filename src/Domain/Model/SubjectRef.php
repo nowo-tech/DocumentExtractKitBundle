@@ -6,6 +6,8 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Model;
 
 use InvalidArgumentException;
 
+use function is_array;
+use function is_string;
 use function preg_match;
 
 /**
@@ -56,5 +58,65 @@ final readonly class SubjectRef
     public function toArray(): array
     {
         return ['type' => $this->type, 'id' => $this->id];
+    }
+
+    /**
+     * Whether both name the same host record.
+     */
+    public function equals(self $other): bool
+    {
+        return $this->type === $other->type && $this->id === $other->id;
+    }
+
+    /**
+     * The list without repeated subjects, in first-seen order.
+     *
+     * @param iterable<self> $subjects
+     *
+     * @return list<self>
+     */
+    public static function unique(iterable $subjects): array
+    {
+        $out = [];
+        foreach ($subjects as $subject) {
+            $out[$subject->type . "\0" . $subject->id] = $subject;
+        }
+
+        return array_values($out);
+    }
+
+    /**
+     * The subjects of a stored list of `['type' => …, 'id' => …]` (malformed entries are skipped).
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return list<self>
+     */
+    public static function listFromArray(array $data): array
+    {
+        $out = [];
+        foreach ($data as $item) {
+            if (is_array($item) && is_string($item['type'] ?? null) && is_string($item['id'] ?? null)) {
+                try {
+                    $out[] = new self($item['type'], $item['id']);
+                } catch (InvalidArgumentException) {
+                    continue;
+                }
+            }
+        }
+
+        return self::unique($out);
+    }
+
+    /**
+     * The stored form of a list.
+     *
+     * @param list<self> $subjects
+     *
+     * @return list<array{type: string, id: string}>
+     */
+    public static function listToArray(array $subjects): array
+    {
+        return array_map(static fn (self $s): array => $s->toArray(), $subjects);
     }
 }

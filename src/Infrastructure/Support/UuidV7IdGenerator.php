@@ -20,4 +20,12 @@ final readonly class UuidV7IdGenerator implements IdGeneratorInterface
     {
         return new DocumentId(Uuid::v7()->toRfc4122());
     }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function uuid(): string
+    {
+        return Uuid::v7()->toRfc4122();
+    }
 }

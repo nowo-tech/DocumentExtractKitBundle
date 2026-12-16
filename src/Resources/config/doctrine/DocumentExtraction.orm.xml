@@ -6,13 +6,15 @@
     <entity name="Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtraction" table="document_extraction" read-only="true">
         <indexes>
             <index name="document_extraction_list" columns="tenant,status,created_at"/>
-            <index name="document_extraction_subject" columns="tenant,subject_type,subject_id"/>
-            <index name="document_extraction_due" columns="status,updated_at"/>
+            <index name="document_extraction_file" columns="tenant,sha256,document_type"/>
+            <index name="document_extraction_waiting" columns="status,updated_at"/>
             <index name="document_extraction_uploader" columns="uploaded_by"/>
             <index name="document_extraction_reviewer" columns="reviewed_by"/>
+            <index name="document_extraction_source_due" columns="source_purge_after"/>
+            <index name="document_extraction_data_due" columns="data_purge_after"/>
         </indexes>
         <unique-constraints>
-            <unique-constraint name="document_extraction_file" columns="tenant,sha256,document_type"/>
+            <unique-constraint name="document_extraction_retry_key" columns="tenant,uploaded_by,idempotency_key"/>
         </unique-constraints>
         <id name="id" type="string" column="id" length="36"/>
         <field name="tenant" type="string" column="tenant" length="128"/>
@@ -26,20 +28,27 @@
         <field name="pages" type="integer" column="pages"/>
         <field name="uploadedBy" type="string" column="uploaded_by" length="128"/>
         <field name="reviewedBy" type="string" column="reviewed_by" length="128" nullable="true"/>
-        <field name="subjectType" type="string" column="subject_type" length="64" nullable="true"/>
-        <field name="subjectId" type="string" column="subject_id" length="128" nullable="true"/>
         <field name="engine" type="string" column="engine" length="32" nullable="true"/>
         <field name="model" type="string" column="model" length="64" nullable="true"/>
-        <field name="confidence" type="decimal" column="confidence" precision="5" scale="3" nullable="true"/>
+        <field name="confidence" type="decimal" column="confidence" precision="4" scale="3" nullable="true"/>
         <field name="payload" type="text" column="payload" nullable="true"/>
         <field name="issues" type="text" column="issues" nullable="true"/>
         <field name="fieldConfidence" type="text" column="field_confidence" nullable="true"/>
         <field name="partyMatches" type="text" column="party_matches" nullable="true"/>
         <field name="failure" type="string" column="failure" length="32" nullable="true"/>
         <field name="attempts" type="integer" column="attempts"/>
+        <field name="duplicateOf" type="string" column="duplicate_of" length="36" nullable="true"/>
+        <field name="idempotencyKey" type="string" column="idempotency_key" length="64" nullable="true"/>
+        <field name="region" type="string" column="region" length="32" nullable="true"/>
+        <field name="retention" type="string" column="retention" length="64" nullable="true"/>
         <field name="createdAt" type="datetime_immutable" column="created_at"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
         <field name="reviewedAt" type="datetime_immutable" column="reviewed_at" nullable="true"/>
+        <field name="claimedAt" type="datetime_immutable" column="claimed_at" nullable="true"/>
+        <field name="retryAfter" type="datetime_immutable" column="retry_after" nullable="true"/>
+        <field name="sourcePurgeAfter" type="datetime_immutable" column="source_purge_after" nullable="true"/>
         <field name="sourcePurgedAt" type="datetime_immutable" column="source_purged_at" nullable="true"/>
+        <field name="dataPurgeAfter" type="datetime_immutable" column="data_purge_after" nullable="true"/>
+        <field name="dataPurgedAt" type="datetime_immutable" column="data_purged_at" nullable="true"/>
     </entity>
 </doctrine-mapping>

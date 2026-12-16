@@ -80,4 +80,12 @@ final class MediaTypes
     {
         return str_starts_with(substr($bytes, 0, 1024), '%PDF-');
     }
+
+    /**
+     * Pages of a stored file (reads PDFs only).
+     */
+    public static function pagesOfFile(string $mediaType, string $path): int
+    {
+        return $mediaType === 'application/pdf' ? self::pages($mediaType, (string) @file_get_contents($path)) : 1;
+    }
 }

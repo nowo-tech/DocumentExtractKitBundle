@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
@@ -12,9 +13,12 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
+use function array_slice;
+use function usort;
+
 /**
- * Asks the host's {@see PartyResolverInterface} about every party of a payload. A resolver failure leaves that party
- * unmatched (logged by class only): matching is a convenience and never blocks a document.
+ * Asks the host's party resolver for candidates of every party of a payload (as the uploader), keeping the best
+ * {@see PartyMatch::MAX_PER_PARTY} of each, best first. A failing resolver is logged (class only) and skipped.
  */
 final readonly class PartyMatcher
 {
@@ -26,25 +30,33 @@ final readonly class PartyMatcher
     }
 
     /**
-     * The matches by party role.
+     * The candidates by party role.
      *
      * @param array<string, mixed> $payload
      *
-     * @return array<string, PartyMatch>
+     * @return array<string, list<PartyMatch>>
      */
-    public function match(TenantId $tenant, DocumentTypeInterface $type, array $payload): array
+    public function match(TenantId $tenant, ActorId $actor, DocumentTypeInterface $type, array $payload): array
     {
         $matches = [];
         foreach ($type->parties($payload) as $role => $party) {
             try {
-                $match = $this->resolver->resolve($tenant, $type->name(), $role, $party);
+                $candidates = $this->resolver->resolve($tenant, $actor, $type->name(), $role, $party);
             } catch (Throwable $e) {
                 $this->logger->warning('Document extract: the party resolver failed.', ['exception_class' => $e::class, 'role' => $role]);
                 continue;
             }
-            if ($match !== null) {
-                $matches[$role] = $match;
+            $valid = [];
+            foreach ($candidates as $candidate) {
+                if ($candidate instanceof PartyMatch) {
+                    $valid[] = $candidate;
+                }
             }
+            if ($valid === []) {
+                continue;
+            }
+            usort($valid, static fn (PartyMatch $a, PartyMatch $b): int => $b->confidence <=> $a->confidence);
+            $matches[$role] = array_slice($valid, 0, PartyMatch::MAX_PER_PARTY);
         }
 
         return $matches;

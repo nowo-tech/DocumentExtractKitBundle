@@ -11,12 +11,14 @@ use Nowo\DocumentExtractKitBundle\Domain\Validation\IbanValidator;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\TaxIdValidator;
 
-use function array_key_last;
 use function array_map;
 use function count;
+use function end;
+use function in_array;
 use function is_array;
 use function is_bool;
 use function is_scalar;
+use function is_string;
 use function max;
 use function min;
 use function preg_match;
@@ -38,7 +40,7 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
     /**
      * The engine confidence of every scalar leaf of the payload (missing values 0).
      *
-     * @param array<string, mixed> $payload
+     * @param array<array-key, mixed> $payload
      * @param array<string, float> $engine
      *
      * @return array<string, float>
@@ -94,7 +96,7 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
     {
         $value = $data[$key] ?? null;
 
-        return \is_string($value) && Decimal::isCanonical($value) ? Decimal::of($value) : null;
+        return is_string($value) && Decimal::isCanonical($value) ? Decimal::of($value) : null;
     }
 
     /**
@@ -144,7 +146,7 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
     }
 
     /**
-     * Flattens a party into `<role>_name`, `<role>_tax_id`, `<role>_iban` cells.
+     * Flattens a party into `<role>_name`, `<role>_tax_id`, `<role>_iban`, `<role>_email`, `<role>_country` cells.
      *
      * @param array<array-key, mixed> $payload
      *
@@ -155,9 +157,11 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
         $party = is_array($payload[$role] ?? null) ? $payload[$role] : [];
 
         return [
-            $role . '_name'   => $this->cell($party['name'] ?? null),
-            $role . '_tax_id' => $this->cell($party['tax_id'] ?? null),
-            $role . '_iban'   => $this->cell($party['iban'] ?? null),
+            $role . '_name'    => $this->cell($party['name'] ?? null),
+            $role . '_tax_id'  => $this->cell($party['tax_id'] ?? null),
+            $role . '_iban'    => $this->cell($party['iban'] ?? null),
+            $role . '_email'   => $this->cell($party['email'] ?? null),
+            $role . '_country' => $this->cell($party['country'] ?? null),
         ];
     }
 
@@ -172,7 +176,7 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
         $ids = [];
         foreach ($m[0] as $raw) {
             $id = Coerce::identifier($raw, 20);
-            if ($id !== null && !\in_array($id, $ids, true)) {
+            if ($id !== null && !in_array($id, $ids, true)) {
                 $ids[] = $id;
             }
         }
@@ -204,9 +208,9 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
         if (preg_match_all('/(?:' . $labelPattern . ')[^\n\d-]{0,40}(-?\d[\d.,]*\d|\d)/iu', $text, $m) < 1) {
             return null;
         }
-        $last = $m[1][array_key_last($m[1])];
+        $last = end($m[1]);
 
-        return Coerce::decimal($last)?->format(2);
+        return $last === false ? null : Coerce::decimal($last)?->format(2);
     }
 
     /**
@@ -277,7 +281,7 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
         $sum = Decimal::zero();
         foreach ($items as $item) {
             $value = is_array($item) ? $this->decimal($item, $key) : null;
-            if ($value === null) {
+            if (!$value instanceof Decimal) {
                 return null;
             }
             $sum = $sum->plus($value);
@@ -307,6 +311,6 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
     {
         $items = is_array($payload[$key] ?? null) ? $payload[$key] : [];
 
-        return array_map(static fn (mixed $i): array => is_array($i) ? $i : [], \array_values($items));
+        return array_map(static fn (mixed $i): array => is_array($i) ? $i : [], array_values($items));
     }
 }

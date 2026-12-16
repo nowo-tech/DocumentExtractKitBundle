@@ -9,9 +9,11 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use RuntimeException;
@@ -63,7 +65,7 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function isAvailable(): bool
+    public function isAvailable(TenantId $tenant): bool
     {
         return is_executable($this->binary);
     }
@@ -71,7 +73,7 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function region(): ?string
+    public function region(TenantId $tenant): ?string
     {
         return null;
     }
@@ -79,9 +81,25 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function retention(): ?string
+    public function retention(TenantId $tenant): ?string
     {
         return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function meteredByHost(): bool
+    {
+        return false;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function estimate(ExtractionInput $input, DocumentTypeInterface $type): EngineUsage
+    {
+        return new EngineUsage(0);
     }
 
     /**
@@ -98,7 +116,7 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
         try {
-            $result = $this->temp->with($input->bytes, 'pdf', fn (string $file): \Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult => $this->runner->run([$this->binary, '-layout', '-enc', 'UTF-8', '-q', $file, '-'], $this->timeout, $this->idleTimeout));
+            $result = $this->temp->with($input->bytes(), 'pdf', fn (string $file): CommandResult => $this->runner->run([$this->binary, '-layout', '-enc', 'UTF-8', '-q', $file, '-'], $this->timeout, $this->idleTimeout));
         } catch (RuntimeException $e) {
             throw new EngineFailedException('work_dir', true, $e);
         }
@@ -113,6 +131,6 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
             throw new EngineDeclinedException();
         }
 
-        return new EngineCandidate($type->findFields($result->output), [], 0.6, null, new EngineUsage($input->pages));
+        return new EngineCandidate($type->findFields($result->output), [], 0.6, null, new EngineUsage($input->pages), $result->output);
     }
 }

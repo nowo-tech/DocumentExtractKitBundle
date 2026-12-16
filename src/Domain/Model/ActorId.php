@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Domain\Model;
 
 use InvalidArgumentException;
+use Nowo\DocumentExtractKitBundle\Application\PersonalData;
 
 /**
  * Who uploaded or reviewed a document (a user identifier, `cli:<name>`, `system`): 1–128 printable ASCII bytes,
- * compared exactly. Personal data: erased or exported through {@see \Nowo\DocumentExtractKitBundle\Application\PersonalData}.
+ * compared exactly. Personal data: erased or exported through {@see PersonalData}.
  */
 final readonly class ActorId
 {

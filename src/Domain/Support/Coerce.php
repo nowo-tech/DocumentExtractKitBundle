@@ -49,7 +49,7 @@ final class Coerce
         if (!is_string($value)) {
             return null;
         }
-        $text = trim((string) preg_replace('/[\s\x{00A0}\x{202F}]|EUR|USD|GBP|€|\$|£/u', '', $value));
+        $text     = trim((string) preg_replace('/[\s\x{00A0}\x{202F}]|EUR|USD|GBP|€|\$|£/u', '', $value));
         $negative = false;
         if (preg_match('/\A\((.+)\)\z/D', $text, $m) === 1) {
             $text     = $m[1];
@@ -113,13 +113,16 @@ final class Coerce
      */
     private static function grouped(string $text, string $group, string $decimal): ?string
     {
+        if ($group === '' || $decimal === '') {
+            return null;
+        }
         $parts = explode($decimal, $text);
         if (count($parts) !== 2) {
             return null;
         }
         $groups = explode($group, $parts[0]);
         foreach ($groups as $i => $digits) {
-            if (($i === 0 && (strlen($digits) < 1 || strlen($digits) > 3)) || ($i > 0 && strlen($digits) !== 3)) {
+            if (($i === 0 && ($digits === '' || strlen($digits) > 3)) || ($i > 0 && strlen($digits) !== 3)) {
                 return null;
             }
         }

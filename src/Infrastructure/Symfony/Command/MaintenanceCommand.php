@@ -11,11 +11,13 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
+use function sprintf;
+
 /**
- * Scheduled upkeep: purge source files past retention and re-queue waiting or stuck documents. Run it from cron or
- * the scheduler (for example hourly).
+ * Scheduled upkeep: purge source files and extracted data past retention, re-queue waiting documents (due budget
+ * deferrals, expired processing leases) and forget day-old retry keys. Run it from cron or the scheduler (hourly).
  */
-#[AsCommand(name: 'nowo:document-extract:maintain', description: 'Purge source files past retention and re-queue waiting documents')]
+#[AsCommand(name: 'nowo:document-extract:maintain', description: 'Purge files and data past retention, re-queue waiting documents')]
 final class MaintenanceCommand extends Command
 {
     /**
@@ -41,10 +43,12 @@ final class MaintenanceCommand extends Command
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $limit   = \max(1, (int) $input->getOption('limit'));
-        $purged  = $this->maintenance->purgeSources($limit);
-        $queued  = $this->maintenance->requeueStalled(\max(1, (int) $input->getOption('stalled-minutes')), $limit);
-        $output->writeln(\sprintf('Purged %d source file(s); re-queued %d document(s).', $purged, $queued));
+        $limit  = max(1, ConsoleValue::int($input->getOption('limit')));
+        $files  = $this->maintenance->purgeSources($limit);
+        $data   = $this->maintenance->purgeData($limit);
+        $queued = $this->maintenance->requeueStalled(max(1, ConsoleValue::int($input->getOption('stalled-minutes'))), $limit);
+        $keys   = $this->maintenance->forgetIdempotencyKeys();
+        $output->writeln(sprintf('Purged %d source file(s) and the data of %d document(s); re-queued %d document(s); forgot %d retry key(s).', $files, $data, $queued, $keys));
 
         return Command::SUCCESS;
     }

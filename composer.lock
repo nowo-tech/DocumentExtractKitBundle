@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "06505718d8eb0a1f17f37184a56595ef",
+    "content-hash": "f7024c1331719c69543839ae2cf3a62e",
     "packages": [
         {
             "name": "doctrine/collections",
@@ -5945,6 +5945,215 @@
             "published-time": "2026-11-28T17:48:41+00:00"
         },
         {
+            "name": "nowo-tech/audit-kit-bundle",
+            "version": "v2.5.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/nowo-tech/AuditKitBundle.git",
+                "reference": "c549482dc6d18be8cc500b81985e4d10f4e3926b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/nowo-tech/AuditKitBundle/zipball/c549482dc6d18be8cc500b81985e4d10f4e3926b",
+                "reference": "c549482dc6d18be8cc500b81985e4d10f4e3926b",
+                "shasum": ""
+            },
+            "require": {
+                "doctrine/doctrine-bundle": "^2.10 || ^3.0",
+                "doctrine/orm": "^2.15 || ^3.0",
+                "nowo-tech/correlation-contract": "^0.1",
+                "nowo-tech/migrations-kit-contracts": "^1.0",
+                "nowo-tech/transaction-contract": "^1.0",
+                "nowo-tech/transaction-doctrine": "^1.9",
+                "php": ">=8.2 <8.7",
+                "psr/clock": "^1.0",
+                "psr/event-dispatcher": "^1.0",
+                "psr/log": "^1 || ^2 || ^3",
+                "symfony/config": "^7.4 || ^8.0",
+                "symfony/console": "^7.4 || ^8.0",
+                "symfony/dependency-injection": "^7.4 || ^8.0",
+                "symfony/deprecation-contracts": "^2.5 || ^3.0",
+                "symfony/framework-bundle": "^7.4 || ^8.0",
+                "symfony/http-foundation": "^7.4 || ^8.0",
+                "symfony/http-kernel": "^7.4 || ^8.0",
+                "symfony/property-access": "^7.4 || ^8.0",
+                "symfony/security-core": "^7.4 || ^8.0",
+                "symfony/uid": "^7.4 || ^8.0",
+                "twig/extra-bundle": "^3.12",
+                "twig/string-extra": "^3.12"
+            },
+            "conflict": {
+                "nowo-tech/instance-settings-bundle": "<1.25"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
+                "monolog/monolog": "^3.0",
+                "nowo-tech/instance-settings-bundle": "^1.25",
+                "nowo-tech/phpstan-frankenphp": "^1.0",
+                "phpstan/extension-installer": "^1.0",
+                "phpstan/phpstan": "^2.0",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpstan/phpstan-symfony": "^2.0",
+                "phpunit/phpunit": "^11.0",
+                "rector/rector": "^2.0",
+                "symfony/clock": "^7.4 || ^8.0",
+                "symfony/http-client": "^7.4 || ^8.0",
+                "symfony/lock": "^7.4 || ^8.0",
+                "symfony/mailer": "^7.4 || ^8.0",
+                "symfony/messenger": "^7.4 || ^8.0",
+                "symfony/yaml": "^7.4 || ^8.0",
+                "twig/twig": "^3.12"
+            },
+            "suggest": {
+                "monolog/monolog": "Adds correlation_id / caused_by to every log record (CorrelationLogProcessor)",
+                "nowo-tech/instance-settings-bundle": "Serve the action log purge retention from the database (runtime_settings.source: instance_settings, REQ-RUNTIME-004)",
+                "nowo-tech/migrations-kit-bundle": "Runs nowo:migrations:check-key-collations, which asserts the declared action log id columns against the live schema (REQ-SEC-006)",
+                "nowo-tech/ui-kit-bundle": "Styles the action log timeline partial (nowo-ui-* classes).",
+                "symfony/http-client": "Sends X-Correlation-Id on outgoing requests (correlation.http_client)",
+                "symfony/lock": "Required by the tamper-evident hash chain (nowo_audit_kit.sealing)",
+                "symfony/mailer": "Adds the correlation header to outgoing e-mails (correlation.mailer)",
+                "symfony/messenger": "Carries the correlation id across message buses (CorrelationMiddleware, CorrelationIdStamp)"
+            },
+            "type": "symfony-bundle",
+            "autoload": {
+                "psr-4": {
+                    "Nowo\\AuditKitBundle\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Héctor Franco Aceituno",
+                    "email": "hectorfranco@nowo.tech",
+                    "homepage": "https://github.com/HecFranco",
+                    "role": "Developer"
+                },
+                {
+                    "name": "Nowo.tech",
+                    "homepage": "https://nowo.tech"
+                }
+            ],
+            "description": "Symfony + Doctrine bundle for automatic created/updated timestamps and blame fields on opt-in entities.",
+            "homepage": "https://github.com/nowo-tech/AuditKitBundle",
+            "keywords": [
+                "Audit",
+                "Blameable",
+                "action-log",
+                "activity-log",
+                "created-at",
+                "doctrine",
+                "symfony",
+                "symfony-bundle",
+                "timestampable",
+                "updated-by"
+            ],
+            "support": {
+                "issues": "https://github.com/nowo-tech/AuditKitBundle/issues",
+                "source": "https://github.com/nowo-tech/AuditKitBundle"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/HecFranco",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-12-14T15:12:59+00:00",
+            "published-time": "2026-12-14T15:16:15+00:00"
+        },
+        {
+            "name": "nowo-tech/correlation-contract",
+            "version": "v0.1.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/nowo-tech/correlation-contract.git",
+                "reference": "b21e9b2452e25395346992f6f0a4fa31fa26a002"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/nowo-tech/correlation-contract/zipball/b21e9b2452e25395346992f6f0a4fa31fa26a002",
+                "reference": "b21e9b2452e25395346992f6f0a4fa31fa26a002",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2 <8.6"
+            },
+            "conflict": {
+                "symfony/messenger": "<7.4"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.64",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0",
+                "nowo-tech/phpstan-frankenphp": "^1.4",
+                "phpstan/phpstan": "^2.0",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpunit/phpunit": "^11.0",
+                "rector/rector": "^2.0",
+                "symfony/messenger": "^7.4 || ^8.0"
+            },
+            "suggest": {
+                "symfony/messenger": "For Messenger\\CorrelationIdStamp (carry the correlation id across message buses); ^7.4 || ^8.0"
+            },
+            "type": "library",
+            "extra": {
+                "branch-alias": {
+                    "dev-main": "0.1.x-dev"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Nowo\\CorrelationContract\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Héctor Franco Aceituno",
+                    "email": "hectorfranco@nowo.tech",
+                    "homepage": "https://github.com/HecFranco",
+                    "role": "Developer"
+                },
+                {
+                    "name": "Nowo.tech",
+                    "homepage": "https://nowo.tech"
+                }
+            ],
+            "description": "Framework-free correlation id contract: the CorrelationId value object, CorrelationIdProviderInterface (current id per request, message or command, FrankenPHP worker safe), a Null provider, header names (X-Correlation-Id, W3C traceparent) and an optional Symfony Messenger stamp. No dependencies beyond PHP.",
+            "homepage": "https://github.com/nowo-tech/correlation-contract",
+            "keywords": [
+                "contracts",
+                "correlation-id",
+                "ddd",
+                "frankenphp",
+                "hexagonal",
+                "observability",
+                "port",
+                "request-id",
+                "traceparent",
+                "tracing"
+            ],
+            "support": {
+                "changelog": "https://github.com/nowo-tech/correlation-contract/blob/main/docs/CHANGELOG.md",
+                "docs": "https://github.com/nowo-tech/correlation-contract/tree/main/docs",
+                "issues": "https://github.com/nowo-tech/correlation-contract/issues",
+                "source": "https://github.com/nowo-tech/correlation-contract"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/HecFranco",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-11-28T07:10:35+00:00",
+            "published-time": "2026-11-28T07:43:57+00:00"
+        },
+        {
             "name": "nowo-tech/form-kit-bundle",
             "version": "v2.25.3",
             "source": {
@@ -6061,6 +6270,76 @@
             ],
             "time": "2026-12-13T16:18:30+00:00",
             "published-time": "2026-12-13T16:20:43+00:00"
+        },
+        {
+            "name": "nowo-tech/migrations-kit-contracts",
+            "version": "v1.0.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/nowo-tech/MigrationsKitContracts.git",
+                "reference": "68492efb4fa6986ae68b0aefb7648319c10cacf1"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/nowo-tech/MigrationsKitContracts/zipball/68492efb4fa6986ae68b0aefb7648319c10cacf1",
+                "reference": "68492efb4fa6986ae68b0aefb7648319c10cacf1",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2 <8.7"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.0",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
+                "nowo-tech/phpstan-frankenphp": "^1.0",
+                "phpstan/extension-installer": "^1.4",
+                "phpstan/phpstan": "^2.0",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpunit/phpunit": "^10.0 || ^11.0",
+                "rector/rector": "^2.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Nowo\\MigrationsKitContracts\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Héctor Franco Aceituno",
+                    "email": "hectorfranco@nowo.tech",
+                    "homepage": "https://github.com/HecFranco",
+                    "role": "Developer"
+                },
+                {
+                    "name": "Nowo.tech",
+                    "homepage": "https://nowo.tech"
+                }
+            ],
+            "description": "Contracts a bundle implements to declare its identity and access-key columns, so a host can assert they are in a binary NO PAD collation (REQ-SEC-006). Interfaces and value objects only, no dependencies beyond PHP.",
+            "homepage": "https://github.com/nowo-tech/MigrationsKitContracts",
+            "keywords": [
+                "collation",
+                "contracts",
+                "database",
+                "identity",
+                "mariadb",
+                "mysql",
+                "no-pad",
+                "security",
+                "utf8mb4"
+            ],
+            "support": {
+                "docs": "https://github.com/nowo-tech/MigrationsKitContracts#documentation",
+                "issues": "https://github.com/nowo-tech/MigrationsKitContracts/issues",
+                "source": "https://github.com/nowo-tech/MigrationsKitContracts"
+            },
+            "time": "2026-12-13T16:43:26+00:00",
+            "published-time": "2026-12-13T16:44:37+00:00"
         },
         {
             "name": "nowo-tech/phpstan-frankenphp",

@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Validation;
 
 use InvalidArgumentException;
 
+use function is_string;
 use function preg_match;
 
 /**
@@ -59,8 +60,8 @@ final readonly class Issue
     {
         $code     = $data['code'] ?? null;
         $field    = $data['field'] ?? null;
-        $severity = \is_string($data['severity'] ?? null) ? Severity::tryFrom($data['severity']) : null;
-        if (!\is_string($code) || !\is_string($field) || $severity === null) {
+        $severity = is_string($data['severity'] ?? null) ? Severity::tryFrom($data['severity']) : null;
+        if (!is_string($code) || !is_string($field) || $severity === null) {
             return null;
         }
         try {

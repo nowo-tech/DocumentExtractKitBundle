@@ -79,10 +79,10 @@ final class TaxIdValidator
         $control = (10 - $sum % 10) % 10;
         $letter  = 'JABCDEFGHI'[$control];
         $last    = $id[8];
-        if (strpos('PQRSNW', $id[0]) !== false) {
+        if (str_contains('PQRSNW', $id[0])) {
             return $last === $letter;
         }
-        if (strpos('ABEH', $id[0]) !== false) {
+        if (str_contains('ABEH', $id[0])) {
             return $last === (string) $control;
         }
 

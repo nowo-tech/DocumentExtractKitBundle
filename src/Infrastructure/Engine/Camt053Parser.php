@@ -14,6 +14,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 
+use function in_array;
 use function libxml_clear_errors;
 use function libxml_use_internal_errors;
 use function preg_match;
@@ -56,19 +57,19 @@ final class Camt053Parser extends AbstractBankFileParser
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        if (preg_match('/<!DOCTYPE|<!ENTITY/i', $input->bytes) === 1) {
+        if (preg_match('/<!DOCTYPE|<!ENTITY/i', $input->bytes()) === 1) {
             throw new EngineDeclinedException();
         }
         $document = new DOMDocument();
         $previous = libxml_use_internal_errors(true);
-        $loaded   = $document->loadXML($input->bytes, LIBXML_NONET);
+        $loaded   = $document->loadXML($input->bytes(), LIBXML_NONET);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
         if (!$loaded) {
             throw new EngineDeclinedException();
         }
         $xpath     = new DOMXPath($document);
-        $statement = $xpath->query('//*[local-name()="Stmt"]')?->item(0);
+        $statement = self::nodes($xpath, '//*[local-name()="Stmt"]', null)[0] ?? null;
         if (!$statement instanceof DOMElement) {
             throw new EngineDeclinedException();
         }
@@ -86,7 +87,7 @@ final class Camt053Parser extends AbstractBankFileParser
             'closing_balance' => $this->balance($xpath, $statement, ['CLBD']),
             'movements'       => [],
         ];
-        foreach ($xpath->query('./*[local-name()="Ntry"]', $statement) ?: [] as $entry) {
+        foreach (self::nodes($xpath, './*[local-name()="Ntry"]', $statement) as $entry) {
             $fields['movements'][] = [
                 'date'        => $this->text($xpath, './*[local-name()="BookgDt"]/*', $entry),
                 'value_date'  => $this->text($xpath, './*[local-name()="ValDt"]/*', $entry),
@@ -104,7 +105,7 @@ final class Camt053Parser extends AbstractBankFileParser
      */
     private function text(DOMXPath $xpath, string $query, DOMNode $context): ?string
     {
-        $node = $xpath->query($query, $context)?->item(0);
+        $node = self::nodes($xpath, $query, $context)[0] ?? null;
         $text = $node === null ? '' : trim($node->textContent);
 
         return $text === '' ? null : $text;
@@ -117,9 +118,9 @@ final class Camt053Parser extends AbstractBankFileParser
      */
     private function balance(DOMXPath $xpath, DOMElement $statement, array $codes): ?string
     {
-        foreach ($xpath->query('./*[local-name()="Bal"]', $statement) ?: [] as $balance) {
+        foreach (self::nodes($xpath, './*[local-name()="Bal"]', $statement) as $balance) {
             $code = $this->text($xpath, './*[local-name()="Tp"]/*[local-name()="CdOrPrtry"]/*[local-name()="Cd"]', $balance);
-            if ($code !== null && \in_array($code, $codes, true)) {
+            if ($code !== null && in_array($code, $codes, true)) {
                 return $this->amount($xpath, $balance);
             }
         }
@@ -138,5 +139,22 @@ final class Camt053Parser extends AbstractBankFileParser
         }
 
         return $this->text($xpath, './*[local-name()="CdtDbtInd"]', $node) === 'DBIT' ? '-' . $amount : $amount;
+    }
+
+    /**
+     * The element matches of a query.
+     *
+     * @return list<DOMElement>
+     */
+    private static function nodes(DOMXPath $xpath, string $query, ?DOMNode $context): array
+    {
+        $out = [];
+        foreach ($xpath->query($query, $context) ?: [] as $node) {
+            if ($node instanceof DOMElement) {
+                $out[] = $node;
+            }
+        }
+
+        return $out;
     }
 }

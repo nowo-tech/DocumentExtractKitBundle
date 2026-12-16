@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection;
 
 use Anthropic\Client as AnthropicClient;
+use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
+use Nowo\DocumentExtractKitBundle\Application\Auditor;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionQueries;
+use Nowo\DocumentExtractKitBundle\Application\ExtractionReader;
 use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Application\Maintenance;
 use Nowo\DocumentExtractKitBundle\Application\PartyMatcher;
@@ -18,22 +21,27 @@ use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicClientFactory;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicExtractor;
+use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
-use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessDocument;
-use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessDocumentHandler;
+use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
+use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtractionHandler;
 use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
 use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractAuditSinkInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExportFormatterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
@@ -46,6 +54,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalWriteRunner;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\SchemaMetadataListener;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Camt053Parser;
@@ -63,6 +72,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Scanner\ClamdScanner;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Storage\FilesystemSourceStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\ConfiguredTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Support\PsrLogAuditSink;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\SynchronousQueue;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\UuidV7IdGenerator;
@@ -122,6 +133,37 @@ use function sys_get_temp_dir;
 /**
  * Registers the bundle's services from the processed configuration. Optional packages (Messenger, SecurityBundle,
  * UiKit, FormKit, the SDK, the HTTP client) are checked only when the option that needs them is on.
+ *
+ * @phpstan-type RuntimeEntry array{source: string, key: string, on_error: string, provider?: string|null}
+ * @phpstan-type Engines array{
+ *     work_dir: string|null,
+ *     disabled: list<string>,
+ *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
+ *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int},
+ *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
+ *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, max_retries: int, region: string|null, retention: string|null}
+ * }
+ * @phpstan-type Config array{
+ *     tenant: array{default: string, resolver: string|null, required: bool|null},
+ *     settings_provider: string|null,
+ *     subject_access: string|null,
+ *     actor_resolver: string|null,
+ *     party_resolver: string|null,
+ *     doctrine: array{entity_manager: string|null, table_prefix: string, mapping: string, max_replays: int},
+ *     intake: array{max_bytes: int|string, max_pages: int|string, max_subjects: int, reuse_duplicates: bool},
+ *     storage: array{directory: string, service: string|null, payload_cipher: string|null},
+ *     scanner: array{service: string|null, clamd: array{dsn: string|null, connect_timeout: float, read_timeout: int}},
+ *     retention: array{days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
+ *     routing: array{prefer: string, accept_confidence: float, max_attempts: int, retry_delay: int, processing_lease: int},
+ *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int},
+ *     messenger: array{enabled: bool, bus: string, transport: string|null},
+ *     audit: array{auditkit: bool, sink: string|null, log_level: string},
+ *     engines: Engines,
+ *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
+ *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
+ *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
+ *     runtime: array<string, RuntimeEntry>
+ * }
  */
 final class ServiceDefinitions
 {
@@ -151,13 +193,12 @@ final class ServiceDefinitions
     /**
      * Registers the services.
      *
-     * @param array<string, mixed> $config the processed configuration
+     * @param Config $config the processed configuration
      *
      * @throws InvalidArgumentException when an option is on without its package
      */
     public static function register(ContainerBuilder $container, array $config): void
     {
-        $p      = self::P;
         $logger = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
         $events = new Reference('event_dispatcher');
         $clock  = new Reference('clock');
@@ -166,23 +207,29 @@ final class ServiceDefinitions
         $container->registerForAutoconfiguration(DocumentTypeInterface::class)->addTag(self::TYPE_TAG);
         $container->registerForAutoconfiguration(ExportFormatterInterface::class)->addTag(self::FORMATTER_TAG);
 
-        self::storage($container, $config['doctrine'], $logger, $clock);
+        $required = $config['tenant']['required'] ?? ($config['tenant']['resolver'] !== null);
+        $tenant   = $required ? null : $config['tenant']['default'];
+        self::checkLease($config);
+        self::storage($container, $config, $logger, $clock);
         self::settings($container, $config);
+        self::audit($container, $config['audit'], $logger);
 
         foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
         self::engines($container, $config['engines']);
-        $container->setDefinition(EngineRegistry::class, new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true);
+        $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
 
         $container->setDefinition(JsonExportFormatter::class, (new Definition(JsonExportFormatter::class))->addTag(self::FORMATTER_TAG));
         $export = $config['export'];
-        $container->setDefinition(CsvExportFormatter::class, (new Definition(CsvExportFormatter::class, [$export['csv_delimiter'] === 'tab' ? "\t" : $export['csv_delimiter'], $export['csv_decimal'], $export['csv_bom']]))->addTag(self::FORMATTER_TAG));
+        $container->setDefinition(CsvExportFormatter::class, (new Definition(CsvExportFormatter::class))->addTag(self::FORMATTER_TAG));
 
         self::ports($container, $config, $logger, $clock);
         $queue = self::queue($container, $config['messenger']);
 
+        $audit = new Reference(Auditor::class);
+        $ids   = new Reference(IdGeneratorInterface::class);
         $container->setDefinition(PartyMatcher::class, new Definition(PartyMatcher::class, [new Reference(PartyResolverInterface::class), $logger]));
         $container->setDefinition(IntakeService::class, (new Definition(IntakeService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -190,47 +237,64 @@ final class ServiceDefinitions
             new Reference(MalwareScannerInterface::class),
             new Reference(DocumentTypeRegistry::class),
             new Reference(Settings::class),
-            new Reference(IdGeneratorInterface::class),
+            new Reference(SubjectAccessInterface::class),
+            $ids,
             new Reference(WriteRunnerInterface::class),
             $queue,
+            $audit,
             $clock,
             $logger,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
+            new Reference(ScratchFilesInterface::class),
             new Reference(DocumentTypeRegistry::class),
             new Reference(EngineRegistry::class),
             new Reference(Settings::class),
             new Reference(TenantPolicyInterface::class),
             new Reference(ExtractionBudgetGuardInterface::class),
             new Reference(PartyMatcher::class),
+            $ids,
             new Reference(WriteRunnerInterface::class),
             $queue,
             $events,
+            $audit,
             $clock,
             $logger,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
-        $container->setDefinition(ReviewService::class, new Definition(ReviewService::class, [
+        $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(DocumentTypeRegistry::class),
             new Reference(PartyMatcher::class),
+            new Reference(Settings::class),
+            new Reference(SubjectAccessInterface::class),
+            $ids,
             new Reference(WriteRunnerInterface::class),
             $events,
+            $audit,
             $clock,
-        ]))->setPublic(true);
-        $container->setDefinition(ExportService::class, new Definition(ExportService::class, [
+        ]))->setPublic(true));
+        $container->setDefinition(ExportService::class, (new Definition(ExportService::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(DocumentTypeRegistry::class),
+            new Reference(Settings::class),
             new TaggedIteratorArgument(self::FORMATTER_TAG),
             $export['max_documents'],
-        ]))->setPublic(true);
-        $container->setDefinition(PersonalData::class, new Definition(PersonalData::class, [
+            $export['csv_bom'],
+        ]))->setPublic(true));
+        $container->setDefinition(PersonalData::class, (new Definition(PersonalData::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
+            $ids,
             new Reference(WriteRunnerInterface::class),
+            $events,
+            $audit,
             $clock,
-        ]))->setPublic(true);
+            $logger,
+        ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
+        $container->setDefinition(ExtractionReader::class, new Definition(ExtractionReader::class, [new Reference(ExtractionStoreInterface::class), new Reference(DocumentTypeRegistry::class)]));
+        $container->setAlias(ExtractionReaderInterface::class, ExtractionReader::class)->setPublic(true);
         $container->setDefinition(Maintenance::class, (new Definition(Maintenance::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
@@ -240,29 +304,32 @@ final class ServiceDefinitions
             $clock,
             $logger,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
-        $container->setDefinition(ExtractionQueries::class, new Definition(ExtractionQueries::class, [
+        $container->setDefinition(ExtractionQueries::class, (new Definition(ExtractionQueries::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
             new Reference(DocumentTypeRegistry::class),
-        ]))->setPublic(true);
+        ]))->setPublic(true));
 
-        self::commands($container, $config['tenant']['default']);
+        self::commands($container, $tenant);
         self::ui($container, $config);
     }
 
     /**
      * Connection, tables, store, write unit and the mapping listener.
      *
-     * @param array<string, mixed> $doctrine
+     * @param Config $config
      */
-    private static function storage(ContainerBuilder $container, array $doctrine, Reference $logger, Reference $clock): void
+    private static function storage(ContainerBuilder $container, array $config, Reference $logger, Reference $clock): void
     {
-        $p       = self::P;
-        $manager = $doctrine['entity_manager'];
+        $doctrine = $config['doctrine'];
+        $p        = self::P;
+        $manager  = $doctrine['entity_manager'];
         $container->setAlias($p . 'entity_manager', is_string($manager) && $manager !== '' ? sprintf('doctrine.orm.%s_entity_manager', $manager) : 'doctrine.orm.entity_manager');
         $container->setDefinition($p . 'connection', (new Definition('Doctrine\DBAL\Connection'))->setFactory([new Reference($p . 'entity_manager'), 'getConnection']));
         $container->setDefinition(TableNames::class, new Definition(TableNames::class, [$doctrine['table_prefix']]));
-        $container->setDefinition(DbalExtractionStore::class, new Definition(DbalExtractionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class)]));
+        $cipher = $config['storage']['payload_cipher'];
+        $container->setDefinition(ExtractionRowMapper::class, new Definition(ExtractionRowMapper::class, [$cipher === null ? null : new Reference($cipher)]));
+        $container->setDefinition(DbalExtractionStore::class, new Definition(DbalExtractionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(ExtractionRowMapper::class)]));
         $container->setAlias(ExtractionStoreInterface::class, DbalExtractionStore::class)->setPublic(true);
         $container->setDefinition($p . 'write_unit', (new Definition(WriteUnit::class, [
             new Definition(ConnectionOnlyRegistry::class, [new Reference($p . 'connection')]),
@@ -286,7 +353,7 @@ final class ServiceDefinitions
      * The settings port (configured values, or runtime settings when a source other than env is chosen) and
      * {@see Settings}.
      *
-     * @param array<string, mixed> $config
+     * @param Config $config
      */
     private static function settings(ContainerBuilder $container, array $config): void
     {
@@ -301,7 +368,13 @@ final class ServiceDefinitions
             'anthropic_model'    => $anthropic['model'],
             'anthropic_api_key'  => $anthropic['api_key'],
         ];
-        $container->setDefinition(ConfiguredConfigProvider::class, new Definition(ConfiguredConfigProvider::class, \array_values($configured)));
+        $container->setDefinition(ConfiguredConfigProvider::class, new Definition(ConfiguredConfigProvider::class, [
+            ...array_values($configured),
+            $config['retention']['data_days'],
+            $config['routing']['accept_confidence'],
+            $config['export']['csv_delimiter'] === 'tab' ? "\t" : $config['export']['csv_delimiter'],
+            $config['export']['csv_decimal'],
+        ]));
 
         $runtime     = $config['runtime'];
         $usesRuntime = false;
@@ -315,29 +388,32 @@ final class ServiceDefinitions
         }
         $container->setParameter(RuntimeSettingsPass::PARAMETER, $usesRuntime);
         if ($usesRuntime) {
-            $container->setDefinition(RuntimeSettingConfigProvider::class, new Definition(RuntimeSettingConfigProvider::class, [new Reference(RuntimeSettingResolver::class), $definitions]));
+            $container->setDefinition(RuntimeSettingConfigProvider::class, new Definition(RuntimeSettingConfigProvider::class, [new Reference(RuntimeSettingResolver::class), $definitions, new Reference(ConfiguredConfigProvider::class)]));
         }
-        $container->setAlias(DocumentExtractKitConfigProviderInterface::class, $usesRuntime ? RuntimeSettingConfigProvider::class : ConfiguredConfigProvider::class)->setPublic(true);
+        $container->setAlias(DocumentExtractKitConfigProviderInterface::class, $config['settings_provider'] ?? ($usesRuntime ? RuntimeSettingConfigProvider::class : ConfiguredConfigProvider::class))->setPublic(true);
 
-        $container->setDefinition(Settings::class, new Definition(Settings::class, [
+        $container->setDefinition(Settings::class, (new Definition(Settings::class, [
             new Reference(DocumentExtractKitConfigProviderInterface::class),
             $config['remote']['enabled'],
-            $config['routing']['accept_confidence'],
             $config['routing']['max_attempts'],
             $config['routing']['retry_delay'],
             $config['remote']['max_pages'],
-        ]))->setPublic(true);
+            $config['routing']['processing_lease'],
+            $config['intake']['max_subjects'],
+            $config['intake']['reuse_duplicates'],
+        ]))->setPublic(true));
     }
 
     /**
      * The built-in engines.
      *
-     * @param array<string, mixed> $engines
+     * @param Engines $engines
      */
     private static function engines(ContainerBuilder $container, array $engines): void
     {
         $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : rtrim(sys_get_temp_dir(), '/') . '/nowo-document-extract';
         $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
+        $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
         $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/')]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);
 
@@ -368,7 +444,7 @@ final class ServiceDefinitions
     /**
      * Ports with a default implementation the host may replace.
      *
-     * @param array<string, mixed> $config
+     * @param Config $config
      */
     private static function ports(ContainerBuilder $container, array $config, Reference $logger, Reference $clock): void
     {
@@ -391,6 +467,8 @@ final class ServiceDefinitions
 
         $container->setDefinition(NullPartyResolver::class, new Definition(NullPartyResolver::class));
         $container->setAlias(PartyResolverInterface::class, $config['party_resolver'] ?? NullPartyResolver::class);
+        $container->setDefinition(OpenSubjectAccess::class, new Definition(OpenSubjectAccess::class));
+        $container->setAlias(SubjectAccessInterface::class, $config['subject_access'] ?? OpenSubjectAccess::class);
 
         $container->setDefinition(SecurityActorResolver::class, new Definition(SecurityActorResolver::class, [new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE)]));
         $container->setAlias(ActorResolverInterface::class, $config['actor_resolver'] ?? SecurityActorResolver::class);
@@ -401,7 +479,7 @@ final class ServiceDefinitions
     /**
      * The queue: Messenger when enabled, else synchronous processing.
      *
-     * @param array<string, mixed> $messenger
+     * @param array{enabled: bool, bus: string, transport: string|null} $messenger
      */
     private static function queue(ContainerBuilder $container, array $messenger): Reference
     {
@@ -412,10 +490,10 @@ final class ServiceDefinitions
             return new Reference(ExtractionQueueInterface::class);
         }
         Requirement::check(interface_exists(MessageBusInterface::class), 'nowo_document_extract_kit.messenger.enabled needs symfony/messenger.');
-        $container->setDefinition(MessengerExtractionQueue::class, new Definition(MessengerExtractionQueue::class, [new Reference($messenger['bus'])]));
+        $container->setDefinition(MessengerExtractionQueue::class, new Definition(MessengerExtractionQueue::class, [new Reference($messenger['bus']), $messenger['transport']]));
         $container->setAlias(ExtractionQueueInterface::class, MessengerExtractionQueue::class);
-        $container->setDefinition(ProcessDocumentHandler::class, (new Definition(ProcessDocumentHandler::class, [new Reference(ExtractionPipeline::class)]))
-            ->addTag('messenger.message_handler', ['handles' => ProcessDocument::class]));
+        $container->setDefinition(ProcessExtractionHandler::class, (new Definition(ProcessExtractionHandler::class, [new Reference(ExtractionPipeline::class)]))
+            ->addTag('messenger.message_handler', ['handles' => ProcessExtraction::class]));
 
         return new Reference(ExtractionQueueInterface::class);
     }
@@ -423,16 +501,16 @@ final class ServiceDefinitions
     /**
      * Console commands.
      */
-    private static function commands(ContainerBuilder $container, string $tenant): void
+    private static function commands(ContainerBuilder $container, ?string $tenant): void
     {
         $commands = [
             IntakeCommand::class       => [new Reference(IntakeService::class), $tenant],
             ProcessCommand::class      => [new Reference(ExtractionPipeline::class)],
             MaintenanceCommand::class  => [new Reference(Maintenance::class)],
-            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class)],
-            SettingsCommand::class     => [new Reference(Settings::class)],
+            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant],
+            SettingsCommand::class     => [new Reference(Settings::class), $tenant],
             ExportCommand::class       => [new Reference(ExportService::class), $tenant],
-            PersonalDataCommand::class => [new Reference(PersonalData::class)],
+            PersonalDataCommand::class => [new Reference(PersonalData::class), $tenant],
         ];
         foreach ($commands as $class => $arguments) {
             $container->setDefinition($class, (new Definition($class, $arguments))->addTag('console.command'));
@@ -442,7 +520,7 @@ final class ServiceDefinitions
     /**
      * The review pages.
      *
-     * @param array<string, mixed> $config
+     * @param Config $config
      */
     private static function ui(ContainerBuilder $container, array $config): void
     {
@@ -473,6 +551,7 @@ final class ServiceDefinitions
             new Reference(ActorResolverInterface::class),
             new Reference(TenantResolverInterface::class),
             new Reference(AccessCheckerInterface::class),
+            new Reference(Auditor::class),
             $security['allow_unauthenticated'],
         ]));
         $container->setDefinition(UiOptions::class, new Definition(UiOptions::class, [$ui['layout'], $ui['per_page'], $ui['breadcrumbs']]));
@@ -487,10 +566,48 @@ final class ServiceDefinitions
             new Reference('form.factory'),
             new Reference('router'),
             new Reference(UiOptions::class),
+            new Reference(SubjectAccessInterface::class),
+            new Reference(Auditor::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
         foreach ([UploadType::class, ReviewType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
+        }
+    }
+
+    /**
+     * The audit sink (log by default; the audit bundle's action log when `audit.auditkit` and its recorder exist,
+     * decided by {@see RuntimeSettingsPass}; a host sink with `audit.sink`) and the auditor.
+     *
+     * @param array{auditkit: bool, sink: string|null, log_level: string} $audit
+     */
+    private static function audit(ContainerBuilder $container, array $audit, Reference $logger): void
+    {
+        $container->setDefinition(PsrLogAuditSink::class, (new Definition(PsrLogAuditSink::class, [$logger, $audit['log_level']]))->addTag('monolog.logger', ['channel' => 'document_extract']));
+        $container->setAlias(DocumentExtractAuditSinkInterface::class, $audit['sink'] ?? PsrLogAuditSink::class);
+        if ($audit['sink'] === null && $audit['auditkit'] && interface_exists(ActionLogRecorderInterface::class)) {
+            $container->setDefinition(AuditKitAuditSink::class, new Definition(AuditKitAuditSink::class, [new Reference(ActionLogRecorderInterface::class)]));
+        }
+        $container->setDefinition(Auditor::class, (new Definition(Auditor::class, [new Reference(DocumentExtractAuditSinkInterface::class), $logger]))->addTag('monolog.logger', ['channel' => 'document_extract']));
+    }
+
+    /**
+     * Refuses a processing lease shorter than the built-in engines may run (a document would be re-queued while its
+     * worker still waits for a paid call). Host engines' timeouts are the host's to fit in.
+     *
+     * @param Config $config
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function checkLease(array $config): void
+    {
+        $engines   = $config['engines'];
+        $tesseract = $engines['tesseract'];
+        $anthropic = $engines['anthropic'];
+        $needed    = $engines['pdf_text']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
+            + ($anthropic['enabled'] ? $anthropic['timeout'] * ($anthropic['max_retries'] + 1) : 0);
+        if ($config['routing']['processing_lease'] < $needed) {
+            throw new InvalidArgumentException(sprintf('nowo_document_extract_kit.routing.processing_lease (%d s) must cover the engine timeouts (%d s).', $config['routing']['processing_lease'], (int) ceil($needed)));
         }
     }
 }

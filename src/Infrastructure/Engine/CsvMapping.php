@@ -7,8 +7,8 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Engine;
 use DateTimeImmutable;
 use InvalidArgumentException;
 
-use function array_keys;
 use function array_diff;
+use function array_keys;
 use function in_array;
 use function preg_match;
 use function sprintf;
@@ -45,8 +45,8 @@ final readonly class CsvMapping
         if (trim($header) === '' || strlen($delimiter) !== 1 || strlen($decimal) !== 1 || strlen($thousands) > 1 || $decimal === $thousands) {
             throw new InvalidArgumentException(sprintf('CSV mapping "%s": header, delimiter or number format invalid.', $name));
         }
-        if (array_diff(array_keys($columns), self::FIELDS) !== [] || !isset($columns['date']) || !(isset($columns['amount']) || (isset($columns['debit'], $columns['credit'])))) {
-            throw new InvalidArgumentException(sprintf('CSV mapping "%s": columns need date and amount (or debit and credit), and only %s.', $name, \implode(', ', self::FIELDS)));
+        if (array_diff(array_keys($columns), self::FIELDS) !== [] || !isset($columns['date']) || !isset($columns['amount']) && !isset($columns['debit'], $columns['credit'])) {
+            throw new InvalidArgumentException(sprintf('CSV mapping "%s": columns need date and amount (or debit and credit), and only %s.', $name, implode(', ', self::FIELDS)));
         }
     }
 
@@ -72,7 +72,7 @@ final readonly class CsvMapping
         }
         $text = str_replace($this->decimal, '.', $text);
 
-        return preg_match('/\A[+-]?\d{1,15}(?:\.\d{1,4})?\z/D', $text) === 1 ? \ltrim($text, '+') : null;
+        return preg_match('/\A[+-]?\d{1,15}(?:\.\d{1,4})?\z/D', $text) === 1 ? ltrim($text, '+') : null;
     }
 
     /**

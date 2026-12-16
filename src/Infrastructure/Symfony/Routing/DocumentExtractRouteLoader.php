@@ -34,6 +34,8 @@ final class DocumentExtractRouteLoader extends Loader
         'correct' => ['/{id}/correct', 'correct', ['POST']],
         'approve' => ['/{id}/approve', 'approve', ['POST']],
         'reject'  => ['/{id}/reject', 'reject', ['POST']],
+        'link'    => ['/{id}/link', 'link', ['POST']],
+        'unlink'  => ['/{id}/unlink', 'unlink', ['POST']],
     ];
 
     /** Placeholder patterns. */

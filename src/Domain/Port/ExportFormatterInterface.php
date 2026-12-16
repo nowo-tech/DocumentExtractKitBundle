@@ -34,6 +34,8 @@ interface ExportFormatterInterface
      * @param iterable<Extraction> $extractions
      * @param resource $out writable stream
      * @param string $table the CSV table (`header`, `lines`, `movements`…); ignored by formats with one output
+     *
+     * @return int the number of extractions written
      */
-    public function write(iterable $extractions, DocumentTypeInterface $type, $out, string $table = 'header'): void;
+    public function write(iterable $extractions, DocumentTypeInterface $type, $out, string $table = 'header', ExportOptions $options = new ExportOptions()): int;
 }

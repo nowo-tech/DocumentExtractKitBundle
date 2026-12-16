@@ -95,4 +95,11 @@ interface DocumentTypeInterface
      * @return list<string>
      */
     public function editableFields(): array;
+
+    /**
+     * The typed document of a canonical payload (consumers of approved data read it through the reader port).
+     *
+     * @param array<string, mixed> $payload
+     */
+    public function hydrate(array $payload): object;
 }

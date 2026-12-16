@@ -125,15 +125,15 @@ final class InvoiceType extends AbstractDocumentType
         foreach ($invoice->lines as $i => $line) {
             if ($line->quantity !== null && $line->unitPrice !== null && $line->amount !== null) {
                 if ($line->quantity->times($line->unitPrice)->near($line->amount, Decimal::of(self::CENT))) {
-                    $this->confirm($confidence, ["lines.$i.quantity", "lines.$i.unit_price", "lines.$i.amount"]);
+                    $this->confirm($confidence, ["lines.{$i}.quantity", "lines.{$i}.unit_price", "lines.{$i}.amount"]);
                 } else {
-                    $issues[] = Issue::error('LINE_AMOUNT_MISMATCH', "lines.$i.amount");
+                    $issues[] = Issue::error('LINE_AMOUNT_MISMATCH', "lines.{$i}.amount");
                 }
             }
         }
         $lines = $this->items($payload, 'lines');
         $sum   = $this->sum($lines, 'amount');
-        if ($sum !== null && $invoice->subtotal !== null) {
+        if ($sum instanceof Decimal && $invoice->subtotal instanceof Decimal) {
             if ($sum->near($invoice->subtotal, $this->tolerance(count($lines)))) {
                 $this->confirm($confidence, ['subtotal']);
             } else {
@@ -144,15 +144,15 @@ final class InvoiceType extends AbstractDocumentType
         foreach ($invoice->taxes as $i => $tax) {
             if ($tax->rate !== null && $tax->base !== null && $tax->amount !== null) {
                 if ($tax->base->percent($tax->rate)->near($tax->amount, Decimal::of(self::CENT))) {
-                    $this->confirm($confidence, ["taxes.$i.rate", "taxes.$i.base", "taxes.$i.amount"]);
+                    $this->confirm($confidence, ["taxes.{$i}.rate", "taxes.{$i}.base", "taxes.{$i}.amount"]);
                 } else {
-                    $issues[] = Issue::error('TAX_AMOUNT_MISMATCH', "taxes.$i.amount");
+                    $issues[] = Issue::error('TAX_AMOUNT_MISMATCH', "taxes.{$i}.amount");
                 }
             }
         }
-        $taxes    = $this->items($payload, 'taxes');
-        $taxSum   = $this->sum($taxes, 'amount');
-        if ($taxSum !== null && $invoice->taxTotal !== null) {
+        $taxes  = $this->items($payload, 'taxes');
+        $taxSum = $this->sum($taxes, 'amount');
+        if ($taxSum instanceof Decimal && $invoice->taxTotal instanceof Decimal) {
             if ($taxSum->near($invoice->taxTotal, $this->tolerance(count($taxes)))) {
                 $this->confirm($confidence, ['tax_total']);
             } else {
@@ -160,11 +160,11 @@ final class InvoiceType extends AbstractDocumentType
             }
         }
         $baseSum = $this->sum($taxes, 'base');
-        if ($baseSum !== null && $invoice->subtotal !== null && !$baseSum->near($invoice->subtotal, $this->tolerance(count($taxes)))) {
+        if ($baseSum instanceof Decimal && $invoice->subtotal instanceof Decimal && !$baseSum->near($invoice->subtotal, $this->tolerance(count($taxes)))) {
             $issues[] = Issue::warning('TAX_BASE_MISMATCH', 'subtotal');
         }
 
-        if ($invoice->subtotal !== null && $invoice->total !== null) {
+        if ($invoice->subtotal instanceof Decimal && $invoice->total instanceof Decimal) {
             $expected = $invoice->subtotal->plus($invoice->taxTotal ?? Decimal::zero())->minus($invoice->withholding ?? Decimal::zero());
             if ($expected->near($invoice->total, $this->tolerance(3))) {
                 $this->confirm($confidence, ['subtotal', 'tax_total', 'withholding', 'total']);
@@ -179,7 +179,7 @@ final class InvoiceType extends AbstractDocumentType
         if ($invoice->isCreditNote() && $invoice->correctedNumber === null) {
             $issues[] = Issue::warning('CORRECTED_INVOICE_MISSING', 'corrected_number');
         }
-        if (!$invoice->isCreditNote() && $invoice->total !== null && $invoice->total->isNegative()) {
+        if (!$invoice->isCreditNote() && $invoice->total instanceof Decimal && $invoice->total->isNegative()) {
             $issues[] = Issue::warning('NEGATIVE_TOTAL', 'total');
         }
         if ($invoice->issuer->taxId === null) {
@@ -198,7 +198,7 @@ final class InvoiceType extends AbstractDocumentType
     {
         $invoice = Invoice::fromArray($payload);
 
-        return \array_filter(['issuer' => $invoice->issuer, 'recipient' => $invoice->recipient], static fn (Party $p): bool => !$p->isEmpty());
+        return array_filter(['issuer' => $invoice->issuer, 'recipient' => $invoice->recipient], static fn (Party $p): bool => !$p->isEmpty());
     }
 
     /**
@@ -207,7 +207,7 @@ final class InvoiceType extends AbstractDocumentType
     public function csvTables(): array
     {
         return [
-            'header' => ['kind', 'number', 'issue_date', 'due_date', 'currency', 'issuer_name', 'issuer_tax_id', 'issuer_iban', 'recipient_name', 'recipient_tax_id', 'recipient_iban', 'subtotal', 'tax_total', 'withholding', 'total', 'corrected_number'],
+            'header' => ['kind', 'number', 'issue_date', 'due_date', 'currency', 'issuer_name', 'issuer_tax_id', 'issuer_iban', 'issuer_email', 'issuer_country', 'recipient_name', 'recipient_tax_id', 'recipient_iban', 'recipient_email', 'recipient_country', 'subtotal', 'tax_total', 'withholding', 'total', 'corrected_number'],
             'lines'  => ['position', 'description', 'quantity', 'unit_price', 'tax_rate', 'amount'],
             'taxes'  => ['position', 'rate', 'base', 'amount'],
         ];
@@ -246,10 +246,18 @@ final class InvoiceType extends AbstractDocumentType
     {
         return [
             'kind', 'number', 'issue_date', 'due_date', 'currency',
-            'issuer.name', 'issuer.tax_id', 'issuer.iban', 'recipient.name', 'recipient.tax_id', 'recipient.iban',
+            'issuer.name', 'issuer.tax_id', 'issuer.iban', 'issuer.email', 'issuer.country', 'recipient.name', 'recipient.tax_id', 'recipient.iban', 'recipient.email', 'recipient.country',
             'subtotal', 'tax_total', 'withholding', 'total', 'corrected_number',
             'lines.*.description', 'lines.*.quantity', 'lines.*.unit_price', 'lines.*.tax_rate', 'lines.*.amount',
             'taxes.*.rate', 'taxes.*.base', 'taxes.*.amount',
         ];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function hydrate(array $payload): Invoice
+    {
+        return Invoice::fromArray($payload);
     }
 }

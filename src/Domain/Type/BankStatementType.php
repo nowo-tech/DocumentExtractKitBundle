@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Type;
 
 use Nowo\DocumentExtractKitBundle\Domain\Document\BankStatement;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\ValidationReport;
@@ -79,7 +80,7 @@ final class BankStatementType extends AbstractDocumentType
             'account'         => ['iban' => $this->findIban($text)],
             'currency'        => $this->findCurrency($text),
             'period_start'    => $this->findDate($text, 'desde|from|periodo|period'),
-            'period_end'      => preg_match('/(?:hasta|to|al)\s+(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/iu', $text, $m) === 1 ? \Nowo\DocumentExtractKitBundle\Domain\Support\Coerce::date($m[1]) : null,
+            'period_end'      => preg_match('/(?:hasta|to|al)\s+(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/iu', $text, $m) === 1 ? Coerce::date($m[1]) : null,
             'opening_balance' => $this->findAmountAfter($text, 'saldo\s+(?:inicial|anterior)|opening\s+balance|previous\s+balance'),
             'closing_balance' => $this->findAmountAfter($text, 'saldo\s+(?:final|actual)|closing\s+balance|new\s+balance'),
         ];
@@ -119,9 +120,9 @@ final class BankStatementType extends AbstractDocumentType
 
         $movements = $this->items($payload, 'movements');
         $sum       = $this->sum($movements, 'amount');
-        if ($statement->openingBalance !== null && $statement->closingBalance !== null) {
+        if ($statement->openingBalance instanceof Decimal && $statement->closingBalance instanceof Decimal) {
             $expected = $statement->openingBalance->plus($sum ?? Decimal::zero());
-            if ($sum === null && $movements !== []) {
+            if (!$sum instanceof Decimal && $movements !== []) {
                 $issues[] = Issue::error('FIELD_MISSING', 'movements');
             } elseif ($expected->near($statement->closingBalance, Decimal::of(self::CENT))) {
                 $this->confirm($confidence, ['opening_balance', 'closing_balance']);
@@ -133,23 +134,23 @@ final class BankStatementType extends AbstractDocumentType
         $running = $statement->openingBalance;
         foreach ($statement->movements as $i => $movement) {
             if ($movement->amount === null) {
-                $issues[] = Issue::error('FIELD_MISSING', "movements.$i.amount");
+                $issues[] = Issue::error('FIELD_MISSING', "movements.{$i}.amount");
                 $running  = null;
                 continue;
             }
             $running = $running?->plus($movement->amount);
             if ($movement->balance !== null) {
                 if ($running !== null && !$running->near($movement->balance, Decimal::of(self::CENT))) {
-                    $issues[] = Issue::error('BALANCE_CONTINUITY', "movements.$i.balance");
+                    $issues[] = Issue::error('BALANCE_CONTINUITY', "movements.{$i}.balance");
                 } elseif ($running !== null) {
-                    $this->confirm($confidence, ["movements.$i.amount", "movements.$i.balance"]);
+                    $this->confirm($confidence, ["movements.{$i}.amount", "movements.{$i}.balance"]);
                 }
                 $running = $movement->balance;
             }
             if ($movement->date === null) {
-                $issues[] = Issue::error('FIELD_MISSING', "movements.$i.date");
+                $issues[] = Issue::error('FIELD_MISSING', "movements.{$i}.date");
             } elseif (($statement->periodStart !== null && $movement->date < $statement->periodStart) || ($statement->periodEnd !== null && $movement->date > $statement->periodEnd)) {
-                $issues[] = Issue::warning('MOVEMENT_OUT_OF_PERIOD', "movements.$i.date");
+                $issues[] = Issue::warning('MOVEMENT_OUT_OF_PERIOD', "movements.{$i}.date");
             }
         }
         if (count($movements) === 0) {
@@ -168,7 +169,7 @@ final class BankStatementType extends AbstractDocumentType
     {
         $statement = BankStatement::fromArray($payload);
 
-        return \array_filter(['account' => $statement->account], static fn (Party $p): bool => !$p->isEmpty());
+        return array_filter(['account' => $statement->account], static fn (Party $p): bool => !$p->isEmpty());
     }
 
     /**
@@ -177,7 +178,7 @@ final class BankStatementType extends AbstractDocumentType
     public function csvTables(): array
     {
         return [
-            'header'    => ['account_name', 'account_tax_id', 'account_iban', 'bank', 'currency', 'period_start', 'period_end', 'opening_balance', 'closing_balance'],
+            'header'    => ['account_name', 'account_tax_id', 'account_iban', 'account_email', 'account_country', 'bank', 'currency', 'period_start', 'period_end', 'opening_balance', 'closing_balance'],
             'movements' => ['position', 'date', 'value_date', 'amount', 'description', 'reference', 'balance'],
         ];
     }
@@ -208,8 +209,16 @@ final class BankStatementType extends AbstractDocumentType
     public function editableFields(): array
     {
         return [
-            'account.name', 'account.tax_id', 'account.iban', 'bank', 'currency', 'period_start', 'period_end', 'opening_balance', 'closing_balance',
+            'account.name', 'account.tax_id', 'account.iban', 'account.email', 'account.country', 'bank', 'currency', 'period_start', 'period_end', 'opening_balance', 'closing_balance',
             'movements.*.date', 'movements.*.value_date', 'movements.*.amount', 'movements.*.description', 'movements.*.reference', 'movements.*.balance',
         ];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function hydrate(array $payload): BankStatement
+    {
+        return BankStatement::fromArray($payload);
     }
 }

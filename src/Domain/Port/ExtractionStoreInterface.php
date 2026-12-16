@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Domain\Port;
 
 use DateTimeImmutable;
+use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
@@ -13,16 +14,27 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 
 /**
- * Persistence of extractions (with their line and movement rows). Every change is conditional on the version read
- * (optimistic concurrency): a write that lost the race changes nothing and returns false.
+ * Persistence of extractions with their subject links, party keys and line / movement rows. Every change is
+ * conditional on the version read (optimistic concurrency): a write that lost the race changes nothing and returns
+ * false.
  */
 interface ExtractionStoreInterface
 {
     /**
-     * Inserts a new extraction unless the tenant already has one for the same file (SHA-256) and document type;
-     * returns the stored one (the new one, or the existing one when it was a duplicate).
+     * Inserts a new extraction; when it carries an idempotency key the tenant and uploader already used, nothing is
+     * inserted and the earlier extraction is returned.
      */
-    public function insertOnce(Extraction $extraction): Extraction;
+    public function insert(Extraction $extraction): Extraction;
+
+    /**
+     * The most recent extraction of the same file (SHA-256) and document type in the tenant, or null.
+     */
+    public function latestOfFile(TenantId $tenant, string $sha256, string $documentType): ?Extraction;
+
+    /**
+     * The extraction the uploader created with that idempotency key (keys are cleared after a day), or null.
+     */
+    public function byIdempotencyKey(TenantId $tenant, ActorId $actor, string $key): ?Extraction;
 
     /**
      * The extraction with that id, any tenant (pipeline, worker).
@@ -44,6 +56,7 @@ interface ExtractionStoreInterface
      * A page of the tenant's extractions, newest first.
      *
      * @param list<ExtractionStatus> $statuses empty = all
+     * @param SubjectRef|null $subject only those linked to that record
      *
      * @return list<Extraction>
      */
@@ -57,19 +70,32 @@ interface ExtractionStoreInterface
     public function count(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject): int;
 
     /**
-     * Extractions whose source file is due for purge: decided (approved or rejected) before `$decidedBefore`, or
-     * failed and last updated before it, source not purged yet.
+     * Extractions whose source file is due for purge (`sourcePurgeAfter` passed, not purged yet).
      *
      * @return list<Extraction>
      */
-    public function dueForSourcePurge(DateTimeImmutable $decidedBefore, int $limit): array;
+    public function dueForSourcePurge(DateTimeImmutable $now, int $limit): array;
 
     /**
-     * Extractions left `queued`, `deferred` or stuck `processing` since before `$before`.
+     * Extractions whose extracted data is due for purge (`dataPurgeAfter` passed, not purged yet).
      *
      * @return list<Extraction>
      */
-    public function stalled(DateTimeImmutable $before, int $limit): array;
+    public function dueForDataPurge(DateTimeImmutable $now, int $limit): array;
+
+    /**
+     * Extractions to hand to the queue again: `queued` or `deferred` (not for budget) and untouched since
+     * `$waitingBefore`; `deferred` for budget whose `retryAfter` passed (or is unknown and untouched since
+     * `$waitingBefore`); `processing` claimed before `$leaseBefore` (the worker died: its lease expired).
+     *
+     * @return list<Extraction>
+     */
+    public function stalled(DateTimeImmutable $now, DateTimeImmutable $waitingBefore, DateTimeImmutable $leaseBefore, int $limit): array;
+
+    /**
+     * Clears idempotency keys of extractions created before `$before`; returns how many.
+     */
+    public function clearIdempotencyKeys(DateTimeImmutable $before, int $limit): int;
 
     /**
      * Extractions uploaded or reviewed by the actor (personal-data export and erasure).
@@ -79,7 +105,21 @@ interface ExtractionStoreInterface
     public function byActor(ActorId $actor, int $limit): array;
 
     /**
-     * Deletes the extraction (and its rows).
+     * Extractions whose parties carry that search key ({@see Party::key()}).
+     *
+     * @return list<Extraction>
+     */
+    public function byPartyKey(TenantId $tenant, string $key, int $limit): array;
+
+    /**
+     * Ids of extractions of the tenant, oldest first (tenant erasure, batched).
+     *
+     * @return list<DocumentId>
+     */
+    public function idsOfTenant(TenantId $tenant, int $limit): array;
+
+    /**
+     * Deletes the extraction with its links and rows.
      */
     public function delete(DocumentId $id): void;
 }

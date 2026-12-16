@@ -22,6 +22,12 @@ final readonly class TableNames
     /** Base name of the per-tenant daily usage counters. */
     public const USAGE = 'document_extract_usage';
 
+    /** Links to host records. */
+    public const SUBJECT = 'document_extraction_subject';
+
+    /** Party search keys (hashes). */
+    public const PARTY_KEY = 'document_extraction_party_key';
+
     /**
      * @param string $prefix `^[a-z][a-z0-9_]{0,15}$` or empty (checked by the configuration)
      */
@@ -59,5 +65,21 @@ final readonly class TableNames
     public function usage(): string
     {
         return $this->prefix . self::USAGE;
+    }
+
+    /**
+     * The subject link table.
+     */
+    public function subject(): string
+    {
+        return $this->prefix . self::SUBJECT;
+    }
+
+    /**
+     * The party key table.
+     */
+    public function partyKey(): string
+    {
+        return $this->prefix . self::PARTY_KEY;
     }
 }

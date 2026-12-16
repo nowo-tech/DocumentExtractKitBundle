@@ -27,8 +27,8 @@ return RectorConfig::configure()
     ->withSkip([
         // The worker-request tests push / pop requests on one stack on purpose.
         PushRequestToRequestStackConstructorRector::class => [__DIR__ . '/tests'],
-        // ZCE-L4: exceptions handed to Messenger never chain the cause (a driver message may quote row values).
-        ThrowWithPreviousExceptionRector::class => [__DIR__ . '/src/Bridge/Messenger/ApplySeedRunHandler.php'],
+        // The provider exception is never chained: its message may quote document content.
+        ThrowWithPreviousExceptionRector::class => [__DIR__ . '/src/Bridge/Anthropic/AnthropicExtractor.php'],
         __DIR__ . '/demo',
         __DIR__ . '/vendor',
     ]);

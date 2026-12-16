@@ -84,16 +84,18 @@ final class Schema
     }
 
     /**
-     * The party object (name, tax id, IBAN).
+     * The party object (name, tax id, IBAN, e-mail, country).
      *
      * @return array<string, mixed>
      */
     public static function party(string $description): array
     {
         return self::object([
-            'name'   => self::text('Legal or trade name.'),
-            'tax_id' => self::text('Tax identification number as printed (NIF, CIF, NIE, VAT number).'),
-            'iban'   => self::text('IBAN as printed.'),
+            'name'    => self::text('Legal or trade name.'),
+            'tax_id'  => self::text('Tax identification number as printed (NIF, CIF, NIE, VAT number).'),
+            'iban'    => self::text('IBAN as printed.'),
+            'email'   => self::text('E-mail address as printed.'),
+            'country' => self::text('Country as an ISO 3166-1 alpha-2 code (ES, FR…).'),
         ], $description);
     }
 

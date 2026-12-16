@@ -13,9 +13,10 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
+use RuntimeException;
 
 /**
- * Read side for pages and hosts: tenant-scoped lists, one extraction, its source bytes and its document type.
+ * Read side of the pages: tenant-scoped lists, one extraction, its source stream and its document type.
  */
 final readonly class ExtractionQueries
 {
@@ -38,7 +39,7 @@ final readonly class ExtractionQueries
      */
     public function page(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject, int $page, int $perPage): array
     {
-        $page = \max(1, $page);
+        $page = max(1, $page);
 
         return [
             $this->store->search($tenant, $statuses, $documentType, $subject, ($page - 1) * $perPage, $perPage),
@@ -57,18 +58,20 @@ final readonly class ExtractionQueries
     }
 
     /**
-     * The source bytes of an extraction of the tenant (not after retention purged them).
+     * A readable stream of the source file of an extraction (not after retention purged it); the caller closes it.
      *
      * @throws ExtractionNotFoundException
+     *
+     * @return resource
      */
-    public function source(Extraction $extraction): string
+    public function source(Extraction $extraction)
     {
         if ($extraction->isSourcePurged()) {
             throw new ExtractionNotFoundException();
         }
         try {
-            return $this->sources->read($extraction->source->reference);
-        } catch (\RuntimeException $e) {
+            return $this->sources->read($extraction->tenant, $extraction->source->reference);
+        } catch (RuntimeException) {
             throw new ExtractionNotFoundException();
         }
     }

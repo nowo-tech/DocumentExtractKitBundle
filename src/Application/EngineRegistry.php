@@ -8,7 +8,6 @@ use InvalidArgumentException;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 
-use function array_values;
 use function in_array;
 use function preg_match;
 use function sprintf;
@@ -30,7 +29,7 @@ final readonly class EngineRegistry
      *
      * @throws InvalidArgumentException on an invalid or duplicate engine name
      */
-    public function __construct(iterable $engines, string $prefer = 'remote', array $disabled = [])
+    public function __construct(iterable $engines, string $prefer = 'local', array $disabled = [])
     {
         $list  = [];
         $names = [];
@@ -56,7 +55,7 @@ final readonly class EngineRegistry
         foreach ($list as [$engine]) {
             $sorted[] = $engine;
         }
-        $this->engines = array_values($sorted);
+        $this->engines = $sorted;
     }
 
     /**

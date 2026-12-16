@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting;
 
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingDefinition;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
@@ -13,26 +15,24 @@ use function is_int;
 use function is_string;
 
 /**
- * The settings port answered by nowo-tech/runtime-setting-contract: each setting has a registered definition whose
- * `runtime.<setting>.source` the host chose (`env`, `db`, `db_then_env`). The resolver keeps a value for one unit of
- * work only (cleared at every request, command and message boundary) and caches nothing secret across requests; a
- * value changed in the database reaches a long-running worker without a restart. The contract's types stay in this
- * adapter (REQ-ARCH-001 rule 3). A failure or a value of the wrong type throws; {@see \Nowo\DocumentExtractKitBundle\Application\Settings}
- * then applies the documented fallback (limits) or fails closed (remote caps, API key).
+ * Settings served by nowo-tech/runtime-setting-contract (database or env per setting, REQ-RUNTIME-004): instance-wide
+ * values, the same for every tenant. The settings it does not serve (data retention, accept confidence, CSV dialect)
+ * come from the configured provider. A per-organisation host aliases `settings_provider` instead.
  */
 final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitConfigProviderInterface
 {
     /**
      * @param array<string, RuntimeSettingDefinition> $definitions setting name => definition
+     * @param DocumentExtractKitConfigProviderInterface $configured the configured values of the other settings
      */
-    public function __construct(private RuntimeSettingResolver $resolver, private array $definitions)
+    public function __construct(private RuntimeSettingResolver $resolver, private array $definitions, private DocumentExtractKitConfigProviderInterface $configured)
     {
     }
 
     /**
      * {@inheritDoc}
      */
-    public function remoteDailyCalls(): int
+    public function remoteDailyCalls(TenantId $tenant): int
     {
         return $this->int('remote_daily_calls');
     }
@@ -40,7 +40,7 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function remoteDailyPages(): int
+    public function remoteDailyPages(TenantId $tenant): int
     {
         return $this->int('remote_daily_pages');
     }
@@ -48,7 +48,7 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function maxPages(): int
+    public function maxPages(TenantId $tenant): int
     {
         return $this->int('max_pages');
     }
@@ -56,7 +56,7 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function maxBytes(): int
+    public function maxBytes(TenantId $tenant): int
     {
         return $this->int('max_bytes');
     }
@@ -64,7 +64,7 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function retentionDays(): int
+    public function retentionDays(TenantId $tenant): int
     {
         return $this->int('retention_days');
     }
@@ -72,7 +72,39 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function anthropicModel(): string
+    public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int
+    {
+        return $this->configured->dataRetentionDays($tenant, $documentType, $status);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function acceptConfidence(TenantId $tenant): float
+    {
+        return $this->configured->acceptConfidence($tenant);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function csvDelimiter(TenantId $tenant): string
+    {
+        return $this->configured->csvDelimiter($tenant);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function csvDecimal(TenantId $tenant): string
+    {
+        return $this->configured->csvDecimal($tenant);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function anthropicModel(TenantId $tenant): string
     {
         $value = $this->value('anthropic_model');
 
@@ -82,7 +114,7 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
-    public function anthropicApiKey(): ?string
+    public function anthropicApiKey(TenantId $tenant): ?string
     {
         $value = $this->value('anthropic_api_key');
 

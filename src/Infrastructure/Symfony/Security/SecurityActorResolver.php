@@ -9,6 +9,8 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 
+use function in_array;
+
 /**
  * The signed-in user's identifier as the actor (null without a user, or for the reserved `system` / `erased` ids).
  * Reads the token on every call; keeps nothing.
@@ -28,7 +30,7 @@ final readonly class SecurityActorResolver implements ActorResolverInterface
     public function current(): ?ActorId
     {
         $identifier = $this->tokens?->getToken()?->getUserIdentifier();
-        if ($identifier === null || $identifier === ActorId::SYSTEM || $identifier === 'erased') {
+        if (in_array($identifier, [null, ActorId::SYSTEM, 'erased'], true)) {
             return null;
         }
         try {

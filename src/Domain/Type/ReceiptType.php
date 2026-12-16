@@ -11,6 +11,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\ValidationReport;
 
 use function count;
+use function is_array;
 use function preg_match;
 
 /**
@@ -44,9 +45,11 @@ final class ReceiptType extends AbstractDocumentType
      */
     public function jsonSchema(): array
     {
-        $line = Schema::line();
-        $line['properties']['amount']     = Schema::amount('Line amount including tax.');
-        $line['properties']['unit_price'] = Schema::amount('Unit price including tax.');
+        $line                     = Schema::line();
+        $properties               = is_array($line['properties'] ?? null) ? $line['properties'] : [];
+        $properties['amount']     = Schema::amount('Line amount including tax.');
+        $properties['unit_price'] = Schema::amount('Unit price including tax.');
+        $line['properties']       = $properties;
 
         return Schema::object([
             'merchant'       => Schema::party('The shop or business that issued the receipt.'),
@@ -115,15 +118,15 @@ final class ReceiptType extends AbstractDocumentType
         foreach ($receipt->lines as $i => $line) {
             if ($line->quantity !== null && $line->unitPrice !== null && $line->amount !== null) {
                 if ($line->quantity->times($line->unitPrice)->near($line->amount, Decimal::of(self::CENT))) {
-                    $this->confirm($confidence, ["lines.$i.quantity", "lines.$i.unit_price", "lines.$i.amount"]);
+                    $this->confirm($confidence, ["lines.{$i}.quantity", "lines.{$i}.unit_price", "lines.{$i}.amount"]);
                 } else {
-                    $issues[] = Issue::error('LINE_AMOUNT_MISMATCH', "lines.$i.amount");
+                    $issues[] = Issue::error('LINE_AMOUNT_MISMATCH', "lines.{$i}.amount");
                 }
             }
         }
         $lines = $this->items($payload, 'lines');
         $sum   = $this->sum($lines, 'amount');
-        if ($sum !== null && $receipt->total !== null) {
+        if ($sum instanceof Decimal && $receipt->total instanceof Decimal) {
             if ($sum->near($receipt->total, $this->tolerance(count($lines)))) {
                 $this->confirm($confidence, ['total']);
             } else {
@@ -133,22 +136,22 @@ final class ReceiptType extends AbstractDocumentType
         foreach ($receipt->taxes as $i => $tax) {
             if ($tax->rate !== null && $tax->base !== null && $tax->amount !== null) {
                 if ($tax->base->percent($tax->rate)->near($tax->amount, Decimal::of(self::CENT))) {
-                    $this->confirm($confidence, ["taxes.$i.rate", "taxes.$i.base", "taxes.$i.amount"]);
+                    $this->confirm($confidence, ["taxes.{$i}.rate", "taxes.{$i}.base", "taxes.{$i}.amount"]);
                 } else {
-                    $issues[] = Issue::error('TAX_AMOUNT_MISMATCH', "taxes.$i.amount");
+                    $issues[] = Issue::error('TAX_AMOUNT_MISMATCH', "taxes.{$i}.amount");
                 }
             }
         }
         $taxes  = $this->items($payload, 'taxes');
         $taxSum = $this->sum($taxes, 'amount');
-        if ($taxSum !== null && $receipt->taxTotal !== null) {
+        if ($taxSum instanceof Decimal && $receipt->taxTotal instanceof Decimal) {
             if ($taxSum->near($receipt->taxTotal, $this->tolerance(count($taxes)))) {
                 $this->confirm($confidence, ['tax_total']);
             } else {
                 $issues[] = Issue::error('TAX_TOTAL_MISMATCH', 'tax_total');
             }
         }
-        if ($receipt->taxTotal !== null && $receipt->total !== null && $receipt->taxTotal->units > $receipt->total->units && !$receipt->total->isNegative()) {
+        if ($receipt->taxTotal instanceof Decimal && $receipt->total instanceof Decimal && $receipt->taxTotal->units > $receipt->total->units && !$receipt->total->isNegative()) {
             $issues[] = Issue::error('TAX_EXCEEDS_TOTAL', 'tax_total');
         }
 
@@ -164,7 +167,7 @@ final class ReceiptType extends AbstractDocumentType
     {
         $receipt = Receipt::fromArray($payload);
 
-        return \array_filter(['merchant' => $receipt->merchant], static fn (Party $p): bool => !$p->isEmpty());
+        return array_filter(['merchant' => $receipt->merchant], static fn (Party $p): bool => !$p->isEmpty());
     }
 
     /**
@@ -173,7 +176,7 @@ final class ReceiptType extends AbstractDocumentType
     public function csvTables(): array
     {
         return [
-            'header' => ['number', 'date', 'currency', 'merchant_name', 'merchant_tax_id', 'merchant_iban', 'tax_total', 'total', 'payment_method'],
+            'header' => ['number', 'date', 'currency', 'merchant_name', 'merchant_tax_id', 'merchant_iban', 'merchant_email', 'merchant_country', 'tax_total', 'total', 'payment_method'],
             'lines'  => ['position', 'description', 'quantity', 'unit_price', 'tax_rate', 'amount'],
             'taxes'  => ['position', 'rate', 'base', 'amount'],
         ];
@@ -206,9 +209,17 @@ final class ReceiptType extends AbstractDocumentType
     public function editableFields(): array
     {
         return [
-            'number', 'date', 'currency', 'merchant.name', 'merchant.tax_id', 'merchant.iban', 'tax_total', 'total', 'payment_method',
+            'number', 'date', 'currency', 'merchant.name', 'merchant.tax_id', 'merchant.iban', 'merchant.email', 'merchant.country', 'tax_total', 'total', 'payment_method',
             'lines.*.description', 'lines.*.quantity', 'lines.*.unit_price', 'lines.*.tax_rate', 'lines.*.amount',
             'taxes.*.rate', 'taxes.*.base', 'taxes.*.amount',
         ];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function hydrate(array $payload): Receipt
+    {
+        return Receipt::fromArray($payload);
     }
 }

@@ -55,7 +55,7 @@ final class OfxParser extends AbstractBankFileParser
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        $ofx = $input->bytes;
+        $ofx = $input->bytes();
         if (preg_match('/<STMTRS>(.*?)(?:<\/STMTRS>|\z)/is', $ofx, $m) !== 1) {
             throw new EngineDeclinedException();
         }
@@ -65,9 +65,9 @@ final class OfxParser extends AbstractBankFileParser
         $complete  = true;
         preg_match_all('/<STMTTRN>(.*?)(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/is', $statement, $transactions);
         foreach ($transactions[1] as $transaction) {
-            $amount = self::tag($transaction, 'TRNAMT');
-            $name   = self::tag($transaction, 'NAME');
-            $memo   = self::tag($transaction, 'MEMO');
+            $amount      = self::tag($transaction, 'TRNAMT');
+            $name        = self::tag($transaction, 'NAME');
+            $memo        = self::tag($transaction, 'MEMO');
             $movements[] = [
                 'date'        => self::date(self::tag($transaction, 'DTPOSTED')),
                 'value_date'  => self::date(self::tag($transaction, 'DTUSER')),
@@ -83,7 +83,7 @@ final class OfxParser extends AbstractBankFileParser
         }
         $ledger  = preg_match('/<LEDGERBAL>(.*?)(?:<\/LEDGERBAL>|<AVAILBAL>|\z)/is', $statement, $lb) === 1 ? self::tag($lb[1], 'BALAMT') : null;
         $closing = $ledger !== null && Decimal::isCanonical($ledger) ? Decimal::of($ledger) : null;
-        $opening = $closing !== null && $complete ? $closing->minus($sum)->format(2) : null;
+        $opening = $closing instanceof Decimal && $complete ? $closing->minus($sum)->format(2) : null;
 
         $fields = [
             'account'         => ['iban' => self::tag($statement, 'ACCTID')],

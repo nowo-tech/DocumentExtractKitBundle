@@ -7,6 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Bridge\Anthropic;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
+use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\Core\Exceptions\InternalServerException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use Anthropic\Core\Exceptions\RequestTimeoutException;
@@ -24,12 +25,14 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 
 use function base64_encode;
 use function class_exists;
+use function in_array;
 use function is_array;
 use function json_decode;
 use function strlen;
@@ -53,6 +56,9 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
 
     /** Image types the Messages API accepts. */
     public const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+    /** Input tokens estimated per page (a PDF page is sent as text and image) for the budget guard. */
+    public const INPUT_TOKENS_PER_PAGE = 3000;
 
     /** Largest answer read. */
     public const MAX_ANSWER = 1048576;
@@ -92,15 +98,15 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function isAvailable(): bool
+    public function isAvailable(TenantId $tenant): bool
     {
-        return class_exists(Client::class) && $this->settings->anthropicApiKey() !== null;
+        return class_exists(Client::class) && $this->settings->anthropicApiKey($tenant) !== null;
     }
 
     /**
      * {@inheritDoc}
      */
-    public function region(): ?string
+    public function region(TenantId $tenant): ?string
     {
         return $this->region;
     }
@@ -108,7 +114,7 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
-    public function retention(): ?string
+    public function retention(TenantId $tenant): ?string
     {
         return $this->retention;
     }
@@ -116,9 +122,25 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
+    public function meteredByHost(): bool
+    {
+        return false;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function estimate(ExtractionInput $input, DocumentTypeInterface $type): EngineUsage
+    {
+        return new EngineUsage($input->pages, self::INPUT_TOKENS_PER_PAGE * $input->pages, $this->maxTokens);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function supports(ExtractionInput $input, DocumentTypeInterface $type): bool
     {
-        return $input->isPdf() || \in_array($input->mediaType, self::IMAGES, true);
+        return $input->isPdf() || in_array($input->mediaType, self::IMAGES, true);
     }
 
     /**
@@ -126,30 +148,31 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        $key = $this->settings->anthropicApiKey() ?? throw new EngineFailedException('unavailable', false);
-        $data   = base64_encode($input->bytes);
+        $key    = $this->settings->anthropicApiKey($input->tenant) ?? throw new EngineFailedException('unavailable', false);
+        $data   = base64_encode($input->bytes());
         $source = $input->isPdf()
             ? DocumentBlockParam::with(source: Base64PDFSource::with(data: $data))
-            : ImageBlockParam::with(source: Base64ImageSource::with(data: $data, mediaType: $input->mediaType));
+            : ImageBlockParam::with(source: Base64ImageSource::with(data: $data, mediaType: self::imageType($input->mediaType)));
 
         try {
             $message = $this->clients->create($key)->messages->create(
                 maxTokens: $this->maxTokens,
                 messages: [MessageParam::with(role: 'user', content: [$source, TextBlockParam::with(text: $type->instructions())])],
-                model: $this->settings->anthropicModel(),
+                model: $this->settings->anthropicModel($input->tenant),
                 outputConfig: ['format' => ['type' => 'json_schema', 'schema' => $type->jsonSchema()]],
                 system: self::SYSTEM,
             );
         } catch (AnthropicException $e) {
-            throw new EngineFailedException(self::reason($e), self::transient($e), $e);
+            // The provider's exception is not chained: its message may echo request details.
+            throw new EngineFailedException(self::reason($e), self::transient($e), null, !($e instanceof APIConnectionException) || $e instanceof APITimeoutException);
         }
 
         $usage = new EngineUsage($input->pages, $message->usage->inputTokens, $message->usage->outputTokens);
         match ($message->stopReason) {
-            'end_turn' => null,
-            'refusal'  => throw new EngineFailedException('refused', false),
-            'max_tokens', 'model_context_window_exceeded' => throw new EngineFailedException('truncated', false),
-            default => throw new EngineFailedException('unexpected_stop', false),
+            'end_turn'                                    => null,
+            'refusal'                                     => throw new EngineFailedException('refused', false, null, true, $usage),
+            'max_tokens', 'model_context_window_exceeded' => throw new EngineFailedException('truncated', false, null, true, $usage),
+            default                                       => throw new EngineFailedException('unexpected_stop', false, null, true, $usage),
         };
 
         $text = null;
@@ -160,15 +183,15 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
             }
         }
         if ($text === null || strlen($text) > self::MAX_ANSWER) {
-            throw new EngineFailedException('invalid_output', false);
+            throw new EngineFailedException('invalid_output', false, null, true, $usage);
         }
         try {
             $fields = json_decode($text, true, 32, JSON_THROW_ON_ERROR);
-        } catch (JsonException $e) {
-            throw new EngineFailedException('invalid_output', false, $e);
+        } catch (JsonException) {
+            throw new EngineFailedException('invalid_output', false, null, true, $usage);
         }
         if (!is_array($fields)) {
-            throw new EngineFailedException('invalid_output', false);
+            throw new EngineFailedException('invalid_output', false, null, true, $usage);
         }
 
         return new EngineCandidate($fields, [], 0.8, $message->model, $usage);
@@ -180,11 +203,11 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
     private static function reason(AnthropicException $e): string
     {
         return match (true) {
-            $e instanceof APIConnectionException => 'connection',
-            $e instanceof RateLimitException     => 'rate_limited',
+            $e instanceof APIConnectionException  => 'connection',
+            $e instanceof RateLimitException      => 'rate_limited',
             $e instanceof InternalServerException => 'provider_error',
             $e instanceof RequestTimeoutException => 'timeout',
-            default => 'rejected',
+            default                               => 'rejected',
         };
     }
 
@@ -198,5 +221,23 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
             || $e instanceof InternalServerException
             || $e instanceof RequestTimeoutException
             || $e instanceof RetryableException;
+    }
+
+    /**
+     * The image media types the API accepts ({@see self::supports()} admits no other).
+     *
+     * @throws EngineFailedException
+     *
+     * @return 'image/gif'|'image/jpeg'|'image/png'|'image/webp'
+     */
+    private static function imageType(string $mediaType): string
+    {
+        return match ($mediaType) {
+            'image/gif'  => 'image/gif',
+            'image/jpeg' => 'image/jpeg',
+            'image/png'  => 'image/png',
+            'image/webp' => 'image/webp',
+            default      => throw new EngineFailedException('unsupported', false, null, false),
+        };
     }
 }

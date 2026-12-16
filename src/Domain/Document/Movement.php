@@ -7,6 +7,8 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Document;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
 
+use function is_array;
+
 /**
  * One movement of a bank statement: booking date, value date, signed amount (negative = debit), description, the
  * bank's reference and the running balance when the statement gives it.
@@ -31,7 +33,7 @@ final readonly class Movement
      */
     public static function fromArray(mixed $data): self
     {
-        if (!\is_array($data)) {
+        if (!is_array($data)) {
             return new self();
         }
 

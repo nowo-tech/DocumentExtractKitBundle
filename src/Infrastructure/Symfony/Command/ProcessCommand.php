@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command;
 
 use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
@@ -39,14 +40,14 @@ final class ProcessCommand extends Command
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $id = (string) $input->getArgument('id');
+        $id = ConsoleValue::string($input->getArgument('id'));
         if (!DocumentId::isValid($id)) {
             $output->writeln('<error>Invalid id.</error>');
 
             return Command::INVALID;
         }
         $status = $this->pipeline->process(new DocumentId($id));
-        $output->writeln($status === null ? 'Not waiting (already processed, claimed or unknown).' : $status->value);
+        $output->writeln($status instanceof ExtractionStatus ? $status->value : 'Not waiting (already processed, claimed or unknown).');
 
         return Command::SUCCESS;
     }

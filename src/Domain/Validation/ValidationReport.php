@@ -35,9 +35,9 @@ final readonly class ValidationReport
         $this->issues = array_values($issues);
         $clamped      = [];
         foreach ($fieldConfidence as $field => $value) {
-            $clamped[$field] = max(0.0, min(1.0, $value));
+            $clamped[$field] = round(max(0.0, min(1.0, $value)), 3);
         }
-        // Fields of an error are never trusted more than 0.3.
+        // Engine confidences are self-reported: fields of an error are never trusted more than 0.3.
         foreach ($this->issues as $issue) {
             if ($issue->severity !== Severity::Error || $issue->field === '') {
                 continue;

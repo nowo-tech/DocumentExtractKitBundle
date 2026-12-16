@@ -4,36 +4,47 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use DateInterval;
 use finfo;
+use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\IntakeRefusedException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SourceFile;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
-use function file_get_contents;
-use function hash;
+use function count;
+use function filesize;
+use function hash_file;
 use function is_file;
 use function is_readable;
-use function strlen;
+use function preg_match;
 
 use const FILEINFO_MIME_TYPE;
 
 /**
- * Takes in an upload: checks the document type, sniffs the media type from the bytes, enforces the size and page
- * limits, scans it (mandatory, fail closed), stores it and records a `queued` extraction, then queues it after the
- * commit. The same file (SHA-256) uploaded again for the same tenant and type returns the existing extraction
- * (idempotent; the second copy is not kept).
+ * Takes a document in: checks type, size and pages against the tenant's limits, sniffs the media type, scans it
+ * (mandatory, fail closed), checks the uploader may link it to the given host records, stores it and queues it
+ * after the commit. Every outcome is audited.
+ *
+ * A retried upload with the same idempotency key (same tenant and uploader, within a day) returns the first
+ * extraction. A file already taken in (same SHA-256 and type in the tenant) gives a new extraction marked
+ * `duplicateOf` the earlier one — unless duplicates are reused (`intake.reuse_duplicates`) and the earlier one was
+ * uploaded by the same person for the same records and is neither rejected nor failed: then that one is returned. An
+ * upload never returns another uploader's document.
  */
 final readonly class IntakeService
 {
@@ -46,9 +57,11 @@ final readonly class IntakeService
         private MalwareScannerInterface $scanner,
         private DocumentTypeRegistry $types,
         private Settings $settings,
+        private SubjectAccessInterface $subjects,
         private IdGeneratorInterface $ids,
         private WriteRunnerInterface $writer,
         private ExtractionQueueInterface $queue,
+        private Auditor $audit,
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
     ) {
@@ -61,21 +74,49 @@ final readonly class IntakeService
      */
     public function intake(IntakeRequest $request): Extraction
     {
-        if ($this->types->get($request->documentType) === null) {
+        try {
+            return $this->take($request);
+        } catch (IntakeRefusedException $e) {
+            $this->audit->record(AuditEntry::UPLOAD, AuditEntry::OUTCOME_DENIED, $request->tenant, $request->actor, null, $e->reason, ['document_type' => $request->documentType]);
+
+            throw $e;
+        }
+    }
+
+    /**
+     * The checks and the write.
+     *
+     * @throws IntakeRefusedException
+     */
+    private function take(IntakeRequest $request): Extraction
+    {
+        $tenant = $request->tenant;
+        if (!$this->types->get($request->documentType) instanceof DocumentTypeInterface) {
             throw new IntakeRefusedException(IntakeRefusedException::DOCUMENT_TYPE);
+        }
+        if ($request->idempotencyKey !== null && preg_match('/\A[A-Za-z0-9._:-]{1,64}\z/D', $request->idempotencyKey) !== 1) {
+            throw new IntakeRefusedException(IntakeRefusedException::IDEMPOTENCY_KEY);
+        }
+        $subjects = SubjectRef::unique($request->subjects);
+        if (count($subjects) > $this->settings->maxSubjects) {
+            throw new IntakeRefusedException(IntakeRefusedException::SUBJECT);
+        }
+        foreach ($subjects as $subject) {
+            if (!$this->subjects->canLink($request->actor, $tenant, $subject)) {
+                throw new IntakeRefusedException(IntakeRefusedException::SUBJECT);
+            }
         }
         if (!is_file($request->path) || !is_readable($request->path)) {
             throw new IntakeRefusedException(IntakeRefusedException::EMPTY);
         }
-        $bytes = (string) file_get_contents($request->path);
-        $size  = strlen($bytes);
+        $size = (int) filesize($request->path);
         if ($size === 0) {
             throw new IntakeRefusedException(IntakeRefusedException::EMPTY);
         }
-        if ($size > $this->settings->maxBytes()) {
+        if ($size > $this->settings->maxBytes($tenant)) {
             throw new IntakeRefusedException(IntakeRefusedException::SIZE);
         }
-        $sniffed   = (string) (new finfo(FILEINFO_MIME_TYPE))->buffer($bytes);
+        $sniffed   = (string) (new finfo(FILEINFO_MIME_TYPE))->file($request->path);
         $mediaType = MediaTypes::canonical($sniffed);
         if (!MediaTypes::accepts($sniffed)) {
             throw new IntakeRefusedException(IntakeRefusedException::TYPE);
@@ -84,10 +125,17 @@ final readonly class IntakeService
             // HEIC / HEIF: no engine reads them; the uploader converts to JPEG or PDF first.
             throw new IntakeRefusedException(IntakeRefusedException::CONVERTER);
         }
-        $pages = MediaTypes::pages($mediaType, $bytes);
-        if ($pages > $this->settings->maxPages()) {
+        $pages = MediaTypes::pagesOfFile($mediaType, $request->path);
+        if ($pages > $this->settings->maxPages($tenant)) {
             throw new IntakeRefusedException(IntakeRefusedException::PAGES);
         }
+        $sha256 = (string) hash_file('sha256', $request->path);
+
+        $earlier = $this->retried($request) ?? $this->reusable($request, $sha256, $subjects);
+        if ($earlier instanceof Extraction) {
+            return $earlier;
+        }
+
         $verdict = $this->scanner->scan($request->path);
         if ($verdict !== ScanVerdict::Clean) {
             $this->logger->warning('Document extract: upload refused by the malware scan.', ['verdict' => $verdict->value]);
@@ -97,39 +145,98 @@ final readonly class IntakeService
 
         $id = $this->ids->next();
         try {
-            $reference = $this->sources->put($request->tenant, $id, $request->path, $mediaType);
+            $reference = $this->sources->put($tenant, $id, $request->path, $mediaType);
         } catch (Throwable $e) {
             $this->logger->error('Document extract: the source store failed.', ['exception_class' => $e::class]);
 
             throw new IntakeRefusedException(IntakeRefusedException::STORAGE);
         }
         $now        = $this->clock->now();
+        $duplicate  = $this->store->latestOfFile($tenant, $sha256, $request->documentType);
         $extraction = new Extraction(
             $id,
-            $request->tenant,
+            $tenant,
             $request->documentType,
             ExtractionStatus::Queued,
-            new SourceFile($reference, $mediaType, $size, hash('sha256', $bytes), $pages),
+            new SourceFile($reference, $mediaType, $size, $sha256, $pages),
             $request->actor,
             $now,
             $now,
-            subject: $request->subject,
+            subjects: $subjects,
+            duplicateOf: $duplicate?->id,
+            idempotencyKey: $request->idempotencyKey,
         );
         try {
-            $stored = $this->writer->write(fn (): Extraction => $this->store->insertOnce($extraction));
+            $stored = $this->writer->write(fn (): Extraction => $this->store->insert($extraction));
         } catch (Throwable $e) {
-            $this->sources->delete($reference);
+            $this->deleteQuietly($extraction);
 
             throw $e;
         }
         if ($stored->id->value !== $id->value) {
-            // Same file already taken in: keep the first copy only.
-            $this->sources->delete($reference);
+            // A concurrent retry with the same idempotency key won: keep its copy only.
+            $this->deleteQuietly($extraction);
 
             return $stored;
         }
+        $this->audit->record(AuditEntry::UPLOAD, AuditEntry::OUTCOME_ALLOWED, $tenant, $request->actor, $id, null, ['document_type' => $request->documentType, 'duplicate' => $duplicate instanceof Extraction, 'subjects' => count($subjects)]);
         $this->queue->enqueue($id);
 
         return $stored;
+    }
+
+    /**
+     * The extraction of an earlier upload with the same idempotency key (same tenant and uploader, within a day).
+     */
+    private function retried(IntakeRequest $request): ?Extraction
+    {
+        if ($request->idempotencyKey === null) {
+            return null;
+        }
+        $earlier = $this->store->byIdempotencyKey($request->tenant, $request->actor, $request->idempotencyKey);
+        $since   = $this->clock->now()->sub(new DateInterval('PT' . Settings::IDEMPOTENCY_HOURS . 'H'));
+
+        return $earlier instanceof Extraction && $earlier->createdAt >= $since ? $earlier : null;
+    }
+
+    /**
+     * The earlier extraction of the same file to reuse, when reuse is on and it is the uploader's own for the same
+     * records, and still useful.
+     *
+     * @param list<SubjectRef> $subjects
+     */
+    private function reusable(IntakeRequest $request, string $sha256, array $subjects): ?Extraction
+    {
+        if (!$this->settings->reuseDuplicates) {
+            return null;
+        }
+        $earlier = $this->store->latestOfFile($request->tenant, $sha256, $request->documentType);
+        if (!$earlier instanceof Extraction
+            || $earlier->uploadedBy->value !== $request->actor->value
+            || $earlier->status === ExtractionStatus::Rejected
+            || $earlier->status === ExtractionStatus::Failed
+            || $earlier->isDataPurged()
+            || count($earlier->subjects) !== count($subjects)) {
+            return null;
+        }
+        foreach ($subjects as $subject) {
+            if (!$earlier->hasSubject($subject)) {
+                return null;
+            }
+        }
+
+        return $earlier;
+    }
+
+    /**
+     * Deletes a stored copy that is not used, logging a failure.
+     */
+    private function deleteQuietly(Extraction $extraction): void
+    {
+        try {
+            $this->sources->delete($extraction->tenant, $extraction->source->reference);
+        } catch (Throwable $e) {
+            $this->logger->warning('Document extract: an unused source copy could not be deleted.', ['exception_class' => $e::class]);
+        }
     }
 }

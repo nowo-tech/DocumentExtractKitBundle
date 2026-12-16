@@ -11,9 +11,10 @@ use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 
 use function count;
+use function is_string;
 use function ltrim;
-use function mb_convert_encoding;
 use function mb_check_encoding;
+use function mb_convert_encoding;
 use function preg_match;
 use function preg_split;
 use function rtrim;
@@ -59,7 +60,7 @@ final class Norma43Parser extends AbstractBankFileParser
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        $text  = mb_check_encoding($input->bytes, 'UTF-8') ? $input->bytes : (string) mb_convert_encoding($input->bytes, 'UTF-8', 'ISO-8859-1');
+        $text  = mb_check_encoding($input->bytes(), 'UTF-8') ? $input->bytes() : mb_convert_encoding($input->bytes(), 'UTF-8', 'ISO-8859-1');
         $lines = preg_split('/\r\n|\r|\n/', ltrim($text, "\xEF\xBB\xBF")) ?: [];
 
         $statement = null;
@@ -76,9 +77,10 @@ final class Norma43Parser extends AbstractBankFileParser
             } elseif ($code === '22' && $statement !== null) {
                 $movements[] = $this->movement($line);
             } elseif ($code === '23' && $statement !== null && $movements !== []) {
-                $last                = count($movements) - 1;
-                $extra               = trim(substr($line, 4, 38) . ' ' . substr($line, 42, 38));
-                $movements[$last]['description'] = trim(($movements[$last]['description'] ?? '') . ' ' . $extra);
+                $last                            = count($movements) - 1;
+                $extra                           = trim(substr($line, 4, 38) . ' ' . substr($line, 42, 38));
+                $previous                        = $movements[$last]['description'] ?? '';
+                $movements[$last]['description'] = trim((is_string($previous) ? $previous : '') . ' ' . $extra);
             } elseif ($code === '33' && $statement !== null) {
                 $closing = $this->signed(substr($line, 58, 1), substr($line, 59, 14));
             }
