@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  # REQ-GH-008: weekly scheduled run (Monday 06:00 UTC) catches upstream dependency drift. Always a full run.
+  schedule:
+    - cron: '0 6 * * 1'
 
 # Superseded PR runs are cancelled. Push runs (main/master) get their own group (run_id), so a main run is never
 # cancelled, not even while pending: tag_when_green.sh needs a completed run on every release commit.
