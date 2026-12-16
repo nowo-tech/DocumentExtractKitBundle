@@ -1,0 +1,313 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection;
+
+use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
+use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
+use Symfony\Component\Config\Definition\Builder\NodeBuilder;
+
+use function is_array;
+use function is_string;
+use function preg_match;
+use function str_contains;
+use function str_starts_with;
+
+/**
+ * The strict configuration tree of `nowo_document_extract_kit` (REQ-SF-006). Unknown keys are refused; ranges and
+ * cross-field rules fail the container build. Settings that may come from the database are listed in `runtime`
+ * (nowo-tech/runtime-setting-contract); every other value, and every env-only switch, is read from here only.
+ */
+final class ConfigurationTree
+{
+    /** Role list of the defaults. */
+    private const ADMIN = ['ROLE_ADMIN'];
+
+    /** The settings that may be served at runtime, with their default runtime ids. */
+    public const RUNTIME = [
+        'remote_daily_calls' => ['key' => 'document_extract.remote_daily_calls'],
+        'remote_daily_pages' => ['key' => 'document_extract.remote_daily_pages'],
+        'max_pages'          => ['key' => 'document_extract.max_pages'],
+        'max_bytes'          => ['key' => 'document_extract.max_bytes'],
+        'retention_days'     => ['key' => 'document_extract.retention_days'],
+        'anthropic_model'    => ['key' => 'document_extract.anthropic_model'],
+        'anthropic_api_key'  => ['key' => 'document_extract.anthropic_api_key'],
+    ];
+
+    /**
+     * Defines the tree under the root node.
+     */
+    public static function define(ArrayNodeDefinition $root): void
+    {
+        $children = $root->children();
+        self::core($children);
+        self::engines($children);
+        self::remote($children);
+        self::security($children);
+        self::ui($children);
+        $children->end();
+        RuntimeSettingsConfiguration::appendTo($root, self::RUNTIME);
+
+        $root
+            ->validate()
+                ->ifTrue(static function (mixed $config): bool {
+                    $security = is_array($config) && is_array($config['security'] ?? null) ? $config['security'] : [];
+
+                    return ($security['access_checker'] ?? null) === 'allow_all' && ($security['allow_unauthenticated'] ?? false) !== true;
+                })
+                ->thenInvalid('nowo_document_extract_kit.security.access_checker: allow_all needs allow_unauthenticated: true (demos only).')
+            ->end();
+    }
+
+    /**
+     * `tenant`, `actor_resolver`, `doctrine`, `intake`, `storage`, `scanner`, `retention`, `routing`, `export`,
+     * `party_resolver`, `messenger`.
+     */
+    private static function core(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('tenant')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('default')->info('Tenant of single-tenant hosts (and of the console by default).')->defaultValue('default')->cannotBeEmpty()->end()
+                    ->scalarNode('resolver')->info('Service id of a TenantResolverInterface (the tenant of the current web request).')->defaultNull()->end()
+                ->end()
+            ->end()
+            ->scalarNode('actor_resolver')->info('Service id of an ActorResolverInterface (default: the signed-in user identifier).')->defaultNull()->end()
+            ->scalarNode('party_resolver')->info('Service id of a PartyResolverInterface that matches document parties to host records (default: no match).')->defaultNull()->end()
+            ->arrayNode('doctrine')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('entity_manager')->info('Entity manager whose connection holds the tables (null: the default one).')->defaultNull()->end()
+                    ->scalarNode('table_prefix')
+                        ->defaultValue('nowo_')
+                        ->validate()
+                            ->ifTrue(static fn (mixed $p): bool => !is_string($p) || ($p !== '' && preg_match('/\A[a-z][a-z0-9_]{0,15}\z/D', $p) !== 1))
+                            ->thenInvalid('nowo_document_extract_kit.doctrine.table_prefix must match [a-z][a-z0-9_]{0,15} or be empty; got %s.')
+                        ->end()
+                    ->end()
+                    ->enumNode('mapping')->values(['xml', 'attribute'])->defaultValue('xml')->end()
+                    ->integerNode('max_replays')->info('Attempts of a write unit after a lock conflict.')->min(1)->max(10)->defaultValue(3)->end()
+                ->end()
+            ->end()
+            ->arrayNode('intake')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('max_bytes')->info('Largest upload in bytes (runtime setting max_bytes; 1 KiB..100 MiB).')->defaultValue(20971520)->end()
+                    ->scalarNode('max_pages')->info('Most pages of a document (runtime setting max_pages; 1..500).')->defaultValue(20)->end()
+                ->end()
+            ->end()
+            ->arrayNode('storage')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('directory')->info('Private directory of the source files (env-only; outside the web root).')->defaultValue('%kernel.project_dir%/var/document-extract')->cannotBeEmpty()->end()
+                    ->scalarNode('service')->info('Service id of a SourceFileStoreInterface instead of the directory.')->defaultNull()->end()
+                ->end()
+            ->end()
+            ->arrayNode('scanner')
+                ->info('Malware scan of every upload (mandatory: an upload without a clean verdict is refused).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('service')->info('Service id of a MalwareScannerInterface instead of clamd.')->defaultNull()->end()
+                    ->arrayNode('clamd')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->scalarNode('dsn')
+                                ->info('clamd socket (env-only): unix:///path/clamd.ctl or tcp://host:3310.')
+                                ->defaultValue('unix:///run/clamav/clamd.ctl')
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $d): bool => !is_string($d) || (!str_contains($d, '%env(') && !str_starts_with($d, 'unix://') && !str_starts_with($d, 'tcp://')))
+                                    ->thenInvalid('nowo_document_extract_kit.scanner.clamd.dsn must start with unix:// or tcp://; got %s.')
+                                ->end()
+                            ->end()
+                            ->floatNode('connect_timeout')->min(0.1)->max(60)->defaultValue(5.0)->end()
+                            ->integerNode('read_timeout')->min(1)->max(600)->defaultValue(60)->end()
+                        ->end()
+                    ->end()
+                ->end()
+            ->end()
+            ->arrayNode('retention')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('days')->info('Days a source file is kept after the review decision (runtime setting retention_days; 1..3650).')->defaultValue(90)->end()
+                ->end()
+            ->end()
+            ->arrayNode('routing')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->enumNode('prefer')->info('After the parsers: try an allowed remote engine before local OCR (remote) or after it (local).')->values(['remote', 'local'])->defaultValue('remote')->end()
+                    ->floatNode('accept_confidence')->info('The cascade stops at the first candidate without errors at or above this confidence.')->min(0.0)->max(1.0)->defaultValue(0.85)->end()
+                    ->integerNode('max_attempts')->min(1)->max(10)->defaultValue(3)->end()
+                    ->integerNode('retry_delay')->info('Seconds before a transient failure is retried (Messenger).')->min(1)->max(86400)->defaultValue(300)->end()
+                ->end()
+            ->end()
+            ->arrayNode('export')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->enumNode('csv_delimiter')->values([',', ';', '|', 'tab'])->defaultValue(',')->end()
+                    ->enumNode('csv_decimal')->values(['.', ','])->defaultValue('.')->end()
+                    ->booleanNode('csv_bom')->info('Write a UTF-8 byte-order mark (spreadsheet programs).')->defaultFalse()->end()
+                    ->integerNode('max_documents')->min(1)->max(1000000)->defaultValue(10000)->end()
+                ->end()
+            ->end()
+            ->arrayNode('messenger')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->info('Process documents through Messenger (route Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessDocument to an async transport); else in the uploading request.')->defaultFalse()->end()
+                    ->scalarNode('bus')->defaultValue('messenger.default_bus')->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `engines`.
+     */
+    private static function engines(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('engines')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('work_dir')->info('Private temporary directory of the OCR programs (null: the system temporary directory).')->defaultNull()->end()
+                    ->arrayNode('disabled')->info('Engine names switched off.')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->arrayNode('pdf_text')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->scalarNode('binary')->info('pdftotext (poppler-utils; env-only).')->defaultValue('/usr/bin/pdftotext')->end()
+                            ->floatNode('timeout')->min(1)->max(600)->defaultValue(30.0)->end()
+                            ->floatNode('idle_timeout')->min(1)->max(600)->defaultValue(15.0)->end()
+                        ->end()
+                    ->end()
+                    ->arrayNode('tesseract')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->scalarNode('binary')->info('tesseract (env-only).')->defaultValue('/usr/bin/tesseract')->end()
+                            ->scalarNode('pdftoppm')->info('pdftoppm, renders PDF pages for OCR (env-only).')->defaultValue('/usr/bin/pdftoppm')->end()
+                            ->scalarNode('languages')
+                                ->defaultValue('spa+eng')
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $l): bool => !is_string($l) || preg_match('/\A[a-z_]{3,16}(\+[a-z_]{3,16}){0,5}\z/D', $l) !== 1)
+                                    ->thenInvalid('nowo_document_extract_kit.engines.tesseract.languages must look like "spa+eng"; got %s.')
+                                ->end()
+                            ->end()
+                            ->floatNode('timeout')->min(1)->max(600)->defaultValue(60.0)->end()
+                            ->floatNode('idle_timeout')->min(1)->max(600)->defaultValue(30.0)->end()
+                            ->integerNode('max_pages')->min(1)->max(100)->defaultValue(10)->end()
+                        ->end()
+                    ->end()
+                    ->arrayNode('csv')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->arrayNode('mappings')
+                                ->info('Bank CSV exports of movements, by name: the header line that identifies the file and the column of each field.')
+                                ->useAttributeAsKey('name')
+                                ->arrayPrototype()
+                                    ->children()
+                                        ->scalarNode('header')->isRequired()->cannotBeEmpty()->end()
+                                        ->scalarNode('delimiter')->defaultValue(',')->end()
+                                        ->scalarNode('decimal')->defaultValue('.')->end()
+                                        ->scalarNode('thousands')->defaultValue('')->end()
+                                        ->scalarNode('date_format')->defaultValue('Y-m-d')->end()
+                                        ->scalarNode('currency')->defaultNull()->end()
+                                        ->scalarNode('iban')->defaultNull()->end()
+                                        ->arrayNode('columns')
+                                            ->info('Field => 0-based column: ' . \implode(', ', CsvMapping::FIELDS) . '.')
+                                            ->useAttributeAsKey('field')
+                                            ->integerPrototype()->min(0)->max(255)->end()
+                                        ->end()
+                                    ->end()
+                                ->end()
+                                ->defaultValue([])
+                            ->end()
+                        ->end()
+                    ->end()
+                    ->arrayNode('anthropic')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->booleanNode('enabled')->info('Register the Claude engine (needs anthropic-ai/sdk). It runs only when remote.enabled, the tenant opted in and the budget allows.')->defaultFalse()->end()
+                            ->scalarNode('api_key')->info('API key (secret; runtime setting anthropic_api_key may serve it from encrypted storage).')->defaultNull()->end()
+                            ->scalarNode('model')->info('Model id (runtime setting anthropic_model).')->defaultValue(Settings::DEFAULT_MODEL)->end()
+                            ->scalarNode('base_url')
+                                ->info('API base URL (env-only, https).')
+                                ->defaultValue('https://api.anthropic.com')
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $u): bool => !is_string($u) || (!str_contains($u, '%env(') && preg_match('#\Ahttps://[a-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._/-]*)?\z#D', $u) !== 1))
+                                    ->thenInvalid('nowo_document_extract_kit.engines.anthropic.base_url must be an https URL; got %s.')
+                                ->end()
+                            ->end()
+                            ->integerNode('max_tokens')->min(1024)->max(64000)->defaultValue(16000)->end()
+                            ->floatNode('timeout')->info('Total seconds of one API request.')->min(5)->max(600)->defaultValue(120.0)->end()
+                            ->floatNode('connect_timeout')->min(1)->max(60)->defaultValue(10.0)->end()
+                            ->integerNode('max_retries')->min(0)->max(5)->defaultValue(2)->end()
+                            ->scalarNode('region')->info('Data region stated to administrators (per your agreement with the provider).')->defaultNull()->end()
+                            ->scalarNode('retention')->info('Data retention stated to administrators (per your agreement with the provider).')->defaultNull()->end()
+                        ->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `remote`.
+     */
+    private static function remote(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('remote')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->scalarNode('enabled')->info('Global kill switch of every remote engine (env-only; default off). Accepts %env(bool:…)%.')->defaultFalse()->end()
+                    ->arrayNode('tenants')->info('Tenants that opted in to remote engines (default policy).')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->scalarNode('tenant_policy')->info('Service id of a TenantPolicyInterface instead of the list.')->defaultNull()->end()
+                    ->scalarNode('budget_guard')->info('Service id of an ExtractionBudgetGuardInterface instead of the daily caps.')->defaultNull()->end()
+                    ->scalarNode('daily_calls')->info('Remote calls per tenant and day (runtime setting remote_daily_calls; 0 = none).')->defaultValue(0)->end()
+                    ->scalarNode('daily_pages')->info('Pages per tenant and day sent to remote engines (runtime setting remote_daily_pages).')->defaultValue(0)->end()
+                    ->integerNode('max_pages')->info('Most pages of a document sent to a remote engine.')->min(1)->max(100)->defaultValue(20)->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `security`.
+     */
+    private static function security(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('security')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->arrayNode('access_roles')->info('Roles that may use the pages (any one).')->scalarPrototype()->end()->defaultValue(self::ADMIN)->end()
+                    ->arrayNode('review_roles')->info('Roles that may also review and export (any one).')->scalarPrototype()->end()->defaultValue(self::ADMIN)->end()
+                    ->scalarNode('access_checker')->info('Service id of an AccessCheckerInterface, or allow_all (demos, with allow_unauthenticated).')->defaultNull()->end()
+                    ->booleanNode('allow_unauthenticated')->info('Let anonymous visitors in (demos only).')->defaultFalse()->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `ui`.
+     */
+    private static function ui(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('ui')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->info('Register the review pages (needs SecurityBundle, Twig, symfony/form + validator, UiKit and FormKit).')->defaultFalse()->end()
+                    ->scalarNode('path_prefix')
+                        ->defaultValue('/document-extract')
+                        ->validate()
+                            ->ifTrue(static fn (mixed $p): bool => !is_string($p) || preg_match('#\A/[A-Za-z0-9_\-./]*\z#D', $p) !== 1 || str_contains($p, '//') || str_contains($p, '{'))
+                            ->thenInvalid('nowo_document_extract_kit.ui.path_prefix must be an absolute path without placeholders; got %s.')
+                        ->end()
+                    ->end()
+                    ->scalarNode('layout')->info('Base layout the pages extend (null: nowo_ui_kit.layouts.admin).')->defaultNull()->end()
+                    ->integerNode('per_page')->min(5)->max(200)->defaultValue(25)->end()
+                    ->booleanNode('breadcrumbs')->defaultTrue()->end()
+                ->end()
+            ->end();
+    }
+}

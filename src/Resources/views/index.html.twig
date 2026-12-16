@@ -1,0 +1,34 @@
+{#-
+  Document extract list (REQ-UI-003 list scaffold). Variables: page (View\ListPage), statuses (filter links), all_href,
+  prev_href, next_href.
+-#}
+{% extends '@NowoUiKit/page/list.html.twig' %}
+
+{% block nowo_ui_list_filters %}
+    {%- set _b = page.bundle -%}
+    <nav class="{{ nowo_ui_class('toolbar', _b) }}" aria-label="{{ 'document_extract.ui.index.filter'|trans({}, 'NowoDocumentExtractKitBundle') }}" data-testid="document-extract-filters">
+        <a class="{{ nowo_ui_class('chip', _b) }}" href="{{ all_href }}">{{ 'document_extract.ui.index.all'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>
+        {% for status in statuses %}
+            <a class="{{ nowo_ui_class('chip', _b) }}" href="{{ status.href }}"{% if status.current %} aria-current="page"{% endif %} data-testid="document-extract-filter-{{ status.value }}">{{ status.label }}</a>
+        {% endfor %}
+    </nav>
+{% endblock %}
+
+{% block nowo_ui_list_row %}
+    {%- set _b = page.bundle -%}
+    <td class="{{ nowo_ui_class('table_cell', _b) }}" data-label="{{ 'document_extract.ui.index.created'|trans({}, 'NowoDocumentExtractKitBundle') }}"><a class="nowo-ui-link" href="{{ row.href }}" data-testid="document-extract-row-link">{{ row.created }}</a></td>
+    <td class="{{ nowo_ui_class('table_cell', _b) }}" data-label="{{ 'document_extract.ui.index.type'|trans({}, 'NowoDocumentExtractKitBundle') }}">{{ row.type }}</td>
+    <td class="{{ nowo_ui_class('table_cell', _b) }}" data-label="{{ 'document_extract.ui.index.status'|trans({}, 'NowoDocumentExtractKitBundle') }}"><span class="{{ nowo_ui_class('badge_' ~ row.tone, _b) }}" data-testid="document-extract-row-status" data-status="{{ row.status }}">{{ row.status_label }}</span></td>
+    <td class="{{ nowo_ui_class('table_cell', _b) }} nowo-ui-cell--end" data-label="{{ 'document_extract.ui.index.confidence'|trans({}, 'NowoDocumentExtractKitBundle') }}">{{ row.confidence }}</td>
+    <td class="{{ nowo_ui_class('table_cell', _b) }} nowo-ui-cell--end" data-label="{{ 'document_extract.ui.index.issues'|trans({}, 'NowoDocumentExtractKitBundle') }}">{{ row.issues }}</td>
+    <td class="{{ nowo_ui_class('table_cell', _b) }}" data-label="{{ 'document_extract.ui.index.engine'|trans({}, 'NowoDocumentExtractKitBundle') }}" data-nowo-ui-priority="2"><code class="nowo-ui-code">{{ row.engine }}</code></td>
+{% endblock %}
+
+{% block nowo_ui_list_after %}
+    {% if prev_href or next_href %}
+        <nav class="{{ nowo_ui_class('toolbar', page.bundle) }}" aria-label="{{ 'document_extract.ui.index.pager'|trans({}, 'NowoDocumentExtractKitBundle') }}">
+            {% if prev_href %}<a class="{{ nowo_ui_class('btn_secondary', page.bundle) }}" href="{{ prev_href }}" rel="prev">{{ 'document_extract.ui.index.newer'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>{% endif %}
+            {% if next_href %}<a class="{{ nowo_ui_class('btn_secondary', page.bundle) }}" href="{{ next_href }}" rel="next" data-testid="document-extract-older">{{ 'document_extract.ui.index.older'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>{% endif %}
+        </nav>
+    {% endif %}
+{% endblock %}

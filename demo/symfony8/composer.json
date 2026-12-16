@@ -1,0 +1,84 @@
+{
+    "name": "nowo-tech/document-extract-kit-demo-symfony8",
+    "description": "Document Extract Kit Bundle demo (Symfony 8.2, FrankenPHP worker mode, MySQL 8.4, UiKit + FormKit)",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4,<8.6",
+        "doctrine/dbal": "^4.0",
+        "doctrine/doctrine-bundle": "^2.13 || ^3.0",
+        "doctrine/orm": "^3.7",
+        "nowo-tech/form-kit-bundle": "^2.25.1",
+        "nowo-tech/document-extract-kit-bundle": "@dev",
+        "nowo-tech/ui-kit-bundle": "^2.74",
+        "symfony/asset": "8.2.*",
+        "symfony/console": "8.2.*",
+        "symfony/dotenv": "8.2.*",
+        "symfony/form": "8.2.*",
+        "symfony/framework-bundle": "8.2.*",
+        "symfony/runtime": "8.2.*",
+        "symfony/security-bundle": "8.2.*",
+        "symfony/security-csrf": "8.2.*",
+        "symfony/translation": "8.2.*",
+        "symfony/twig-bundle": "8.2.*",
+        "symfony/validator": "8.2.*",
+        "symfony/yaml": "8.2.*",
+        "twig/extra-bundle": "^3.12",
+        "twig/string-extra": "^3.12"
+    },
+    "config": {
+        "allow-plugins": {
+            "symfony/runtime": true
+        },
+        "sort-packages": true
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "replace": {
+        "symfony/polyfill-ctype": "*",
+        "symfony/polyfill-iconv": "*",
+        "symfony/polyfill-php72": "*",
+        "symfony/polyfill-php73": "*",
+        "symfony/polyfill-php74": "*",
+        "symfony/polyfill-php80": "*",
+        "symfony/polyfill-php81": "*",
+        "symfony/polyfill-php82": "*"
+    },
+    "scripts": {
+        "post-install-cmd": [
+            "@php bin/console cache:clear --no-warmup",
+            "@php bin/console assets:install public"
+        ],
+        "post-update-cmd": [
+            "@php bin/console cache:clear --no-warmup",
+            "@php bin/console assets:install public"
+        ]
+    },
+    "conflict": {
+        "symfony/symfony": "*"
+    },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "/var/document-extract-kit-bundle",
+            "options": {
+                "symlink": true
+            }
+        }
+    ],
+    "require-dev": {
+        "nowo-tech/hot-reload-bundle": "^1.8",
+        "nowo-tech/twig-inspector-bundle": "^1.4",
+        "symfony/debug-bundle": "^8.2",
+        "symfony/web-profiler-bundle": "^8.2"
+    },
+    "extra": {
+        "symfony": {
+            "allow-contrib": true,
+            "require": "8.2.*"
+        }
+    }
+}

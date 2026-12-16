@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Read-only mapping of <prefix>document_extract_usage (the prefix and the binary collations are added by SchemaMetadataListener). -->
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://doctrine-project.org/schemas/orm/doctrine-mapping https://www.doctrine-project.org/schemas/orm/doctrine-mapping.xsd">
+    <entity name="Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractUsage" table="document_extract_usage" read-only="true">
+        <id name="tenant" type="string" column="tenant" length="128"/>
+        <id name="usageDay" type="date_immutable" column="usage_day"/>
+        <field name="calls" type="integer" column="calls"/>
+        <field name="pages" type="integer" column="pages"/>
+    </entity>
+</doctrine-mapping>

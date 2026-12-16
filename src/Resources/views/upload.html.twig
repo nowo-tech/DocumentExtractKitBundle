@@ -1,0 +1,7 @@
+{#- Document extract upload page (REQ-UI-003 form scaffold). Variable: page (View\FormPage). -#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_form_body %}
+    {{ form_errors(form) }}
+    {{ parent() }}
+{% endblock %}

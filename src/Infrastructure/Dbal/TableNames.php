@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Infrastructure\Dbal;
+
+/**
+ * The bundle's table names with the configured prefix (`doctrine.table_prefix`, default `nowo_`, REQ-ORM-002). The
+ * DBAL stores and the Doctrine mapping listener both use it.
+ */
+final readonly class TableNames
+{
+    /** Base name of the extractions. */
+    public const EXTRACTION = 'document_extraction';
+
+    /** Base name of the invoice / receipt lines. */
+    public const LINE = 'document_extraction_line';
+
+    /** Base name of the bank statement movements. */
+    public const MOVEMENT = 'document_extraction_movement';
+
+    /** Base name of the per-tenant daily usage counters. */
+    public const USAGE = 'document_extract_usage';
+
+    /**
+     * @param string $prefix `^[a-z][a-z0-9_]{0,15}$` or empty (checked by the configuration)
+     */
+    public function __construct(public string $prefix = 'nowo_')
+    {
+    }
+
+    /**
+     * The prefixed extraction table.
+     */
+    public function extraction(): string
+    {
+        return $this->prefix . self::EXTRACTION;
+    }
+
+    /**
+     * The prefixed line table.
+     */
+    public function line(): string
+    {
+        return $this->prefix . self::LINE;
+    }
+
+    /**
+     * The prefixed movement table.
+     */
+    public function movement(): string
+    {
+        return $this->prefix . self::MOVEMENT;
+    }
+
+    /**
+     * The prefixed usage table.
+     */
+    public function usage(): string
+    {
+        return $this->prefix . self::USAGE;
+    }
+}

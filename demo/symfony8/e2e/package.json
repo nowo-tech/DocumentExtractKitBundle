@@ -1,0 +1,17 @@
+{
+  "name": "nowo-document-extract-kit-demo-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Playwright e2e + screenshots for the Document Extract Kit Bundle demo (REQ-DEMO-013)",
+  "scripts": {
+    "test": "playwright test --project=chromium",
+    "test:screenshots": "playwright test --project=screenshots",
+    "install-browsers": "playwright install chromium",
+    "to-webp": "node scripts/to-webp.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.1",
+    "sharp": "^0.35.6"
+  }
+}
