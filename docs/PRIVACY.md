@@ -48,6 +48,7 @@ view time and can hide records the viewer may not see.
 | Data | Kept until | Setting (per tenant through the provider port) |
 | --- | --- | --- |
 | Source file | `retention.days` (default 90, 1..3 650) after the review decision or the failure | `retention_days` |
+| Source file and extracted data of a document never reviewed | `retention.pending_days` (default 180, 1..3 650) after it reached review; it then ends `failed` (`review_expired`) | `pending_retention_days` |
 | Extracted data of an `approved` document | Kept (`0`) by default | `retention.data_days.approved` |
 | Extracted data of a `rejected` document | 90 days after the decision | `retention.data_days.rejected` |
 | Extracted data of a `failed` document | 90 days after the failure | `retention.data_days.failed` |
@@ -72,15 +73,17 @@ Notes:
 
 | Scope | Export | Erase |
 | --- | --- | --- |
-| `actor` (uploader or reviewer id; all tenants) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document; the business documents stay |
-| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others |
+| `actor` (uploader or reviewer id; `--tenant`, or every tenant with `--all-tenants`) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document (each change audited); the business documents stay |
+| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others and dropped from their party candidates |
 | `party` (tax id, IBAN or e-mail of a person who is not a host record) | The documents whose parties carry that key, with their extracted data | Not by party: erase the documents found |
 | `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted |
-| `tenant` (organisation deletion) | — | Every document of the tenant, in batches of 500 |
+| `tenant` (organisation deletion) | — | Every document of the tenant |
 
 Erasure deletes the row (no tombstone), its child rows and the source file, dispatches `DocumentErased` (tenant, id,
-type, subjects, reason) after the commit so hosts drop their own links and notifications, and is audited. Erasing an
-actor or a subject runs in batches: call again while it returns the batch size (the command does).
+type, subjects, reason) after the commit so hosts drop their own links and notifications, and is audited. Erasures
+run in bounded batches of 500 (one transaction per document write) until nothing matches; a batch where every row
+lost a race to a concurrent change is retried up to 3 times, then the call returns an `ErasureResult` with the rows
+that remain (`isComplete()` false) and the command exits with a failure: run it again.
 
 Party search hashes the value the operator types with the same normalisation (upper-case alphanumerics for tax ids
 and IBANs, lower-case e-mail), so formatting differences do not matter.

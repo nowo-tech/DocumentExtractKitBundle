@@ -98,11 +98,12 @@ interface ExtractionStoreInterface
     public function clearIdempotencyKeys(DateTimeImmutable $before, int $limit): int;
 
     /**
-     * Extractions uploaded or reviewed by the actor (personal-data export and erasure).
+     * Extractions uploaded or reviewed by the actor in the tenant, or in every tenant when `$tenant` is null (an
+     * explicit operator choice), for personal-data export and erasure.
      *
      * @return list<Extraction>
      */
-    public function byActor(ActorId $actor, int $limit): array;
+    public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array;
 
     /**
      * Extractions whose parties carry that search key ({@see Party::key()}).

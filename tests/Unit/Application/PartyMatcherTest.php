@@ -73,6 +73,17 @@ final class PartyMatcherTest extends TestCase
         self::assertSame(['exception_class' => RuntimeException::class, 'role' => 'vendor'], $logger->records[0][2]);
     }
 
+    public function testWithoutDropsOneRecordAndEmptyRoles(): void
+    {
+        $matches = ['vendor' => [self::match('1', 0.9), self::match('2', 0.5)], 'customer' => [self::match('1', 0.8)]];
+
+        $left = PartyMatcher::without($matches, new SubjectRef('supplier', '1'));
+
+        self::assertSame(['vendor'], array_keys($left));
+        self::assertSame(['2'], array_map(static fn (PartyMatch $m): string => $m->subject->id, $left['vendor']));
+        self::assertSame($matches, PartyMatcher::without($matches, new SubjectRef('supplier', '9')));
+    }
+
     private static function match(string $id, float $confidence): PartyMatch
     {
         return new PartyMatch(new SubjectRef('supplier', $id), $confidence, PartyMatch::NAME_SIMILAR);

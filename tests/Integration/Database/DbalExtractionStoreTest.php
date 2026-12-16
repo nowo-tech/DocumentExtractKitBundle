@@ -254,7 +254,9 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         $this->store->insert(self::extraction(3, uploader: 'bob'));
         $this->store->insert(self::extraction(4, tenant: 'acme', uploader: 'carol', extra: ['payload' => self::payload()]));
 
-        self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byActor(new ActorId('alice'), 10)));
+        self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byActor(new TenantId('default'), new ActorId('alice'), 10)));
+        self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byActor(null, new ActorId('alice'), 10)));
+        self::assertSame([], $this->store->byActor(new TenantId('acme'), new ActorId('alice'), 10));
         self::assertSame([self::id(1)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byPartyKey(new TenantId('default'), Party::key('b-12345674'), 10)));
         self::assertSame([], $this->store->byPartyKey(new TenantId('default'), Party::key('nobody@example.com'), 10));
         self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 2)));

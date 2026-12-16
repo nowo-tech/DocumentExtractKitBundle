@@ -231,8 +231,13 @@ final class CommandsTest extends KernelTestCase
         $this->seed(3, uploader: 'carol');
         $this->seed(4, tenant: 'acme');
 
+        $this->seed(5, tenant: 'acme', uploader: 'bob');
         $tester = $this->command('nowo:document-extract:personal-data', ['scope' => 'actor', 'value' => 'bob', '--erase' => true]);
         self::assertSame("Erased the actor on 1 extraction(s).\n", $tester->getDisplay());
+        self::assertSame('bob', $this->store()->find(self::docId(5))?->uploadedBy->value, 'one tenant unless --all-tenants');
+        $tester = $this->command('nowo:document-extract:personal-data', ['scope' => 'actor', 'value' => 'bob', '--erase' => true, '--all-tenants' => true]);
+        self::assertSame("Erased the actor on 1 extraction(s).\n", $tester->getDisplay());
+        self::assertSame('erased', $this->store()->find(self::docId(5))?->uploadedBy->value);
         self::assertSame('erased', $this->store()->find(self::docId(2))?->uploadedBy->value);
 
         $tester = $this->command('nowo:document-extract:personal-data', ['scope' => 'subject', 'value' => 'customer:7', '--erase' => true, '--by' => 'dpo']);
@@ -243,7 +248,7 @@ final class CommandsTest extends KernelTestCase
         self::assertNull($this->store()->find(self::docId(3)));
 
         $tester = $this->command('nowo:document-extract:personal-data', ['scope' => 'tenant', '--tenant' => 'acme', '--erase' => true]);
-        self::assertSame("Erased 1 document(s).\n", $tester->getDisplay());
+        self::assertSame("Erased 2 document(s).\n", $tester->getDisplay());
         self::assertSame(0, $this->store()->count(new TenantId('acme'), [], null, null));
     }
 

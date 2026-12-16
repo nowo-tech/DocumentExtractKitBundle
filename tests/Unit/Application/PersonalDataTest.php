@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Application;
 
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\ErasureResult;
 use Nowo\DocumentExtractKitBundle\Application\PersonalData;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
@@ -13,6 +14,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
@@ -29,10 +31,12 @@ use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
 use function array_column;
+use function array_keys;
 
 /**
  * GDPR hooks: actor export and erasure, subject export and erasure, party-key search, document and tenant erasure.
  */
+#[CoversClass(ErasureResult::class)]
 #[CoversClass(PersonalData::class)]
 final class PersonalDataTest extends TestCase
 {
@@ -73,13 +77,16 @@ final class PersonalDataTest extends TestCase
         $this->store->put(Extractions::make(3, status: ExtractionStatus::PendingReview, uploadedBy: 'carol', updatedAt: '2026-01-04 08:00:00', reviewedBy: 'alice'));
         $this->store->put(Extractions::make(4, uploadedBy: 'carol'));
 
-        $rows = $this->service()->export(new ActorId('alice'));
+        $this->store->put(Extractions::make(5, tenant: 'other', uploadedBy: 'alice'));
+
+        $rows = $this->service()->export($this->tenant, new ActorId('alice'));
 
         self::assertSame([
             ['document_id' => SequentialIdGenerator::id(1)->value, 'tenant' => 'acme', 'document_type' => 'fake', 'status' => 'queued', 'uploaded' => '2026-01-01T10:00:00+00:00', 'reviewed' => null],
             ['document_id' => SequentialIdGenerator::id(2)->value, 'tenant' => 'acme', 'document_type' => 'fake', 'status' => 'approved', 'uploaded' => null, 'reviewed' => '2026-01-03T08:00:00+00:00'],
             ['document_id' => SequentialIdGenerator::id(3)->value, 'tenant' => 'acme', 'document_type' => 'fake', 'status' => 'pending_review', 'uploaded' => null, 'reviewed' => '2026-01-04T08:00:00+00:00'],
         ], $rows);
+        self::assertCount(4, $this->service()->export(null, new ActorId('alice')), 'every tenant on request');
     }
 
     public function testErasesTheActorsIdKeepingTheDocuments(): void
@@ -88,15 +95,34 @@ final class PersonalDataTest extends TestCase
         $this->store->put(Extractions::make(2, uploadedBy: 'carol', reviewedBy: 'alice'));
         $this->store->put(Extractions::make(3, uploadedBy: 'carol'));
         $this->store->put(Extractions::make(4, uploadedBy: 'alice'));
+        $this->store->put(Extractions::make(5, tenant: 'other', uploadedBy: 'alice'));
         $this->store->updateOutcomes = [true, true, false];
 
-        self::assertSame(2, $this->service()->eraseActor(new ActorId('alice')));
+        $result = $this->service()->eraseActor($this->tenant, new ActorId('alice'), $this->admin);
 
+        self::assertSame([3, 0, true], [$result->done, $result->remaining, $result->isComplete()], 'the lost race is retried in the same call');
         self::assertSame(['erased', 'carol', 2], [$this->get(1)->uploadedBy->value, $this->get(1)->reviewedBy?->value, $this->get(1)->version]);
         self::assertSame(['carol', 'erased'], [$this->get(2)->uploadedBy->value, $this->get(2)->reviewedBy?->value]);
         self::assertSame('carol', $this->get(3)->uploadedBy->value);
-        self::assertSame('alice', $this->get(4)->uploadedBy->value, 'the lost race is retried on the next call');
-        self::assertSame(1, $this->service()->eraseActor(new ActorId('alice')));
+        self::assertSame('erased', $this->get(4)->uploadedBy->value);
+        self::assertSame('alice', $this->get(5)->uploadedBy->value, 'another tenant is untouched');
+        self::assertSame(['erase:allowed', 'erase:allowed', 'erase:allowed'], $this->audit->summary());
+        self::assertSame(['admin', 'erase_actor'], [$this->audit->entries[0]->actor->value, $this->audit->entries[0]->reason]);
+
+        self::assertSame(1, $this->service()->eraseActor(null, new ActorId('alice'), $this->admin)->done, 'every tenant on request');
+        self::assertSame('erased', $this->get(5)->uploadedBy->value);
+    }
+
+    public function testAnErasureThatKeepsLosingRacesReportsWhatRemains(): void
+    {
+        $this->store->put(Extractions::make(1, uploadedBy: 'alice'));
+        $this->store->updateOutcomes = [false, false, false];
+
+        $result = $this->service()->eraseActor($this->tenant, new ActorId('alice'), $this->admin);
+
+        self::assertSame([0, 1, false], [$result->done, $result->remaining, $result->isComplete()]);
+        self::assertSame('alice', $this->get(1)->uploadedBy->value);
+        self::assertSame([], $this->audit->summary());
     }
 
     public function testExportsTheDocumentsOfASubject(): void
@@ -124,19 +150,21 @@ final class PersonalDataTest extends TestCase
         $other  = new SubjectRef('project', 'p');
         $only   = $this->store->put(Extractions::make(1, subjects: [$client]));
         $this->sources->seed($only->source->reference, 'x');
-        $this->store->put(Extractions::make(2, subjects: [$client, $other]));
+        $this->store->put(Extractions::make(2, subjects: [$client, $other], partyMatches: ['vendor' => [new PartyMatch($client, 0.9, 'tax_id'), new PartyMatch($other, 0.5, 'name')], 'customer' => [new PartyMatch($client, 0.8, 'tax_id')]]));
         $this->store->put(Extractions::make(3, subjects: [$other, $client]));
         $this->store->put(Extractions::make(4, subjects: [$other]));
         $this->store->updateOutcomes = [true, false];
 
-        self::assertSame(2, $this->service()->eraseSubject($this->tenant, $client, $this->admin));
+        self::assertSame(3, $this->service()->eraseSubject($this->tenant, $client, $this->admin)->done);
 
         self::assertNull($this->store->get(SequentialIdGenerator::id(1)));
         self::assertFalse($this->sources->has($only->source->reference));
         self::assertSame([['type' => 'project', 'id' => 'p']], SubjectRef::listToArray($this->get(3)->subjects), 'newest first: 3 is unlinked');
-        self::assertCount(2, $this->get(2)->subjects, 'the lost race stays linked');
+        self::assertSame([['type' => 'project', 'id' => 'p']], SubjectRef::listToArray($this->get(2)->subjects), 'the lost race is retried');
+        self::assertSame(['vendor'], array_keys($this->get(2)->partyMatches), 'the record leaves the party candidates; empty roles go');
+        self::assertSame('p', $this->get(2)->partyMatches['vendor'][0]->subject->id);
         self::assertCount(1, $this->get(4)->subjects);
-        self::assertSame(['unlink:allowed', 'erase:allowed'], $this->audit->summary());
+        self::assertSame(['unlink:allowed', 'erase:allowed', 'unlink:allowed'], $this->audit->summary());
         self::assertSame(['erase_subject', ['subject_type' => 'client', 'subject_id' => '7']], [$this->audit->entries[0]->reason, $this->audit->entries[0]->context]);
         self::assertSame(DocumentErased::REASON_SUBJECT, $this->audit->entries[1]->reason);
         $erased = $this->events->ofClass(DocumentErased::class);
@@ -199,8 +227,8 @@ final class PersonalDataTest extends TestCase
         $this->store->put(Extractions::make(2));
         $this->store->put(Extractions::make(3, tenant: 'other'));
 
-        self::assertSame(2, $this->service()->eraseTenant($this->tenant, $this->admin));
-        self::assertSame(0, $this->service()->eraseTenant($this->tenant, $this->admin));
+        self::assertSame(2, $this->service()->eraseTenant($this->tenant, $this->admin)->done);
+        self::assertSame(0, $this->service()->eraseTenant($this->tenant, $this->admin)->done);
         self::assertCount(1, $this->store->all());
         self::assertSame([DocumentErased::REASON_TENANT, DocumentErased::REASON_TENANT], array_column($this->events->ofClass(DocumentErased::class), 'reason'));
     }

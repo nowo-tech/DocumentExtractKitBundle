@@ -226,11 +226,11 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         return $cleared;
     }
 
-    public function byActor(ActorId $actor, int $limit): array
+    public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array
     {
         return array_slice(array_values(array_filter(
             $this->rows,
-            static fn (Extraction $e): bool => $e->uploadedBy->value === $actor->value || $e->reviewedBy?->value === $actor->value,
+            static fn (Extraction $e): bool => (!$tenant instanceof TenantId || $e->tenant->value === $tenant->value) && ($e->uploadedBy->value === $actor->value || $e->reviewedBy?->value === $actor->value),
         )), 0, $limit);
     }
 

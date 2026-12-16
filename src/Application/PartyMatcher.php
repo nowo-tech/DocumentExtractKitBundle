@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Application;
 
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
@@ -13,7 +14,9 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
+use function array_filter;
 use function array_slice;
+use function array_values;
 use function usort;
 
 /**
@@ -60,5 +63,25 @@ final readonly class PartyMatcher
         }
 
         return $matches;
+    }
+
+    /**
+     * The candidates without one host record (it was unlinked or erased); roles left empty are dropped.
+     *
+     * @param array<string, list<PartyMatch>> $matches
+     *
+     * @return array<string, list<PartyMatch>>
+     */
+    public static function without(array $matches, SubjectRef $subject): array
+    {
+        $out = [];
+        foreach ($matches as $role => $candidates) {
+            $kept = array_values(array_filter($candidates, static fn (PartyMatch $m): bool => !$m->subject->equals($subject)));
+            if ($kept !== []) {
+                $out[$role] = $kept;
+            }
+        }
+
+        return $out;
     }
 }

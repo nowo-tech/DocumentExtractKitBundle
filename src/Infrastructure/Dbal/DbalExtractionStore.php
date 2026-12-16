@@ -210,11 +210,14 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * {@inheritDoc}
      */
-    public function byActor(ActorId $actor, int $limit): array
+    public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array
     {
-        return $this->many($this->select()
-            ->where('uploaded_by = :actor OR reviewed_by = :actor')->setParameter('actor', $actor->value)
-            ->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)));
+        $qb = $this->select()->where('(uploaded_by = :actor OR reviewed_by = :actor)')->setParameter('actor', $actor->value);
+        if ($tenant instanceof TenantId) {
+            $qb->andWhere('tenant = :tenant')->setParameter('tenant', $tenant->value);
+        }
+
+        return $this->many($qb->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)));
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use Closure;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
@@ -38,7 +39,10 @@ use const DATE_ATOM;
  * - a host record (subject): export its documents; erase the documents linked only to it and unlink it from the
  *   others;
  * - a person who is not a host record: find the documents whose parties carry their tax id, IBAN or e-mail;
- * - one document, or a whole tenant (batched): delete records, rows, links and source files.
+ * - one document, or a whole tenant: delete records, rows, links and source files.
+ *
+ * Erasures run in bounded batches until nothing matches and return an {@see ErasureResult}; one with rows remaining
+ * (concurrent changes kept winning) is not complete.
  *
  * Every deletion dispatches {@see DocumentErased} after its commit and is audited.
  */
@@ -47,8 +51,11 @@ final readonly class PersonalData
     /** What an erased actor id becomes. */
     public const ERASED = 'erased';
 
-    /** Extractions handled per call. */
+    /** Extractions handled per batch. */
     public const BATCH = 500;
+
+    /** Batches in a row without progress before an erasure gives up and reports what remains. */
+    public const RETRIES = 3;
 
     /**
      * Collaborators.
@@ -66,11 +73,12 @@ final readonly class PersonalData
     }
 
     /**
-     * The extractions the actor uploaded or reviewed (ids, tenant, type, status, role, dates).
+     * The extractions the actor uploaded or reviewed in the tenant, or in every tenant when `$tenant` is null (ids,
+     * tenant, type, status, role, dates).
      *
      * @return list<array<string, string|null>>
      */
-    public function export(ActorId $actor): array
+    public function export(?TenantId $tenant, ActorId $actor): array
     {
         return array_map(static fn (Extraction $e): array => [
             'document_id'   => $e->id->value,
@@ -79,28 +87,32 @@ final readonly class PersonalData
             'status'        => $e->status->value,
             'uploaded'      => $e->uploadedBy->value === $actor->value ? $e->createdAt->format(DATE_ATOM) : null,
             'reviewed'      => $e->reviewedBy?->value === $actor->value ? ($e->reviewedAt ?? $e->updatedAt)->format(DATE_ATOM) : null,
-        ], $this->store->byActor($actor, self::BATCH * 20));
+        ], $this->store->byActor($tenant, $actor, self::BATCH * 20));
     }
 
     /**
-     * Replaces the actor's id on every extraction; returns how many were changed. Call again while it returns
-     * {@see self::BATCH} (a concurrent change is retried on the next call).
+     * Replaces the actor's id on every extraction of the tenant (every tenant when `$tenant` is null: an explicit
+     * operator choice); each change is audited.
      */
-    public function eraseActor(ActorId $actor): int
+    public function eraseActor(?TenantId $tenant, ActorId $actor, ActorId $by): ErasureResult
     {
-        $erased  = new ActorId(self::ERASED);
-        $changed = 0;
-        foreach ($this->store->byActor($actor, self::BATCH) as $extraction) {
-            $next = ExtractionChanges::apply($extraction, [
-                'uploadedBy' => $extraction->uploadedBy->value === $actor->value ? $erased : $extraction->uploadedBy,
-                'reviewedBy' => $extraction->reviewedBy?->value === $actor->value ? $erased : $extraction->reviewedBy,
-            ], $this->clock->now());
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
-                ++$changed;
-            }
-        }
+        $erased = new ActorId(self::ERASED);
 
-        return $changed;
+        return $this->drain(
+            fn (): array => $this->store->byActor($tenant, $actor, self::BATCH),
+            function (Extraction $extraction) use ($actor, $erased, $by): bool {
+                $next = ExtractionChanges::apply($extraction, [
+                    'uploadedBy' => $extraction->uploadedBy->value === $actor->value ? $erased : $extraction->uploadedBy,
+                    'reviewedBy' => $extraction->reviewedBy?->value === $actor->value ? $erased : $extraction->reviewedBy,
+                ], $this->clock->now());
+                if (!$this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+                    return false;
+                }
+                $this->audit->record(AuditEntry::ERASE, AuditEntry::OUTCOME_ALLOWED, $extraction->tenant, $by, $extraction->id, 'erase_actor');
+
+                return true;
+            },
+        );
     }
 
     /**
@@ -114,25 +126,28 @@ final readonly class PersonalData
     }
 
     /**
-     * Erases the documents linked only to `$subject` and unlinks it from the others; returns how many documents were
-     * erased or unlinked. Call again while it returns {@see self::BATCH}.
+     * Erases the documents linked only to `$subject` and unlinks it (link and party candidates) from the others.
      */
-    public function eraseSubject(TenantId $tenant, SubjectRef $subject, ActorId $actor): int
+    public function eraseSubject(TenantId $tenant, SubjectRef $subject, ActorId $actor): ErasureResult
     {
-        $done = 0;
-        foreach ($this->store->search($tenant, [], null, $subject, 0, self::BATCH) as $extraction) {
-            if (count($extraction->subjects) <= 1) {
-                $done += $this->erase($extraction, $actor, DocumentErased::REASON_SUBJECT) ? 1 : 0;
-                continue;
-            }
-            $next = ExtractionChanges::apply($extraction, ['subjects' => array_values(array_filter($extraction->subjects, static fn (SubjectRef $s): bool => !$s->equals($subject)))], $this->clock->now());
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+        return $this->drain(
+            fn (): array => $this->store->search($tenant, [], null, $subject, 0, self::BATCH),
+            function (Extraction $extraction) use ($tenant, $subject, $actor): bool {
+                if (count($extraction->subjects) <= 1) {
+                    return $this->erase($extraction, $actor, DocumentErased::REASON_SUBJECT);
+                }
+                $next = ExtractionChanges::apply($extraction, [
+                    'subjects'     => array_values(array_filter($extraction->subjects, static fn (SubjectRef $s): bool => !$s->equals($subject))),
+                    'partyMatches' => PartyMatcher::without($extraction->partyMatches, $subject),
+                ], $this->clock->now());
+                if (!$this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+                    return false;
+                }
                 $this->audit->record(AuditEntry::UNLINK, AuditEntry::OUTCOME_ALLOWED, $tenant, $actor, $extraction->id, 'erase_subject', ['subject_type' => $subject->type, 'subject_id' => $subject->id]);
-                ++$done;
-            }
-        }
 
-        return $done;
+                return true;
+            },
+        );
     }
 
     /**
@@ -157,20 +172,52 @@ final readonly class PersonalData
     }
 
     /**
-     * Deletes up to {@see self::BATCH} extractions of the tenant (organisation deletion); returns how many. Call
-     * again until it returns 0.
+     * Deletes every extraction of the tenant (organisation deletion).
      */
-    public function eraseTenant(TenantId $tenant, ActorId $actor): int
+    public function eraseTenant(TenantId $tenant, ActorId $actor): ErasureResult
     {
-        $done = 0;
-        foreach ($this->store->idsOfTenant($tenant, self::BATCH) as $id) {
-            $extraction = $this->store->find($id);
-            if ($extraction instanceof Extraction && $this->erase($extraction, $actor, DocumentErased::REASON_TENANT)) {
-                ++$done;
+        return $this->drain(
+            function () use ($tenant): array {
+                $out = [];
+                foreach ($this->store->idsOfTenant($tenant, self::BATCH) as $id) {
+                    $extraction = $this->store->find($id);
+                    if ($extraction instanceof Extraction) {
+                        $out[] = $extraction;
+                    }
+                }
+
+                return $out;
+            },
+            fn (Extraction $extraction): bool => $this->erase($extraction, $actor, DocumentErased::REASON_TENANT),
+        );
+    }
+
+    /**
+     * Runs batches until nothing matches. A batch where every row lost a race to a concurrent change is retried up to
+     * {@see self::RETRIES} times; after that the rows still matching are reported as remaining.
+     *
+     * @param Closure(): list<Extraction> $fetch
+     * @param Closure(Extraction): bool $handle
+     */
+    private function drain(Closure $fetch, Closure $handle): ErasureResult
+    {
+        $done  = 0;
+        $stuck = 0;
+        while (true) {
+            $batch = $fetch();
+            if ($batch === []) {
+                return new ErasureResult($done);
+            }
+            $progress = 0;
+            foreach ($batch as $extraction) {
+                $progress += $handle($extraction) ? 1 : 0;
+            }
+            $done += $progress;
+            $stuck = $progress === 0 ? $stuck + 1 : 0;
+            if ($stuck >= self::RETRIES) {
+                return new ErasureResult($done, count($batch));
             }
         }
-
-        return $done;
     }
 
     /**

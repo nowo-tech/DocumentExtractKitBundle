@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command;
 
 use InvalidArgumentException;
+use Nowo\DocumentExtractKitBundle\Application\ErasureResult;
 use Nowo\DocumentExtractKitBundle\Application\PersonalData;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
@@ -56,6 +57,7 @@ final class PersonalDataCommand extends Command
             ->addArgument('scope', InputArgument::REQUIRED, 'actor, subject (type:id), party (tax id, IBAN or e-mail), document (id) or tenant')
             ->addArgument('value', InputArgument::OPTIONAL, 'The actor id, type:id, tax id / IBAN / e-mail or document id')
             ->addOption('erase', null, InputOption::VALUE_NONE, 'Erase instead of exporting (actor, subject, document, tenant)')
+            ->addOption('all-tenants', null, InputOption::VALUE_NONE, 'Actor scope only: every tenant instead of --tenant')
             ->addOption('tenant', null, InputOption::VALUE_REQUIRED, 'Tenant id' . ($this->defaultTenant === null ? ' (required)' : ''), $this->defaultTenant)
             ->addOption('by', null, InputOption::VALUE_REQUIRED, 'Operator recorded in the audit', 'cli');
     }
@@ -74,7 +76,9 @@ final class PersonalDataCommand extends Command
                 throw new InvalidArgumentException('Unknown scope, missing value, or a party cannot be erased (erase its documents).');
             }
             if ($scope === 'actor') {
-                return $this->actor(new ActorId($value), $erase, $output);
+                $all = $input->getOption('all-tenants') === true;
+
+                return $this->actor($all ? null : TenantOption::of($input, $this->defaultTenant), new ActorId($value), $erase, $by, $output);
             }
             $tenant = TenantOption::of($input, $this->defaultTenant);
 
@@ -96,21 +100,15 @@ final class PersonalDataCommand extends Command
     }
 
     /**
-     * Actor scope.
+     * Actor scope (one tenant, or every tenant with --all-tenants).
      */
-    private function actor(ActorId $actor, bool $erase, OutputInterface $output): int
+    private function actor(?TenantId $tenant, ActorId $actor, bool $erase, ActorId $by, OutputInterface $output): int
     {
         if (!$erase) {
-            return $this->print($output, $this->personalData->export($actor));
+            return $this->print($output, $this->personalData->export($tenant, $actor));
         }
-        $total = 0;
-        do {
-            $changed = $this->personalData->eraseActor($actor);
-            $total += $changed;
-        } while ($changed === PersonalData::BATCH);
-        $output->writeln(sprintf('Erased the actor on %d extraction(s).', $total));
 
-        return Command::SUCCESS;
+        return $this->report($output, $this->personalData->eraseActor($tenant, $actor, $by), 'Erased the actor on %d extraction(s).');
     }
 
     /**
@@ -121,12 +119,21 @@ final class PersonalDataCommand extends Command
         if (!$erase) {
             return $this->print($output, $this->personalData->exportSubject($tenant, $subject));
         }
-        $total = 0;
-        do {
-            $done = $this->personalData->eraseSubject($tenant, $subject, $by);
-            $total += $done;
-        } while ($done === PersonalData::BATCH);
-        $output->writeln(sprintf('Erased or unlinked %d document(s).', $total));
+
+        return $this->report($output, $this->personalData->eraseSubject($tenant, $subject, $by), 'Erased or unlinked %d document(s).');
+    }
+
+    /**
+     * Prints an erasure result; rows left make the command fail.
+     */
+    private function report(OutputInterface $output, ErasureResult $result, string $message): int
+    {
+        $output->writeln(sprintf($message, $result->done));
+        if (!$result->isComplete()) {
+            $output->writeln(sprintf('<error>%d document(s) kept changing concurrently and were not erased; run the command again.</error>', $result->remaining));
+
+            return Command::FAILURE;
+        }
 
         return Command::SUCCESS;
     }
@@ -156,14 +163,8 @@ final class PersonalDataCommand extends Command
         if (!$erase) {
             throw new InvalidArgumentException('A tenant can only be erased.');
         }
-        $total = 0;
-        do {
-            $done = $this->personalData->eraseTenant($tenant, $by);
-            $total += $done;
-        } while ($done > 0);
-        $output->writeln(sprintf('Erased %d document(s).', $total));
 
-        return Command::SUCCESS;
+        return $this->report($output, $this->personalData->eraseTenant($tenant, $by), 'Erased %d document(s).');
     }
 
     /**
