@@ -256,6 +256,23 @@ final class ActionPagesTest extends UiTestCase
     }
 
     #[Test]
+    public function aRecordTheActorMayNotLinkCannotBeUnlinked(): void
+    {
+        $this->ui();
+        $this->seed(1, payload: ReviewPagesTest::receipt(), subjects: [new SubjectRef('customer', 'locked')]);
+        $this->login('admin');
+
+        $unlink = $this->get('/document-extract/' . self::docId(1)->value)->filter('[data-testid="document-extract-unlink"]')->first()->form();
+        $this->browser->submit($unlink);
+
+        self::assertSame(403, $this->code());
+        self::assertTrue($this->stored(1)?->hasSubject(new SubjectRef('customer', 'locked')));
+        $denied = $this->audit()->of(AuditEntry::UNLINK);
+        self::assertCount(1, $denied);
+        self::assertSame(AuditEntry::OUTCOME_DENIED, $denied[0]->outcome);
+    }
+
+    #[Test]
     public function aRefusedOrMalformedLinkIsUnprocessable(): void
     {
         $this->ui();
@@ -289,6 +306,7 @@ final class ActionPagesTest extends UiTestCase
         $this->seed(1, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt('10.00'));
         $this->seed(2, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt('20.00'), uploader: 'private');
         $this->seed(3, payload: ReviewPagesTest::receipt('30.00'));
+        $this->seed(4, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt('40.00'), uploader: 'hidden');
         $this->login('admin');
 
         $this->get('/document-extract/export/receipt.json');
@@ -300,6 +318,7 @@ final class ActionPagesTest extends UiTestCase
         self::assertStringContainsString('10.00', $content);
         self::assertStringNotContainsString('20.00', $content);
         self::assertStringNotContainsString('30.00', $content);
+        self::assertStringNotContainsString('40.00', $content, 'export needs View as well as Export');
         self::assertIsArray(json_decode($content, true));
         $exports = $this->audit()->of(AuditEntry::EXPORT);
         self::assertCount(1, $exports);

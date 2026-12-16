@@ -78,6 +78,10 @@ class DocumentExtraction
         public readonly ?string $region,
         #[ORM\Column(name: 'retention', type: 'string', length: 64, nullable: true)]
         public readonly ?string $retention,
+        #[ORM\Column(name: 'remote_skipped', type: 'string', length: 32, nullable: true)]
+        public readonly ?string $remoteSkipped,
+        #[ORM\Column(name: 'remote_retry_after', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $remoteRetryAfter,
         #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
         public readonly DateTimeImmutable $createdAt,
         #[ORM\Column(name: 'updated_at', type: 'datetime_immutable')]

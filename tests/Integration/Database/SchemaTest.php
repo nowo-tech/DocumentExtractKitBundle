@@ -94,7 +94,7 @@ final class SchemaTest extends DatabaseTestCase
     public function theEntitiesAreConstructible(): void
     {
         $at         = new DateTimeImmutable('2026-11-24');
-        $extraction = new DocumentExtraction('id', 't', 'receipt', 'queued', 1, 'ref', 'application/pdf', 1, str_repeat('a', 64), 1, 'alice', null, null, null, null, null, null, null, null, null, 0, null, null, null, null, $at, $at, null, null, null, null, null, null, null);
+        $extraction = new DocumentExtraction('id', 't', 'receipt', 'queued', 1, 'ref', 'application/pdf', 1, str_repeat('a', 64), 1, 'alice', null, null, null, null, null, null, null, null, null, 0, null, null, null, null, null, null, $at, $at, null, null, null, null, null, null, null);
         self::assertSame('alice', $extraction->uploadedBy);
         self::assertSame(2, (new DocumentExtractionLine('id', 2, 't', null, null, null, null, '1.0000'))->lineNo);
         self::assertSame($at, (new DocumentExtractionMovement('id', 1, 't', $at, null, null, null, null, null))->bookingDate);

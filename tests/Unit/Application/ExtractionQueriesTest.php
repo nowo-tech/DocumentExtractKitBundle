@@ -77,6 +77,8 @@ final class ExtractionQueriesTest extends TestCase
         $doc = $this->store->put(Extractions::make(1));
 
         self::assertSame($doc, $this->queries()->get(new TenantId('acme'), $doc->id));
+        self::assertSame($doc, $this->queries()->find(new TenantId('acme'), $doc->id));
+        self::assertNull($this->queries()->find(new TenantId('other'), $doc->id));
         $this->expectException(ExtractionNotFoundException::class);
         $this->queries()->get(new TenantId('other'), $doc->id);
     }

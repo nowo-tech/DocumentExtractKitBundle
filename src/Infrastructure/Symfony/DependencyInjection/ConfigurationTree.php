@@ -28,13 +28,14 @@ final class ConfigurationTree
 
     /** The settings that may be served at runtime, with their default runtime ids. */
     public const RUNTIME = [
-        'remote_daily_calls' => ['key' => 'document_extract.remote_daily_calls'],
-        'remote_daily_pages' => ['key' => 'document_extract.remote_daily_pages'],
-        'max_pages'          => ['key' => 'document_extract.max_pages'],
-        'max_bytes'          => ['key' => 'document_extract.max_bytes'],
-        'retention_days'     => ['key' => 'document_extract.retention_days'],
-        'anthropic_model'    => ['key' => 'document_extract.anthropic_model'],
-        'anthropic_api_key'  => ['key' => 'document_extract.anthropic_api_key'],
+        'remote_daily_calls'     => ['key' => 'document_extract.remote_daily_calls'],
+        'remote_daily_pages'     => ['key' => 'document_extract.remote_daily_pages'],
+        'max_pages'              => ['key' => 'document_extract.max_pages'],
+        'max_bytes'              => ['key' => 'document_extract.max_bytes'],
+        'retention_days'         => ['key' => 'document_extract.retention_days'],
+        'pending_retention_days' => ['key' => 'document_extract.pending_retention_days'],
+        'anthropic_model'        => ['key' => 'document_extract.anthropic_model'],
+        'anthropic_api_key'      => ['key' => 'document_extract.anthropic_api_key'],
     ];
 
     /**
@@ -139,6 +140,7 @@ final class ConfigurationTree
                 ->addDefaultsIfNotSet()
                 ->children()
                     ->scalarNode('days')->info('Days a source file is kept after the review decision or the failure (runtime setting retention_days; 1..3650).')->defaultValue(90)->end()
+                    ->scalarNode('pending_days')->info('Days an extraction may wait for review; then its source file and data are purged and it ends failed (review_expired) (runtime setting pending_retention_days; 1..3650).')->defaultValue(180)->end()
                     ->arrayNode('data_days')
                         ->info('Days the extracted data is kept after the decision, by final status (0 = kept); a tombstone row stays.')
                         ->addDefaultsIfNotSet()

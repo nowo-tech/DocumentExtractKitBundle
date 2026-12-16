@@ -154,7 +154,7 @@ use function sys_get_temp_dir;
  *     intake: array{max_bytes: int|string, max_pages: int|string, max_subjects: int, reuse_duplicates: bool},
  *     storage: array{directory: string, service: string|null, payload_cipher: string|null},
  *     scanner: array{service: string|null, clamd: array{dsn: string|null, connect_timeout: float, read_timeout: int}},
- *     retention: array{days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
+ *     retention: array{days: int|string, pending_days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
  *     routing: array{prefer: string, accept_confidence: float, max_attempts: int, retry_delay: int, processing_lease: int},
  *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int},
  *     messenger: array{enabled: bool, bus: string, transport: string|null},
@@ -182,13 +182,14 @@ final class ServiceDefinitions
 
     /** Runtime-setting types and validators: name => [type, validator arguments or null for a single-line string]. */
     private const RUNTIME_TYPES = [
-        'remote_daily_calls' => [RuntimeSettingType::Int, [0, 100000]],
-        'remote_daily_pages' => [RuntimeSettingType::Int, [0, 1000000]],
-        'max_pages'          => [RuntimeSettingType::Int, [1, 500]],
-        'max_bytes'          => [RuntimeSettingType::Int, [1024, 104857600]],
-        'retention_days'     => [RuntimeSettingType::Int, [1, 3650]],
-        'anthropic_model'    => [RuntimeSettingType::String, null],
-        'anthropic_api_key'  => [RuntimeSettingType::String, null],
+        'remote_daily_calls'     => [RuntimeSettingType::Int, [0, 100000]],
+        'remote_daily_pages'     => [RuntimeSettingType::Int, [0, 1000000]],
+        'max_pages'              => [RuntimeSettingType::Int, [1, 500]],
+        'max_bytes'              => [RuntimeSettingType::Int, [1024, 104857600]],
+        'retention_days'         => [RuntimeSettingType::Int, [1, 3650]],
+        'pending_retention_days' => [RuntimeSettingType::Int, [1, 3650]],
+        'anthropic_model'        => [RuntimeSettingType::String, null],
+        'anthropic_api_key'      => [RuntimeSettingType::String, null],
     ];
 
     /**
@@ -364,13 +365,14 @@ final class ServiceDefinitions
         $p          = self::P;
         $anthropic  = $config['engines']['anthropic'];
         $configured = [
-            'remote_daily_calls' => $config['remote']['daily_calls'],
-            'remote_daily_pages' => $config['remote']['daily_pages'],
-            'max_pages'          => $config['intake']['max_pages'],
-            'max_bytes'          => $config['intake']['max_bytes'],
-            'retention_days'     => $config['retention']['days'],
-            'anthropic_model'    => $anthropic['model'],
-            'anthropic_api_key'  => $anthropic['api_key'],
+            'remote_daily_calls'     => $config['remote']['daily_calls'],
+            'remote_daily_pages'     => $config['remote']['daily_pages'],
+            'max_pages'              => $config['intake']['max_pages'],
+            'max_bytes'              => $config['intake']['max_bytes'],
+            'retention_days'         => $config['retention']['days'],
+            'pending_retention_days' => $config['retention']['pending_days'],
+            'anthropic_model'        => $anthropic['model'],
+            'anthropic_api_key'      => $anthropic['api_key'],
         ];
         $container->setDefinition(ConfiguredConfigProvider::class, new Definition(ConfiguredConfigProvider::class, [
             ...array_values($configured),

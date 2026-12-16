@@ -5,6 +5,7 @@ document_extract:
   max_pages: Maximale Seitenzahl eines Dokuments
   max_bytes: Größter Upload in Bytes
   retention_days: Tage, die eine Quelldatei nach der Entscheidung aufbewahrt wird
+  pending_retention_days: 'Tage, die eine ungeprüfte Extraktion aufbewahrt wird'
   anthropic_model: Claude-Modell
   anthropic_api_key: Claude-API-Schlüssel
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: Die Engine wurde unerwartet beendet.
     unsupported: Die Engine unterstützt diesen Dateityp nicht.
     attempts: 'Alle Versuche sind aufgebraucht; das Dokument wird nicht erneut verarbeitet.'
+    review_expired: 'Niemand hat sie rechtzeitig geprüft; Datei und Daten wurden gelöscht.'
   issue:
     FIELD_MISSING: Ein Pflichtfeld fehlt.
     TAX_ID_INVALID: Die Steuernummer ist ungültig.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Hochgeladen
       duplicate: Duplikat
       duplicate_of: Dieselbe Datei wurde bereits hochgeladen; öffnen Sie das frühere Dokument.
+      duplicate_hidden: 'Dieselbe Datei wurde bereits hochgeladen.'
+      remote: 'Externe Engine'
+      remote_skipped: 'Eine externe Engine wurde übersprungen (%reason%); dieses Ergebnis stammt von einer lokalen Engine.'
+      remote_skipped_until: 'Externe Engine übersprungen (%reason%) bis %date%; dieses Ergebnis stammt von einer lokalen Engine.'
       matched: 'Vorschlag: %role%'
       failure: Grund
       data: Extrahierte Daten

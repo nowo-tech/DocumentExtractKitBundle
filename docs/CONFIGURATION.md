@@ -63,6 +63,7 @@ nowo_document_extract_kit:
             read_timeout: 60            # seconds, 1..600
     retention:
         days: 90                        # source file after the decision or failure; runtime setting retention_days (1..3650)
+        pending_days: 180               # unreviewed documents: source + data purged, then failed (review_expired); runtime setting pending_retention_days (1..3650)
         data_days:                      # extracted data after the decision, by final status (0 = kept)
             approved: 0
             rejected: 90
@@ -159,6 +160,7 @@ a settings screen or to pre-fill the settings.
 | `max_pages` | int (1..500) | `20` | no | no | `intake.max_pages` | `runtime.max_pages` |
 | `max_bytes` | int (1024..104857600) | `20971520` | no | no | `intake.max_bytes` | `runtime.max_bytes` |
 | `retention_days` | int (1..3650) | `90` | no | no | `retention.days` | `runtime.retention_days` |
+| `pending_retention_days` | int (1..3650) | `180` | no | no | `retention.pending_days` | `runtime.pending_retention_days` |
 | `accept_confidence` | float (0..1) | `0.85` | no | no | `routing.accept_confidence` | `settings_provider` only |
 | `csv_delimiter` | string | `,` | no | no | `export.csv_delimiter` | `settings_provider` only |
 | `csv_decimal` | string | `.` | no | no | `export.csv_decimal` | `settings_provider` only |
@@ -202,6 +204,7 @@ nowo_document_extract_kit:
 | `max_pages` | `document_extract.max_pages` |
 | `max_bytes` | `document_extract.max_bytes` |
 | `retention_days` | `document_extract.retention_days` |
+| `pending_retention_days` | `document_extract.pending_retention_days` |
 | `anthropic_model` | `document_extract.anthropic_model` |
 | `anthropic_api_key` | `document_extract.anthropic_api_key` (secret, at most 512 bytes) |
 

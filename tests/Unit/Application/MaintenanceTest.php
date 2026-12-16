@@ -102,6 +102,17 @@ final class MaintenanceTest extends TestCase
         self::assertSame(1, $this->service()->purgeData(0));
     }
 
+    public function testAnUnreviewedDocumentPastItsPendingRetentionEndsFailed(): void
+    {
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::PendingReview, payload: ['total' => '1'], dataPurgeAfter: new DateTimeImmutable('2026-03-01 12:00:00')));
+
+        self::assertSame(1, $this->service()->purgeData());
+
+        $tomb = $this->get(1);
+        self::assertSame([ExtractionStatus::Failed, 'review_expired', []], [$tomb->status, $tomb->failure, $tomb->payload]);
+        self::assertTrue($tomb->isDataPurged());
+    }
+
     public function testPurgesDataLeavingATombstone(): void
     {
         $subjects = [new SubjectRef('client', '1')];

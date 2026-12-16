@@ -33,13 +33,14 @@ final class RuntimeSettingConfigProviderTest extends TestCase
     {
         $key      = 'sk-ant-REDACTED-TEST';
         $provider = $this->provider([
-            'remote_daily_calls' => [RuntimeSettingType::Int, 11],
-            'remote_daily_pages' => [RuntimeSettingType::Int, 22],
-            'max_pages'          => [RuntimeSettingType::Int, 33],
-            'max_bytes'          => [RuntimeSettingType::Int, 4096],
-            'retention_days'     => [RuntimeSettingType::Int, 55],
-            'anthropic_model'    => [RuntimeSettingType::String, 'claude-opus-5-5'],
-            'anthropic_api_key'  => [RuntimeSettingType::String, $key],
+            'remote_daily_calls'     => [RuntimeSettingType::Int, 11],
+            'remote_daily_pages'     => [RuntimeSettingType::Int, 22],
+            'max_pages'              => [RuntimeSettingType::Int, 33],
+            'max_bytes'              => [RuntimeSettingType::Int, 4096],
+            'retention_days'         => [RuntimeSettingType::Int, 55],
+            'pending_retention_days' => [RuntimeSettingType::Int, 66],
+            'anthropic_model'        => [RuntimeSettingType::String, 'claude-opus-5-5'],
+            'anthropic_api_key'      => [RuntimeSettingType::String, $key],
         ]);
 
         self::assertSame(11, $provider->remoteDailyCalls($this->tenant));
@@ -47,6 +48,7 @@ final class RuntimeSettingConfigProviderTest extends TestCase
         self::assertSame(33, $provider->maxPages($this->tenant));
         self::assertSame(4096, $provider->maxBytes($this->tenant));
         self::assertSame(55, $provider->retentionDays($this->tenant));
+        self::assertSame(66, $provider->pendingRetentionDays($this->tenant));
         self::assertSame('claude-opus-5-5', $provider->anthropicModel($this->tenant));
         self::assertSame($key, $provider->anthropicApiKey($this->tenant));
     }

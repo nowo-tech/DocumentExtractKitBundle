@@ -5,6 +5,7 @@ document_extract:
   max_pages: Most pages of a document
   max_bytes: Largest upload in bytes
   retention_days: Days a source file is kept after the decision
+  pending_retention_days: 'Days an unreviewed extraction is kept'
   anthropic_model: Claude model
   anthropic_api_key: Claude API key
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: The engine stopped unexpectedly.
     unsupported: The engine does not support this file type.
     attempts: 'Every attempt was used; the document will not be processed again.'
+    review_expired: 'Nobody reviewed it in time; its file and data were purged.'
   issue:
     FIELD_MISSING: A required field is missing.
     TAX_ID_INVALID: The tax id is not valid.
@@ -162,6 +164,10 @@ document_extract:
       uploaded: Uploaded
       duplicate: Duplicate
       duplicate_of: The same file was uploaded before; open the earlier document.
+      duplicate_hidden: 'The same file was uploaded before.'
+      remote: 'Remote engine'
+      remote_skipped: 'A remote engine was skipped (%reason%); this result comes from a local engine.'
+      remote_skipped_until: 'Remote engine skipped (%reason%) until %date%; this result comes from a local engine.'
       matched: 'Suggested %role%'
       failure: Reason
       data: Extracted data

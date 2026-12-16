@@ -5,6 +5,7 @@ document_extract:
   max_pages: Máximo de páginas de um documento
   max_bytes: Maior carregamento em bytes
   retention_days: Dias em que o ficheiro original é conservado após a decisão
+  pending_retention_days: 'Dias em que uma extração não revista é conservada'
   anthropic_model: Modelo Claude
   anthropic_api_key: Chave de API do Claude
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: O motor parou inesperadamente.
     unsupported: O motor não suporta este tipo de ficheiro.
     attempts: 'Todas as tentativas foram usadas; o documento não voltará a ser processado.'
+    review_expired: 'Ninguém a reviu a tempo; o ficheiro e os dados foram eliminados.'
   issue:
     FIELD_MISSING: Falta um campo obrigatório.
     TAX_ID_INVALID: O NIF não é válido.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Carregado
       duplicate: Duplicado
       duplicate_of: O mesmo ficheiro já foi carregado antes; abra o documento anterior.
+      duplicate_hidden: 'O mesmo ficheiro já foi carregado antes.'
+      remote: 'Motor remoto'
+      remote_skipped: 'Um motor remoto foi ignorado (%reason%); este resultado vem de um motor local.'
+      remote_skipped_until: 'Motor remoto ignorado (%reason%) até %date%; este resultado vem de um motor local.'
       matched: 'Sugerido: %role%'
       failure: Motivo
       data: Dados extraídos

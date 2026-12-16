@@ -34,6 +34,9 @@ final readonly class Extraction
      * @param DateTimeImmutable|null $dataPurgedAt when the extracted data was purged (the row stays as a tombstone)
      * @param string|null $region data region of the engine that read it (remote engines)
      * @param string|null $retention data retention of the engine that read it (remote engines)
+     * @param string|null $remoteSkipped why a remote engine was skipped although a local result needed review (budget
+     *                                   cap reason); null when no remote engine was refused
+     * @param DateTimeImmutable|null $remoteRetryAfter when that cap frees up, when the refusal said so
      */
     public function __construct(
         public DocumentId $id,
@@ -67,6 +70,8 @@ final readonly class Extraction
         public ?DateTimeImmutable $dataPurgedAt = null,
         public ?string $region = null,
         public ?string $retention = null,
+        public ?string $remoteSkipped = null,
+        public ?DateTimeImmutable $remoteRetryAfter = null,
     ) {
     }
 

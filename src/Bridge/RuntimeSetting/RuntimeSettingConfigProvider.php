@@ -72,6 +72,14 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     /**
      * {@inheritDoc}
      */
+    public function pendingRetentionDays(TenantId $tenant): int
+    {
+        return $this->int('pending_retention_days');
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int
     {
         return $this->configured->dataRetentionDays($tenant, $documentType, $status);

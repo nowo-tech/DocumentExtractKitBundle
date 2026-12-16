@@ -58,6 +58,14 @@ final readonly class ExtractionQueries
     }
 
     /**
+     * An extraction of the tenant, or null.
+     */
+    public function find(TenantId $tenant, DocumentId $id): ?Extraction
+    {
+        return $this->store->findForTenant($tenant, $id);
+    }
+
+    /**
      * A readable stream of the source file of an extraction (not after retention purged it); the caller closes it.
      *
      * @throws ExtractionNotFoundException

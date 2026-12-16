@@ -45,6 +45,12 @@ interface DocumentExtractKitConfigProviderInterface
     public function retentionDays(TenantId $tenant): int;
 
     /**
+     * Days an extraction may wait for review: after that its source file and extracted data are purged and it ends
+     * `failed` (`review_expired`).
+     */
+    public function pendingRetentionDays(TenantId $tenant): int;
+
+    /**
      * Days the extracted data is kept after the decision, by document type and final status (0 = kept).
      */
     public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int;

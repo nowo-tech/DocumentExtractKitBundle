@@ -89,6 +89,7 @@ final class SettingsTest extends TestCase
         self::assertSame(20, $settings->maxPages($this->tenant));
         self::assertSame(20971520, $settings->maxBytes($this->tenant));
         self::assertSame(90, $settings->retentionDays($this->tenant));
+        self::assertSame(180, $settings->pendingRetentionDays($this->tenant));
         self::assertSame(0, $settings->dataRetentionDays($this->tenant, 'fake', ExtractionStatus::Failed));
         self::assertSame(Settings::DEFAULT_ACCEPT, $settings->acceptConfidence($this->tenant));
         self::assertSame(Settings::DEFAULT_MODEL, $settings->anthropicModel($this->tenant));
@@ -99,7 +100,7 @@ final class SettingsTest extends TestCase
 
     public function testPurgeDates(): void
     {
-        $provider                                       = new FakeConfigProvider(retentionDays: 30);
+        $provider                                       = new FakeConfigProvider(retentionDays: 30, pendingRetentionDays: 5000);
         $provider->dataRetentionByType['fake:rejected'] = 7;
         $settings                                       = new Settings($provider);
         $at                                             = new DateTimeImmutable('2026-01-01 10:00:00');
@@ -107,6 +108,7 @@ final class SettingsTest extends TestCase
         self::assertSame('2026-01-31 10:00:00', $settings->sourcePurgeAfter($this->tenant, $at)->format('Y-m-d H:i:s'));
         self::assertSame('2026-01-08 10:00:00', $settings->dataPurgeAfter($this->tenant, 'fake', ExtractionStatus::Rejected, $at)?->format('Y-m-d H:i:s'));
         self::assertNull($settings->dataPurgeAfter($this->tenant, 'fake', ExtractionStatus::Approved, $at));
+        self::assertSame('2035-12-30 10:00:00', $settings->reviewExpiresAfter($this->tenant, $at)->format('Y-m-d H:i:s'), 'clamped to 3650 days');
     }
 
     /**

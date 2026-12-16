@@ -7,6 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Application;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\InvalidReviewDataException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\StaleExtractionException;
@@ -164,9 +165,10 @@ final readonly class ReviewService
     }
 
     /**
-     * Unlinks the extraction from a host record (versioned). Unlinking a record that is not linked changes nothing.
+     * Unlinks the extraction from a host record (versioned) and drops the record from the party candidates. Unlinking
+     * a record that is not linked changes nothing. The actor must be allowed to link that record (the same right).
      *
-     * @throws ExtractionNotFoundException|StaleExtractionException
+     * @throws AccessDeniedException|ExtractionNotFoundException|StaleExtractionException
      */
     public function unlinkSubject(TenantId $tenant, DocumentId $id, int $version, ActorId $actor, SubjectRef $subject): Extraction
     {
@@ -174,7 +176,15 @@ final readonly class ReviewService
         if (!$current->hasSubject($subject)) {
             return $current;
         }
-        $next = ExtractionChanges::apply($current, ['subjects' => array_values(array_filter($current->subjects, static fn (SubjectRef $s): bool => !$s->equals($subject)))], $this->clock->now());
+        if (!$this->subjects->canLink($actor, $tenant, $subject)) {
+            $this->audit->record(AuditEntry::UNLINK, AuditEntry::OUTCOME_DENIED, $tenant, $actor, $id, 'subject', ['subject_type' => $subject->type]);
+
+            throw new AccessDeniedException();
+        }
+        $next = ExtractionChanges::apply($current, [
+            'subjects'     => array_values(array_filter($current->subjects, static fn (SubjectRef $s): bool => !$s->equals($subject))),
+            'partyMatches' => PartyMatcher::without($current->partyMatches, $subject),
+        ], $this->clock->now());
         $this->save($next, $current->version);
         $this->audit->record(AuditEntry::UNLINK, AuditEntry::OUTCOME_ALLOWED, $tenant, $actor, $id, null, ['subject_type' => $subject->type, 'subject_id' => $subject->id]);
 

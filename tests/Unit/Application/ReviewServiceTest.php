@@ -12,6 +12,7 @@ use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\InvalidReviewDataException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\StaleExtractionException;
@@ -38,6 +39,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Throwable;
 
+use function array_keys;
 use function str_repeat;
 
 /**
@@ -306,6 +308,31 @@ final class ReviewServiceTest extends TestCase
         self::assertSame([['type' => 'client', 'id' => '2']], SubjectRef::listToArray($next->subjects));
         self::assertSame(['unlink:allowed'], $this->audit->summary());
         self::assertSame(['subject_type' => 'client', 'subject_id' => '1'], $this->audit->entries[0]->context);
+    }
+
+    public function testUnlinkingDropsTheRecordFromThePartyCandidates(): void
+    {
+        $one = new SubjectRef('client', '1');
+        $two = new SubjectRef('client', '2');
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::PendingReview, version: 3, subjects: [$one], partyMatches: ['vendor' => [new PartyMatch($one, 0.9, PartyMatch::TAX_ID_EXACT), new PartyMatch($two, 0.4, PartyMatch::NAME_SIMILAR)], 'customer' => [new PartyMatch($one, 0.9, PartyMatch::EMAIL_EXACT)]]));
+
+        $next = $this->service()->unlinkSubject($this->tenant, SequentialIdGenerator::id(1), 3, $this->bob, $one);
+
+        self::assertSame(['vendor'], array_keys($next->partyMatches));
+        self::assertCount(1, $next->partyMatches['vendor']);
+        self::assertTrue($next->partyMatches['vendor'][0]->subject->equals($two));
+    }
+
+    public function testRefusesToUnlinkARecordTheActorMayNotLink(): void
+    {
+        $secret = new SubjectRef('client', 'secret');
+        $this->seed(subjects: [$secret]);
+        $this->access->deny($secret);
+
+        $this->assertThrows(AccessDeniedException::class, fn (): Extraction => $this->service()->unlinkSubject($this->tenant, SequentialIdGenerator::id(1), 3, $this->bob, $secret));
+        self::assertSame(['unlink:denied'], $this->audit->summary());
+        self::assertSame(['subject', ['subject_type' => 'client']], [$this->audit->entries[0]->reason, $this->audit->entries[0]->context]);
+        self::assertSame([], $this->store->updates);
     }
 
     public function testUnlinkingASubjectThatIsNotLinkedChangesNothing(): void

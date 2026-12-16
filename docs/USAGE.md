@@ -559,6 +559,7 @@ final readonly class OrganisationSettings implements DocumentExtractKitConfigPro
     public function maxPages(TenantId $tenant): int { return 20; }
     public function maxBytes(TenantId $tenant): int { return 20 * 1024 * 1024; }
     public function retentionDays(TenantId $tenant): int { return 90; }
+    public function pendingRetentionDays(TenantId $tenant): int { return 180; }
     public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int
     {
         return $status === ExtractionStatus::Approved ? 0 : 90;
@@ -678,7 +679,7 @@ Multi-tenant hosts (`tenant.required`) pass `--tenant` to every command that has
 | `nowo:document-extract:engines` | `--tenant` | The engines in cascade order: kind, availability, host-metered, region, retention |
 | `nowo:document-extract:settings` | `--tenant` | Every setting with its type, default and effective value (a secret shows only whether it is set) |
 | `nowo:document-extract:export` | `type`, `format=json`, `--table=header`, `--tenant`, `--output` (`-o`) | Export approved extractions |
-| `nowo:document-extract:personal-data` | `scope` (`actor`, `subject`, `party`, `document`, `tenant`), `value`, `--erase`, `--tenant`, `--by=cli` | Export or erase personal data |
+| `nowo:document-extract:personal-data` | `scope` (`actor`, `subject`, `party`, `document`, `tenant`), `value`, `--erase`, `--tenant`, `--all-tenants` (actor only), `--by=cli` | Export or erase personal data (exit 1 when rows remain) |
 
 ```bash
 bin/console nowo:document-extract:intake var/in/ticket.jpg --type=receipt --subject=expense:42
@@ -692,14 +693,14 @@ bin/console nowo:document-extract:maintain        # cron / Scheduler, e.g. every
 
 | Call | Scope |
 | --- | --- |
-| `export(ActorId)` / `eraseActor(ActorId)` | Extractions an actor uploaded or reviewed; erasure replaces the actor id with `erased` |
+| `export(?TenantId, ActorId)` / `eraseActor(?TenantId, ActorId, ActorId $by)` | Extractions an actor uploaded or reviewed in the tenant (`null`: every tenant, an explicit operator choice); erasure replaces the actor id with `erased` |
 | `exportSubject(TenantId, SubjectRef)` / `eraseSubject(TenantId, SubjectRef, ActorId $by)` | Documents linked to one of your records: erased when linked only to it, else unlinked |
 | `findByPartyKey(TenantId, string)` | Documents whose parties carry that tax id, IBAN or e-mail (matched by hash) |
 | `eraseDocument(TenantId, DocumentId, ActorId $by)` | One extraction and its source file |
 | `eraseTenant(TenantId, ActorId $by)` | Every extraction of a tenant (organisation deletion) |
 
-The erase calls work in batches of `PersonalData::BATCH`: call again while they return that number (`eraseTenant`:
-until 0). Each erased extraction dispatches `DocumentErased`, so you drop your own links to it. From the console:
+The erase calls return an `ErasureResult` (`done`, `remaining`, `isComplete()`): they loop in bounded batches of
+`PersonalData::BATCH` until nothing matches, and report rows that kept changing concurrently as `remaining`. Each erased extraction dispatches `DocumentErased`, so you drop your own links to it. From the console:
 
 ```bash
 bin/console nowo:document-extract:personal-data subject customer:77 --erase --by=dpo

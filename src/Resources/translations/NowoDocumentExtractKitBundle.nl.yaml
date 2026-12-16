@@ -5,6 +5,7 @@ document_extract:
   max_pages: Maximaal aantal pagina's van een document
   max_bytes: Grootste upload in bytes
   retention_days: Dagen dat een bronbestand na de beslissing bewaard blijft
+  pending_retention_days: 'Dagen dat een niet-beoordeelde extractie bewaard blijft'
   anthropic_model: Claude-model
   anthropic_api_key: Claude-API-sleutel
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: De engine stopte onverwacht.
     unsupported: De engine ondersteunt dit bestandstype niet.
     attempts: 'Alle pogingen zijn gebruikt; het document wordt niet opnieuw verwerkt.'
+    review_expired: 'Niemand heeft haar op tijd beoordeeld; bestand en gegevens zijn verwijderd.'
   issue:
     FIELD_MISSING: Een verplicht veld ontbreekt.
     TAX_ID_INVALID: Het fiscaal nummer is ongeldig.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Geüpload
       duplicate: Duplicaat
       duplicate_of: Hetzelfde bestand is eerder geüpload; open het eerdere document.
+      duplicate_hidden: 'Hetzelfde bestand is eerder geüpload.'
+      remote: 'Externe engine'
+      remote_skipped: 'Een externe engine is overgeslagen (%reason%); dit resultaat komt van een lokale engine.'
+      remote_skipped_until: 'Externe engine overgeslagen (%reason%) tot %date%; dit resultaat komt van een lokale engine.'
       matched: 'Voorgesteld: %role%'
       failure: Reden
       data: Geëxtraheerde gegevens

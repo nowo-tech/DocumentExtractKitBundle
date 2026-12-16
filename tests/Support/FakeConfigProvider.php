@@ -34,6 +34,7 @@ final class FakeConfigProvider implements DocumentExtractKitConfigProviderInterf
         public int $maxPages = 20,
         public int $maxBytes = 20971520,
         public int $retentionDays = 90,
+        public int $pendingRetentionDays = 180,
         public int $dataRetentionDays = 0,
         public float $acceptConfidence = 0.85,
         public string $csvDelimiter = ',',
@@ -76,6 +77,13 @@ final class FakeConfigProvider implements DocumentExtractKitConfigProviderInterf
         $this->check();
 
         return $this->retentionDays;
+    }
+
+    public function pendingRetentionDays(TenantId $tenant): int
+    {
+        $this->check();
+
+        return $this->pendingRetentionDays;
     }
 
     public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int

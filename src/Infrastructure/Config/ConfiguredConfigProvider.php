@@ -24,6 +24,7 @@ final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfi
         private int $maxPages = 20,
         private int $maxBytes = 20971520,
         private int $retentionDays = 90,
+        private int $pendingRetentionDays = 180,
         private string $anthropicModel = 'claude-haiku-5-5',
         #[SensitiveParameter]
         private ?string $anthropicApiKey = null,
@@ -72,6 +73,14 @@ final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfi
     public function retentionDays(TenantId $tenant): int
     {
         return $this->retentionDays;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function pendingRetentionDays(TenantId $tenant): int
+    {
+        return $this->pendingRetentionDays;
     }
 
     /**

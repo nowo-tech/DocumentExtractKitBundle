@@ -5,6 +5,7 @@ document_extract:
   max_pages: Dokumentu baten orri kopuru gehienekoa
   max_bytes: Igoera handiena byteetan
   retention_days: Erabakiaren ondoren jatorrizko fitxategia gordetzen den egun kopurua
+  pending_retention_days: 'Berrikusi gabeko erauzketa gordetzen den egunak'
   anthropic_model: Claude eredua
   anthropic_api_key: Claude-ren API gakoa
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: Motorra ustekabean gelditu da.
     unsupported: Motorrak ez du fitxategi mota hau onartzen.
     attempts: 'Saiakera guztiak erabili dira; dokumentua ez da berriro prozesatuko.'
+    review_expired: 'Inork ez zuen garaiz berrikusi; fitxategia eta datuak garbitu dira.'
   issue:
     FIELD_MISSING: Derrigorrezko eremu bat falta da.
     TAX_ID_INVALID: IFZ ez da baliozkoa.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Igota
       duplicate: Bikoiztua
       duplicate_of: Fitxategi bera lehenago igo zen; ireki aurreko dokumentua.
+      duplicate_hidden: 'Fitxategi bera lehenago igo zen.'
+      remote: 'Urruneko motorra'
+      remote_skipped: 'Urruneko motor bat saltatu da (%reason%); emaitza hau tokiko motor batena da.'
+      remote_skipped_until: 'Urruneko motorra saltatuta (%reason%) %date% arte; emaitza hau tokiko motor batena da.'
       matched: 'Iradokita: %role%'
       failure: Arrazoia
       data: Erauzitako datuak

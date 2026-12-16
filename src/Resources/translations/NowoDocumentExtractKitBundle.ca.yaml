@@ -5,6 +5,7 @@ document_extract:
   max_pages: Màxim de pàgines d'un document
   max_bytes: Pujada més gran en bytes
   retention_days: Dies que es conserva el fitxer original després de la decisió
+  pending_retention_days: 'Dies que es conserva una extracció sense revisar'
   anthropic_model: Model de Claude
   anthropic_api_key: Clau d'API de Claude
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: El motor s'ha aturat inesperadament.
     unsupported: El motor no admet aquest tipus de fitxer.
     attempts: 'S''han esgotat tots els intents; el document no es tornarà a processar.'
+    review_expired: 'Ningú no la va revisar a temps; se''n van purgar el fitxer i les dades.'
   issue:
     FIELD_MISSING: Falta un camp obligatori.
     TAX_ID_INVALID: El NIF no és vàlid.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Pujat
       duplicate: Duplicat
       duplicate_of: El mateix fitxer es va pujar abans; obre el document anterior.
+      duplicate_hidden: 'El mateix fitxer es va pujar abans.'
+      remote: 'Motor remot'
+      remote_skipped: 'S''ha omès un motor remot (%reason%); aquest resultat ve d''un motor local.'
+      remote_skipped_until: 'Motor remot omès (%reason%) fins a %date%; aquest resultat ve d''un motor local.'
       matched: 'Suggerit: %role%'
       failure: Motiu
       data: Dades extretes

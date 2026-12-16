@@ -29,12 +29,13 @@ final readonly class Settings
 {
     /** Bounds of each integer setting: [min, max, fallback]. */
     public const BOUNDS = [
-        'remote_daily_calls'  => [0, 100000, 0],
-        'remote_daily_pages'  => [0, 1000000, 0],
-        'max_pages'           => [1, 500, 20],
-        'max_bytes'           => [1024, 104857600, 20971520],
-        'retention_days'      => [1, 3650, 90],
-        'data_retention_days' => [0, 36500, 0],
+        'remote_daily_calls'     => [0, 100000, 0],
+        'remote_daily_pages'     => [0, 1000000, 0],
+        'max_pages'              => [1, 500, 20],
+        'max_bytes'              => [1024, 104857600, 20971520],
+        'retention_days'         => [1, 3650, 90],
+        'pending_retention_days' => [1, 3650, 180],
+        'data_retention_days'    => [0, 36500, 0],
     ];
 
     /** Default model of the Anthropic engine. */
@@ -107,6 +108,22 @@ final readonly class Settings
     public function retentionDays(TenantId $tenant): int
     {
         return $this->int('retention_days', fn (): int => $this->provider->retentionDays($tenant));
+    }
+
+    /**
+     * Days an extraction may wait for review (180 when the provider fails).
+     */
+    public function pendingRetentionDays(TenantId $tenant): int
+    {
+        return $this->int('pending_retention_days', fn (): int => $this->provider->pendingRetentionDays($tenant));
+    }
+
+    /**
+     * When an extraction that reached review at `$at` expires unreviewed (source file and data purged).
+     */
+    public function reviewExpiresAfter(TenantId $tenant, DateTimeImmutable $at): DateTimeImmutable
+    {
+        return $at->add(new DateInterval('P' . $this->pendingRetentionDays($tenant) . 'D'));
     }
 
     /**

@@ -41,6 +41,8 @@
         <field name="idempotencyKey" type="string" column="idempotency_key" length="64" nullable="true"/>
         <field name="region" type="string" column="region" length="32" nullable="true"/>
         <field name="retention" type="string" column="retention" length="64" nullable="true"/>
+        <field name="remoteSkipped" type="string" column="remote_skipped" length="32" nullable="true"/>
+        <field name="remoteRetryAfter" type="datetime_immutable" column="remote_retry_after" nullable="true"/>
         <field name="createdAt" type="datetime_immutable" column="created_at"/>
         <field name="updatedAt" type="datetime_immutable" column="updated_at"/>
         <field name="reviewedAt" type="datetime_immutable" column="reviewed_at" nullable="true"/>

@@ -19,7 +19,7 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   WebP, GIF, TIFF, plain text, CSV, XML), size, page and subject caps per tenant, mandatory malware scan (clamd by
   default, fail closed) before the file is stored, private source store (filesystem by default, or a host
   `SourceFileStoreInterface`). An optional `idempotencyKey` (same tenant and uploader, 24 h) returns the first
-  extraction to a retried upload; a same-file upload gets a new extraction marked `duplicateOf` (or reuses the
+  extraction to a retried upload (an expired key not swept yet is freed for the new upload); a same-file upload gets a new extraction marked `duplicateOf` (or reuses the
   uploader's own earlier one for the same records with `intake.reuse_duplicates`).
 - **Engines** (`DocumentExtractorInterface`, tag `nowo_document_extract_kit.extractor`, autoconfigured;
   `AbstractDocumentExtractor` base class):
@@ -61,12 +61,19 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
 - **Budget guard** `ExtractionBudgetGuardInterface` (the request carries tenant, document, actor, subjects, engine, kind, the engine's `model()`, pages and estimated tokens): `reserve(BudgetRequest)` → `BudgetDecision` (granted, reason,
   `retryAfter`, `reservationId`), `settle()` and `release()`. Default DBAL guard: remote calls and pages per tenant
   and UTC day. A denial (or an engine's `EngineBudgetExceededException`) defers the document until `retryAfter`
-  without spending an attempt.
+  without spending an attempt; when a local result already exists the document goes to review and keeps the reason
+  (`remoteSkipped`, `remoteRetryAfter`), shown as a neutral note on the review page and audited as `remote_call`
+  denied. The processing claim is renewed atomically before every remote (paid) call: a run whose lease expired and
+  whose document was claimed again stops before the call.
 - **Maintenance** (`nowo:document-extract:maintain`): purge source files and extracted data past retention (a
   tombstone row stays), re-queue waiting documents, due budget deferrals and expired processing leases, forget
-  day-old idempotency keys.
+  day-old idempotency keys. A document nobody reviews within `retention.pending_days` (per tenant, default 180) has
+  its source and data purged and ends `failed` (`review_expired`).
 - **GDPR** (`PersonalData`, `nowo:document-extract:personal-data`): export / erase by actor, by host record
-  (subject), search by party key (tax id, IBAN or e-mail), erase one document or a whole tenant.
+  (subject), search by party key (tax id, IBAN or e-mail), erase one document or a whole tenant. Erasures run in
+  bounded batches until nothing matches (lost version races retried, `ErasureResult` with what remains); actor
+  erasure is per tenant (`--all-tenants` in the console) and audited per document; unlinking or erasing a record
+  also drops it from the party candidates.
 - **Audit**: `DocumentExtractAuditSinkInterface` with a PSR-3 log sink and an AuditKit bridge (used automatically
   when the recorder exists): uploads (allowed / refused with reason), source views, corrections (field names only),
   approve, reject, link, unlink, exports (count, format), erasures, remote calls (allowed / denied with reason).
@@ -77,7 +84,9 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   instead of using `tenant.default`; console commands take `--tenant`.
 - **Access**: `AccessCheckerInterface::can(actor, tenant, action, ?document)` with the actions `view`, `upload`,
   `review`, `approve`, `link`, `erase`, `export`; default role checker (`security.access_roles`,
-  `security.review_roles`); `SubjectAccessInterface::canLink()` at intake and on link.
+  `security.review_roles`); `SubjectAccessInterface::canLink()` at intake, on link and on unlink (403 + audit). The
+  review page links a duplicate's earlier upload only when the viewer may view it; exports need `view` and `export`
+  on each document.
 - **Payload encryption** (optional `PayloadCipherInterface`, `storage.payload_cipher`) of the extracted data at rest.
 - **Commands**: `nowo:document-extract:{intake,process,maintain,engines,settings,export,personal-data}`.
 - **Error codes**: `DOCX_001` intake refused (reasons `type`, `size`, `pages`, `empty`, `infected`, `scan_failed`,

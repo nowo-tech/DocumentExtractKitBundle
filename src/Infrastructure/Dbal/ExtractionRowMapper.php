@@ -101,6 +101,8 @@ final readonly class ExtractionRowMapper
             'idempotency_key'    => $e->idempotencyKey,
             'region'             => $e->region,
             'retention'          => $e->retention,
+            'remote_skipped'     => $e->remoteSkipped,
+            'remote_retry_after' => self::nullableDate($e->remoteRetryAfter),
             'created_at'         => self::date($e->createdAt),
             'updated_at'         => self::date($e->updatedAt),
             'reviewed_at'        => self::nullableDate($e->reviewedAt),
@@ -196,6 +198,8 @@ final readonly class ExtractionRowMapper
             self::optionalDate($row, 'data_purged_at'),
             self::nullable($row, 'region'),
             self::nullable($row, 'retention'),
+            self::nullable($row, 'remote_skipped'),
+            self::optionalDate($row, 'remote_retry_after'),
         );
     }
 

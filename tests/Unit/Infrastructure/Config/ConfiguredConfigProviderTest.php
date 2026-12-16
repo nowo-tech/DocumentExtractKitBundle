@@ -37,7 +37,7 @@ final class ConfiguredConfigProviderTest extends TestCase
     public function testConfiguredValuesAreReturnedForEveryTenant(): void
     {
         $key      = 'sk-ant-REDACTED-TEST';
-        $provider = new ConfiguredConfigProvider(5, 50, 8, 2048, 30, 'model-x', $key, ['approved' => 365, 'failed' => 7], 0.9, ';', ',');
+        $provider = new ConfiguredConfigProvider(5, 50, 8, 2048, 30, 45, 'model-x', $key, ['approved' => 365, 'failed' => 7], 0.9, ';', ',');
 
         foreach ([new TenantId('acme'), new TenantId('globex')] as $tenant) {
             self::assertSame(5, $provider->remoteDailyCalls($tenant));
@@ -45,6 +45,7 @@ final class ConfiguredConfigProviderTest extends TestCase
             self::assertSame(8, $provider->maxPages($tenant));
             self::assertSame(2048, $provider->maxBytes($tenant));
             self::assertSame(30, $provider->retentionDays($tenant));
+            self::assertSame(45, $provider->pendingRetentionDays($tenant));
             self::assertSame(0.9, $provider->acceptConfidence($tenant));
             self::assertSame(';', $provider->csvDelimiter($tenant));
             self::assertSame(',', $provider->csvDecimal($tenant));

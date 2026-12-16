@@ -157,6 +157,7 @@ final class ReviewPagesTest extends UiTestCase
             'partyMatches'    => ['merchant' => [new PartyMatch(new SubjectRef('supplier', '3'), 0.98, PartyMatch::TAX_ID_EXACT), new PartyMatch(new SubjectRef('supplier', 'hidden'), 0.5, PartyMatch::NAME_SIMILAR)], 'customer' => [new PartyMatch(new SubjectRef('secret', '1'), 0.9, PartyMatch::EMAIL_EXACT)]],
             'duplicateOf'     => self::docId(9),
         ]);
+        $this->seed(9);
         $this->login('admin');
 
         $crawler = $this->get('/document-extract/' . self::docId(1)->value);
@@ -180,6 +181,41 @@ final class ReviewPagesTest extends UiTestCase
         self::assertCount(1, $crawler->filter('[data-testid="document-extract-reject"]'));
         self::assertGreaterThan(3, $crawler->filter('[data-testid="document-extract-field"]')->count());
         self::assertCount(1, $crawler->filter('iframe'));
+    }
+
+    #[Test]
+    public function anEarlierUploadTheViewerMayNotSeeIsANoticeWithoutLink(): void
+    {
+        $this->ui(['security' => ['access_checker' => 'test.access_checker']]);
+        $this->seed(9, uploader: 'private');
+        $this->seed(1, payload: self::receipt(), extra: ['duplicateOf' => self::docId(9)]);
+        $this->seed(2, payload: self::receipt(), extra: ['duplicateOf' => self::docId(8)]);
+        $this->login('admin');
+
+        foreach ([1, 2] as $n) {
+            $crawler = $this->get('/document-extract/' . self::docId($n)->value);
+            self::assertSame(200, $this->code());
+            $notice = $crawler->filter('[data-testid="document-extract-duplicate"]');
+            self::assertCount(1, $notice);
+            self::assertCount(0, $notice->filter('a'));
+            self::assertStringContainsString('The same file was uploaded before.', $notice->text());
+            self::assertStringNotContainsString(self::docId(9)->value, $this->body());
+            self::assertStringNotContainsString(self::docId(8)->value, $this->body());
+        }
+    }
+
+    #[Test]
+    public function aSkippedRemoteEngineIsANeutralNote(): void
+    {
+        $this->ui();
+        $this->seed(1, payload: self::receipt(), extra: ['remoteSkipped' => 'daily_calls', 'remoteRetryAfter' => new DateTimeImmutable('2026-07-01 00:00:00')]);
+        $this->seed(2, payload: self::receipt(), extra: ['remoteSkipped' => 'host_cap']);
+        $this->login('admin');
+
+        $note = $this->get('/document-extract/' . self::docId(1)->value)->filter('[data-testid="document-extract-remote-skipped"]');
+        self::assertStringContainsString('Remote engine skipped (daily_calls) until 2026-07-01 00:00', $note->text());
+        $note = $this->get('/document-extract/' . self::docId(2)->value)->filter('[data-testid="document-extract-remote-skipped"]');
+        self::assertStringContainsString('A remote engine was skipped (host_cap)', $note->text());
     }
 
     #[Test]

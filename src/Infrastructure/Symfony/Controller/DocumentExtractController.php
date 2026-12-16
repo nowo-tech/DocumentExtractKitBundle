@@ -14,6 +14,7 @@ use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException as DomainAccessDenied;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\DocumentExtractKitException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExportRefusedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
@@ -56,6 +57,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
@@ -336,7 +338,7 @@ final readonly class DocumentExtractController
             }
             $exports = $this->exports;
             $audit   = $this->audit;
-            $visible = fn (Extraction $e): bool => $this->guard->may($actor, $tenant, DocumentAction::Export, $e);
+            $visible = fn (Extraction $e): bool => $this->guard->may($actor, $tenant, DocumentAction::View, $e) && $this->guard->may($actor, $tenant, DocumentAction::Export, $e);
 
             return new StreamedResponse(static function () use ($exports, $audit, $actor, $tenant, $type, $format, $table, $subject, $visible): void {
                 $out = fopen('php://output', 'w');
@@ -449,7 +451,11 @@ final readonly class DocumentExtractController
             new DetailItem($this->label('document_extract.ui.show.uploaded'), $extraction->createdAt->format('Y-m-d H:i')),
         ];
         if ($extraction->duplicateOf instanceof DocumentId) {
-            $items[] = new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_of'), $this->url('show', ['id' => $extraction->duplicateOf->value]), 'warning', ['data-testid' => 'document-extract-duplicate']);
+            // Link the earlier upload only when the viewer may see it; else a neutral notice without its id.
+            $earlier = $this->queries->find($tenant, $extraction->duplicateOf);
+            $items[] = $earlier instanceof Extraction && $this->guard->may($actor, $tenant, DocumentAction::View, $earlier)
+                ? new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_of'), $this->url('show', ['id' => $earlier->id->value]), 'warning', ['data-testid' => 'document-extract-duplicate'])
+                : new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_hidden'), badge: 'neutral', attributes: ['data-testid' => 'document-extract-duplicate']);
         }
         foreach ($extraction->partyMatches as $role => $candidates) {
             $labels = [];
@@ -462,6 +468,12 @@ final readonly class DocumentExtractController
             if ($labels !== []) {
                 $items[] = new DetailItem($this->label('document_extract.ui.show.matched', ['%role%' => $this->trans('document_extract.role.' . $role)]), implode(' · ', $labels), attributes: ['data-testid' => 'document-extract-match-' . $role]);
             }
+        }
+        if ($extraction->remoteSkipped !== null) {
+            // A neutral note: the local result is shown, a capped remote engine was not called.
+            $items[] = new DetailItem($this->label('document_extract.ui.show.remote'), $extraction->remoteRetryAfter instanceof DateTimeImmutable
+                ? $this->trans('document_extract.ui.show.remote_skipped_until', ['%reason%' => $extraction->remoteSkipped, '%date%' => $extraction->remoteRetryAfter->format('Y-m-d H:i')])
+                : $this->trans('document_extract.ui.show.remote_skipped', ['%reason%' => $extraction->remoteSkipped]), badge: 'neutral', attributes: ['data-testid' => 'document-extract-remote-skipped']);
         }
         if ($extraction->failure !== null) {
             $items[] = new DetailItem($this->label('document_extract.ui.show.failure'), $this->trans('document_extract.failure.' . $extraction->failure) . ($extraction->retryAfter instanceof DateTimeImmutable ? ' — ' . $extraction->retryAfter->format('Y-m-d H:i') : ''));
@@ -543,6 +555,8 @@ final readonly class DocumentExtractController
             return $page();
         } catch (ExtractionNotFoundException|ExportRefusedException $e) {
             throw new NotFoundHttpException('Not found.', $e);
+        } catch (DomainAccessDenied $e) {
+            throw new AccessDeniedHttpException('Access denied.', $e);
         } catch (StaleExtractionException $e) {
             return $this->message('document_extract.ui.message.stale', $e, Response::HTTP_CONFLICT);
         } catch (ConcurrencyConflict $e) {

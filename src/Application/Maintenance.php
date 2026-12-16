@@ -75,13 +75,18 @@ final readonly class Maintenance
         $now    = $this->clock->now();
         $purged = 0;
         foreach ($this->store->dueForDataPurge($now, max(1, $limit)) as $extraction) {
-            $next = ExtractionChanges::apply($extraction, [
+            $changes = [
                 'payload'         => [],
                 'issues'          => [],
                 'fieldConfidence' => [],
                 'partyMatches'    => [],
                 'dataPurgedAt'    => $now,
-            ], $now);
+            ];
+            if ($extraction->status === ExtractionStatus::PendingReview) {
+                // Never reviewed within the pending retention: it can no longer be decided.
+                $changes += ['status' => ExtractionStatus::Failed, 'failure' => 'review_expired'];
+            }
+            $next = ExtractionChanges::apply($extraction, $changes, $now);
             if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
                 ++$purged;
             }

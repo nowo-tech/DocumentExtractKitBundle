@@ -5,6 +5,7 @@ document_extract:
   max_pages: Numero massimo di pagine di un documento
   max_bytes: Caricamento più grande in byte
   retention_days: Giorni di conservazione del file sorgente dopo la decisione
+  pending_retention_days: 'Giorni di conservazione di un''estrazione non revisionata'
   anthropic_model: Modello Claude
   anthropic_api_key: Chiave API di Claude
   status:
@@ -44,6 +45,7 @@ document_extract:
     unexpected_stop: Il motore si è interrotto in modo imprevisto.
     unsupported: Il motore non supporta questo tipo di file.
     attempts: 'Tutti i tentativi sono stati usati; il documento non verrà più elaborato.'
+    review_expired: 'Nessuno l''ha revisionata in tempo; file e dati sono stati eliminati.'
   issue:
     FIELD_MISSING: Manca un campo obbligatorio.
     TAX_ID_INVALID: Il codice fiscale non è valido.
@@ -209,6 +211,10 @@ document_extract:
       uploaded: Caricato
       duplicate: Duplicato
       duplicate_of: Lo stesso file è stato caricato in precedenza; apri il documento precedente.
+      duplicate_hidden: 'Lo stesso file è stato caricato in precedenza.'
+      remote: 'Motore remoto'
+      remote_skipped: 'Un motore remoto è stato saltato (%reason%); questo risultato proviene da un motore locale.'
+      remote_skipped_until: 'Motore remoto saltato (%reason%) fino al %date%; questo risultato proviene da un motore locale.'
       matched: 'Suggerito: %role%'
       failure: Motivo
       data: Dati estratti

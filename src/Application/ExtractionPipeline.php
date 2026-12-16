@@ -63,7 +63,7 @@ use function is_resource;
  * retry (failed after the last attempt); a budget denial defers it until `retryAfter` without spending an attempt.
  * Never logs content. Stateless.
  *
- * @phpstan-type Outcome array{status: ExtractionStatus, failure?: string|null, retryAfter?: DateTimeImmutable|null, attempts?: int, claimedAt?: null, sourcePurgeAfter?: DateTimeImmutable, dataPurgeAfter?: DateTimeImmutable|null, engine?: string, model?: string|null, confidence?: float, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, region?: string|null, retention?: string|null}
+ * @phpstan-type Outcome array{status: ExtractionStatus, failure?: string|null, retryAfter?: DateTimeImmutable|null, attempts?: int, claimedAt?: null, sourcePurgeAfter?: DateTimeImmutable, dataPurgeAfter?: DateTimeImmutable|null, engine?: string, model?: string|null, confidence?: float, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, region?: string|null, retention?: string|null, remoteSkipped?: string|null, remoteRetryAfter?: DateTimeImmutable|null}
  */
 final readonly class ExtractionPipeline
 {
@@ -116,8 +116,15 @@ final readonly class ExtractionPipeline
             return null;
         }
 
-        $outcome = $this->finish($claimed, $this->run($claimed));
-        $next    = $this->store($claimed, $outcome);
+        $claim = new Claim($claimed);
+        try {
+            $outcome = $this->finish($claimed, $this->run($claim));
+        } catch (ClaimLostException) {
+            $this->logger->notice('Document extract: the claim was lost during the run; it stopped before the next paid call.', ['document_id' => $id->value]);
+
+            return null;
+        }
+        $next = $this->rewrite($claim, $outcome);
         if (!$next instanceof Extraction) {
             // Erased, decided or re-queued after the lease meanwhile: its new state wins.
             return null;
@@ -131,28 +138,44 @@ final readonly class ExtractionPipeline
     }
 
     /**
-     * Writes the outcome. A version bump that kept the claim (a host record linked or unlinked during the run) does
-     * not lose the paid result: the outcome is applied to the newer version. Anything else (erased, decided,
-     * re-queued after the lease) wins over the outcome.
+     * Writes changes to the claimed row. A version bump that kept the claim (a host record linked or unlinked during
+     * the run) does not lose the work: the changes are applied to the newer version. Anything else (erased, decided,
+     * re-queued after the lease and claimed again) wins, and null is returned.
      *
-     * @param Outcome $outcome
+     * @param array{claimedAt: DateTimeImmutable}|Outcome $changes
      */
-    private function store(Extraction $claimed, array $outcome): ?Extraction
+    private function rewrite(Claim $claim, array $changes): ?Extraction
     {
-        $base = $claimed;
+        $held = $claim->doc->claimedAt?->format('Y-m-d H:i:s.u');
         for ($try = 0; $try < 3; ++$try) {
-            $next = ExtractionChanges::apply($base, $outcome, $this->clock->now());
+            $base = $claim->doc;
+            $next = ExtractionChanges::apply($base, $changes, $this->clock->now());
             if ($this->writer->write(fn (): bool => $this->store->update($next, $base->version))) {
+                $claim->doc = $next;
+
                 return $next;
             }
-            $fresh = $this->store->find($claimed->id);
-            if (!$fresh instanceof Extraction || $fresh->status !== ExtractionStatus::Processing || $fresh->claimedAt?->format('Y-m-d H:i:s.u') !== $claimed->claimedAt?->format('Y-m-d H:i:s.u')) {
+            $fresh = $this->store->find($base->id);
+            if (!$fresh instanceof Extraction || $fresh->status !== ExtractionStatus::Processing || $fresh->claimedAt?->format('Y-m-d H:i:s.u') !== $held) {
                 return null;
             }
-            $base = $fresh;
+            $claim->doc = $fresh;
         }
 
         return null;
+    }
+
+    /**
+     * Renews the claim right before a paid (remote) call, atomically on the row version: a run whose lease expired
+     * and whose document was claimed again stops here instead of paying for the call a second time.
+     *
+     * @throws ClaimLostException
+     */
+    private function renew(Claim $claim): void
+    {
+        if (!$this->rewrite($claim, ['claimedAt' => $this->clock->now()]) instanceof Extraction) {
+            throw new ClaimLostException();
+        }
     }
 
     /**
@@ -194,6 +217,11 @@ final readonly class ExtractionPipeline
             $now                         = $this->clock->now();
             $outcome['sourcePurgeAfter'] = $this->settings->sourcePurgeAfter($doc->tenant, $now);
             $outcome['dataPurgeAfter']   = $this->settings->dataPurgeAfter($doc->tenant, $doc->documentType, ExtractionStatus::Failed, $now);
+        } elseif ($outcome['status'] === ExtractionStatus::PendingReview) {
+            // An extraction nobody reviews does not stay forever: the decision replaces these dates.
+            $expires                     = $this->settings->reviewExpiresAfter($doc->tenant, $this->clock->now());
+            $outcome['sourcePurgeAfter'] = $expires;
+            $outcome['dataPurgeAfter']   = $expires;
         }
 
         return $outcome;
@@ -204,8 +232,9 @@ final readonly class ExtractionPipeline
      *
      * @return Outcome
      */
-    private function run(Extraction $doc): array
+    private function run(Claim $claim): array
     {
+        $doc  = $claim->doc;
         $type = $this->types->get($doc->documentType);
         if (!$type instanceof DocumentTypeInterface) {
             return ['status' => ExtractionStatus::Failed, 'failure' => 'document_type'];
@@ -228,7 +257,7 @@ final readonly class ExtractionPipeline
             }
         }
         try {
-            return $this->cascade($doc, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects));
+            return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects));
         } finally {
             $this->scratch->remove($path);
         }
@@ -239,8 +268,9 @@ final readonly class ExtractionPipeline
      *
      * @return Outcome
      */
-    private function cascade(Extraction $doc, DocumentTypeInterface $type, ExtractionInput $input): array
+    private function cascade(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input): array
     {
+        $doc       = $claim->doc;
         $accept    = $this->settings->acceptConfidence($doc->tenant);
         $best      = null;
         $transient = false;
@@ -258,11 +288,20 @@ final readonly class ExtractionPipeline
                     }
                     continue;
                 }
+                try {
+                    $this->renew($claim);
+                } catch (ClaimLostException $e) {
+                    $this->release($decision);
+
+                    throw $e;
+                }
             }
             try {
                 $candidate = $this->call($engine, $type, $input, $doc, $decision);
             } catch (EngineBudgetExceededException $e) {
+                // The engine's own cap (a host-metered engine): audited like a gate denial, kept for the review.
                 $denial ??= BudgetDecision::deny($this->code($e->reason), $e->retryAfter);
+                $this->audit->record(AuditEntry::REMOTE_CALL, AuditEntry::OUTCOME_DENIED, $input->tenant, $input->actor, $input->documentId, $this->code($e->reason), ['engine' => $engine->name()]);
                 continue;
             } catch (EngineFailedException $e) {
                 $transient = $transient || $e->transient;
@@ -286,17 +325,19 @@ final readonly class ExtractionPipeline
 
         if ($best instanceof ExtractionResult) {
             return [
-                'status'          => ExtractionStatus::PendingReview,
-                'engine'          => $best->engine,
-                'model'           => $best->model,
-                'confidence'      => $best->report->confidence(),
-                'payload'         => $best->payload,
-                'issues'          => $best->report->issues,
-                'fieldConfidence' => $best->report->fieldConfidence,
-                'partyMatches'    => $this->parties->match($doc->tenant, $doc->uploadedBy, $type, $best->payload),
-                'region'          => $best->region,
-                'retention'       => $best->retention,
-                'failure'         => null,
+                'status'           => ExtractionStatus::PendingReview,
+                'engine'           => $best->engine,
+                'model'            => $best->model,
+                'confidence'       => $best->report->confidence(),
+                'payload'          => $best->payload,
+                'issues'           => $best->report->issues,
+                'fieldConfidence'  => $best->report->fieldConfidence,
+                'partyMatches'     => $this->parties->match($doc->tenant, $doc->uploadedBy, $type, $best->payload),
+                'region'           => $best->region,
+                'retention'        => $best->retention,
+                'failure'          => null,
+                'remoteSkipped'    => $denial?->reason,
+                'remoteRetryAfter' => $denial?->retryAfter,
             ];
         }
         if ($transient) {

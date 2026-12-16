@@ -7,8 +7,11 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Application;
 use DateTimeImmutable;
 use LogicException;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\Claim;
+use Nowo\DocumentExtractKitBundle\Application\ClaimLostException;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
+use Nowo\DocumentExtractKitBundle\Application\ExtractionChanges;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
 use Nowo\DocumentExtractKitBundle\Application\PartyMatcher;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
@@ -54,6 +57,8 @@ use function file_exists;
 /**
  * The engine cascade: claim, text chaining, remote gating and budget, usage events per call, outcomes and retries.
  */
+#[CoversClass(ClaimLostException::class)]
+#[CoversClass(Claim::class)]
 #[CoversClass(ExtractionPipeline::class)]
 final class ExtractionPipelineTest extends TestCase
 {
@@ -190,7 +195,11 @@ final class ExtractionPipelineTest extends TestCase
         self::assertNull($doc->failure);
         self::assertNull($doc->claimedAt);
         self::assertSame(1, $doc->attempts);
-        self::assertNull($doc->sourcePurgeAfter);
+        // unreviewed documents do not stay forever: the pending retention (180 days by default) until the decision
+        self::assertEquals(new DateTimeImmutable('2026-06-30 10:00:00'), $doc->sourcePurgeAfter);
+        self::assertEquals(new DateTimeImmutable('2026-06-30 10:00:00'), $doc->dataPurgeAfter);
+        self::assertNull($doc->remoteSkipped);
+        self::assertNull($doc->remoteRetryAfter);
         // events: the usage right after the call, then the outcome
         self::assertSame([ExtractionUsageRecorded::class, DocumentExtracted::class], array_map(static fn (object $e): string => $e::class, $this->events->events));
         $recorded = $this->events->ofClass(ExtractionUsageRecorded::class)[0];
@@ -423,7 +432,60 @@ final class ExtractionPipelineTest extends TestCase
         $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
 
         self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$remote, $ocr], 'remote')->process(SequentialIdGenerator::id(1)));
-        self::assertSame('ocr', $this->stored()->engine);
+        self::assertSame(['ocr', 'daily_pages', null], [$this->stored()->engine, $this->stored()->remoteSkipped, $this->stored()->remoteRetryAfter]);
+    }
+
+    public function testAHostMeteredCapAfterALocalResultIsKeptForTheReview(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $retry  = new DateTimeImmutable('2026-01-02 00:00:00');
+        $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [new EngineBudgetExceededException('host_cap', $retry)], metered: true);
+
+        self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$ocr, $remote])->process(SequentialIdGenerator::id(1)));
+
+        $doc = $this->stored();
+        self::assertSame(['ocr', 'host_cap', null], [$doc->engine, $doc->remoteSkipped, $doc->failure]);
+        self::assertSame($retry, $doc->remoteRetryAfter);
+        self::assertSame(['remote_call:allowed', 'remote_call:denied'], $this->audit->summary());
+        self::assertSame(['host_cap', ['engine' => 'cloud']], [$this->audit->entries[1]->reason, $this->audit->entries[1]->context]);
+    }
+
+    public function testALostClaimStopsBeforeThePaidCall(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $calls                     = 0;
+        $this->store->beforeUpdate = function () use (&$calls): void {
+            if (++$calls === 2) {
+                // The lease expired during the local engine and another worker claimed the document again.
+                $this->store->put(ExtractionChanges::apply($this->stored(), ['claimedAt' => new DateTimeImmutable('2026-01-01 10:30:00')], new DateTimeImmutable('2026-01-01 10:30:00')));
+            }
+        };
+        $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+
+        self::assertNull($this->pipeline([$ocr, $remote])->process(SequentialIdGenerator::id(1)));
+
+        self::assertSame([], $remote->inputs, 'the paid call never ran');
+        self::assertSame(['res-1'], $this->budget->released);
+        self::assertSame([], $this->budget->settled);
+        self::assertSame([], $this->events->ofClass(DocumentExtracted::class));
+        self::assertEquals(new DateTimeImmutable('2026-01-01 10:30:00'), $this->stored()->claimedAt, 'the new claim stays');
+        self::assertContains('notice: Document extract: the claim was lost during the run; it stopped before the next paid call.', $this->logger->lines());
+    }
+
+    public function testTheClaimIsRenewedBeforeEachPaidCall(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $this->store->updateOutcomes = [true, false];
+        $remote                      = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+
+        self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$remote])->process(SequentialIdGenerator::id(1)), 'a bump that kept the claim is not a loss');
+        self::assertCount(1, $remote->inputs);
+        self::assertSame([true, false, true, true], array_map(static fn (array $u): bool => $u[2], $this->store->updates));
     }
 
     public function testAnEngineBudgetExceptionReleasesTheReservationAndDefers(): void
