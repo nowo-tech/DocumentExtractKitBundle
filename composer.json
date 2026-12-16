@@ -1,0 +1,51 @@
+{
+    "name": "nowo-tech/document-extract-kit-bundle",
+    "description": "Extracts structured data from receipts, invoices and bank statements (PDF, images, Norma 43/CAMT) with local OCR or pluggable AI providers, validation and human review.",
+    "type": "symfony-bundle",
+    "keywords": [
+        "symfony",
+        "symfony-bundle",
+        "bundle",
+        "document-extraction",
+        "ocr",
+        "invoice",
+        "receipt",
+        "bank-statement",
+        "ai",
+        "nowo",
+        "frankenphp"
+    ],
+    "homepage": "https://github.com/nowo-tech/DocumentExtractKitBundle",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Héctor Franco Aceituno",
+            "email": "hectorfranco@nowo.tech",
+            "homepage": "https://github.com/HecFranco",
+            "role": "Maintainer"
+        },
+        {
+            "name": "Nowo.tech",
+            "homepage": "https://nowo.tech"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/nowo-tech/DocumentExtractKitBundle/issues",
+        "source": "https://github.com/nowo-tech/DocumentExtractKitBundle",
+        "docs": "https://github.com/nowo-tech/DocumentExtractKitBundle/tree/main/docs",
+        "changelog": "https://github.com/nowo-tech/DocumentExtractKitBundle/blob/main/docs/CHANGELOG.md"
+    },
+    "require": {
+        "php": ">=8.2 <8.6",
+        "symfony/config": "^7.4 || ^8.0",
+        "symfony/dependency-injection": "^7.4 || ^8.0",
+        "symfony/http-kernel": "^7.4 || ^8.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Nowo\\DocumentExtractKitBundle\\": "src/"
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
