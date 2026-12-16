@@ -14,6 +14,7 @@ use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\Filesystem\Filesystem;
 
 use function dirname;
+use function is_array;
 use function sys_get_temp_dir;
 
 /**
@@ -80,7 +81,7 @@ final class PrependExtensionTest extends TestCase
 
         $builder = $this->prepend(['twig' => []], [], ['kernel.project_dir' => $project]);
 
-        $paths = $builder->getExtensionConfig('twig')[0]['paths'] ?? null;
+        $paths = self::twigPaths($builder);
         self::assertSame([
             $project . '/templates/bundles/NowoDocumentExtractKitBundle' => 'NowoDocumentExtractKitBundle',
             dirname(__DIR__, 3) . '/src/Resources/views'                 => 'NowoDocumentExtractKitBundle',
@@ -88,7 +89,17 @@ final class PrependExtensionTest extends TestCase
         $files->remove($project);
 
         $builder = $this->prepend(['twig' => []], [], ['kernel.project_dir' => $project]);
-        self::assertSame([dirname(__DIR__, 3) . '/src/Resources/views' => 'NowoDocumentExtractKitBundle'], $builder->getExtensionConfig('twig')[0]['paths'] ?? null);
+        self::assertSame([dirname(__DIR__, 3) . '/src/Resources/views' => 'NowoDocumentExtractKitBundle'], self::twigPaths($builder));
+    }
+
+    /**
+     * The `paths` of the first Twig configuration (typed loosely across Symfony versions).
+     */
+    private static function twigPaths(ContainerBuilder $builder): mixed
+    {
+        $config = $builder->getExtensionConfig('twig')[0] ?? null;
+
+        return is_array($config) ? ($config['paths'] ?? null) : null;
     }
 
     #[Test]
