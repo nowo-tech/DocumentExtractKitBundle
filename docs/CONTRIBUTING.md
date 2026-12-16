@@ -22,7 +22,7 @@ expected to uphold it. Please report unacceptable behavior to **hectorfranco@now
 3. Run the checks: `make test`, `make test-coverage-100`, `make test-with-db` (database suite on the MySQL 8.4 service
    of the `db` Compose profile), `make cs-check`, `make phpstan`, `make validate-phpdoc`, `make igor`,
    `make validate-translations`, `composer deptrac` (layer rules).
-4. The demo: `make -C demo up-symfony8`, `make -C demo/symfony8 seed`, then `make test-e2e` and `make demo-smoke`.
+4. The demo: `make -C demo up-symfony8` (or `make -C demo/symfony8 up`), then `make test-e2e` and `make demo-smoke`.
 5. Pre-release: `make release-check`.
 
 ## Code style
@@ -32,22 +32,23 @@ expected to uphold it. Please report unacceptable behavior to **hectorfranco@now
 - PHPDoc on every class and public method of `src/` (`make validate-phpdoc`), in **English**, like every Markdown file.
 - `declare(strict_types=1)` everywhere; `final` and `readonly` by default; Domain types never name Symfony, Doctrine
   or HTTP classes (Deptrac checks it, [ARCHITECTURE.md](ARCHITECTURE.md#architecture-checks)).
-- Messages and logs are static: never put a value from a seed file, a natural key, a path or a secret in an exception
-  message or a log record.
+- Messages and logs are static: never put document content, an extracted value, a file name, a path, a model answer,
+  a prompt or a secret in an exception message, a log record, an event or an audit entry (ids, codes and counts only).
+- Engines, document types, formatters and every other service hold no per-request state (FrankenPHP worker mode).
 
 ## Tests
 
-- Suites: `Unit`, `Integration` (kernel, console, security, DI, worker) and `Database`
+- Suites: `Unit`, `Integration` (kernel, console, DI, security, review pages, worker) and `Database`
   (`vendor/bin/phpunit --testsuite Database`). The database suite runs on SQLite by default and on a server with
-  `NOWO_TEST_DATABASE_URL` (`make test-with-db`); CI runs it on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL. The
-  two-connection lease and lock tests need a server.
-- Coverage of `src/` (including `src/Testing`) stays at 100 % (`make test-coverage-100`).
-- The worker test (`tests/Integration/Worker`) must stay green: one kernel, 1 000 mixed requests, two actors, flat
-  memory.
-- A change to `PlanHasher` or `CanonicalJson` changes every plan hash: update the vectors of
-  [PLAN-HASH.md](PLAN-HASH.md) and treat it as a breaking change.
-- Every file added, moved or removed under `src/` updates `specs/001-baseline/code-inventory.md` in the same pull
-  request.
+  `NOWO_TEST_DATABASE_URL` (`make test-with-db`); CI runs it on SQLite, MySQL 8.4, MariaDB 11.4 and PostgreSQL 17.
+  The concurrency tests (budget reservations, version races, idempotency keys) need a server.
+- Coverage of `src/` stays at 100 % (`make test-coverage-100`).
+- The worker test (`tests/Integration/Worker`) must stay green: one kernel, requests of different users and tenants
+  that never see each other's actor, tenant or documents, and flat memory.
+- Tests never call a real AI provider: the Claude engine is tested against a recording PSR-18 client. No real API key
+  appears in tests, fixtures or the demo.
+- Engines over external programs are tested through `CommandRunnerInterface` fakes; the sample files of the
+  parsers live in `tests/Fixtures/Files`.
 
 ## Pull requests
 

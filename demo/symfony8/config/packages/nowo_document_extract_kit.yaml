@@ -1,0 +1,27 @@
+# Demo configuration: single tenant ("default"), source files under var/document-extract, the demo malware scanner
+# (App\Scanner\EicarScanner: refuses the EICAR test string, accepts the rest) instead of clamd, documents processed in
+# the uploading request (messenger.enabled false), Claude off (engines.anthropic.enabled false, remote.enabled false),
+# OCR through the poppler-utils and tesseract-ocr packages of the image. The review pages are mounted at /documents
+# inside the demo shell; ROLE_CLERK may upload and view, ROLE_ADMIN may also review, approve and export.
+nowo_document_extract_kit:
+    storage:
+        directory: '%kernel.project_dir%/var/document-extract'
+    scanner:
+        service: App\Scanner\EicarScanner
+    engines:
+        work_dir: '%kernel.project_dir%/var/document-extract-work'
+        tesseract:
+            languages: 'spa+eng'
+        anthropic:
+            enabled: false
+    remote:
+        enabled: false
+    messenger:
+        enabled: false
+    security:
+        access_roles: ['ROLE_CLERK', 'ROLE_ADMIN']
+        review_roles: ['ROLE_ADMIN']
+    ui:
+        enabled: true
+        path_prefix: /documents
+        layout: base.html.twig

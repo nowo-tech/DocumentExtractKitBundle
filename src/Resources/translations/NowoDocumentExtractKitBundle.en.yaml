@@ -43,6 +43,7 @@ document_extract:
     truncated: The engine answer was cut short.
     unexpected_stop: The engine stopped unexpectedly.
     unsupported: The engine does not support this file type.
+    attempts: 'Every attempt was used; the document will not be processed again.'
   issue:
     FIELD_MISSING: A required field is missing.
     TAX_ID_INVALID: The tax id is not valid.

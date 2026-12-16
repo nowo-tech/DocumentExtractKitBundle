@@ -97,6 +97,14 @@ final readonly class PdfTextEngine implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
+    public function model(TenantId $tenant): ?string
+    {
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function estimate(ExtractionInput $input, DocumentTypeInterface $type): EngineUsage
     {
         return new EngineUsage(0);

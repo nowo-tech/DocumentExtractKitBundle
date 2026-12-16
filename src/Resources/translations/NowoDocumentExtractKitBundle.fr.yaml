@@ -43,6 +43,7 @@ document_extract:
     truncated: La réponse du moteur a été tronquée.
     unexpected_stop: Le moteur s'est arrêté de façon inattendue.
     unsupported: Le moteur ne prend pas en charge ce type de fichier.
+    attempts: 'Toutes les tentatives ont été utilisées ; le document ne sera plus traité.'
   issue:
     FIELD_MISSING: Un champ obligatoire est manquant.
     TAX_ID_INVALID: Le numéro fiscal n'est pas valide.

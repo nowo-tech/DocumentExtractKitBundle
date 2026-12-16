@@ -1,0 +1,4 @@
+# DocumentExtractKit review pages (nowo_document_extract_kit_<page>) under ui.path_prefix (/documents).
+nowo_document_extract_kit:
+    resource: .
+    type: nowo_document_extract_kit

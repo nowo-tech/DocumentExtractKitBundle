@@ -43,6 +43,7 @@ final class ScriptedExtractor implements DocumentExtractorInterface
         public bool $metered = false,
         public ?string $regionValue = null,
         public ?string $retentionValue = null,
+        public ?string $modelValue = null,
         public EngineUsage $estimate = new EngineUsage(),
     ) {
         $this->steps = $steps;
@@ -87,6 +88,11 @@ final class ScriptedExtractor implements DocumentExtractorInterface
     public function meteredByHost(): bool
     {
         return $this->metered;
+    }
+
+    public function model(TenantId $tenant): ?string
+    {
+        return $this->modelValue;
     }
 
     public function supports(ExtractionInput $input, DocumentTypeInterface $type): bool

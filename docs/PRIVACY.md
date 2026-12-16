@@ -2,76 +2,122 @@
 
 ## Table of contents
 
-- [Role of the bundle](#role-of-the-bundle)
-- [Personal data in documents](#personal-data-in-documents)
-- [What DocumentExtractKit stores](#what-seedkit-stores)
-- [Exports](#exports)
-- [Errors, logs and audit](#errors-logs-and-audit)
-- [Erasure](#erasure)
-- [Consent and lawful-basis fields](#consent-and-lawful-basis-fields)
+- [Roles](#roles)
+- [What is stored](#what-is-stored)
+- [What is never stored or logged](#what-is-never-stored-or-logged)
+- [Retention](#retention)
+- [Data-subject requests](#data-subject-requests)
+- [Remote processors](#remote-processors)
+- [Encryption at rest](#encryption-at-rest)
+- [Events and the audit trail](#events-and-the-audit-trail)
 - [Host checklist](#host-checklist)
 
-## Role of the bundle
+## Roles
 
-DocumentExtractKit processes personal data only on behalf of the host application (as part of its processing): the documents of
-providers whose schema marks fields with `x-seed-personal-data: true` (for example CRM contacts). The data itself
-belongs to the host and is read and written by the host's providers through the host's handlers. DocumentExtractKit adds no
-purpose, sends nothing anywhere and makes no outbound call.
+The host application is the controller of the documents its users upload. The bundle stores and processes them on
+the host's behalf and gives the host the hooks it needs for retention, access, export and erasure. When a tenant opts
+in to a remote engine, that provider becomes a (sub)processor of the host: the host needs a data-processing agreement
+with it and must tell its tenants.
 
-## Personal data in documents
+Documents such as invoices, receipts and bank statements carry personal data: names, addresses, tax ids (NIF / NIE),
+IBANs, e-mail addresses and, in bank statements, a person's movements.
 
-- Mark every field that holds personal data with `x-seed-personal-data: true`. The export template lists those fields
-  in its header comment ("Personal data: name, email, phone").
-- Natural keys may be personal data (an e-mail address); they are treated as such below.
-- Providers filter by the actor: export, plan and prune only the rows the actor may read and write.
+## What is stored
 
-## What DocumentExtractKit stores
-
-| Data | Where | Retention |
+| Where | Data | Personal data |
 | --- | --- | --- |
-| Uploaded / read documents | Console: not stored (a temporary stream gone after the command). UI (0.2): the parsed items of a planned run, gzip, in `<prefix>seed_run.document`; never the raw upload, never a plaintext secret (refused before storage) | Deleted when the run ends (applied, failed, discarded), at `runs.document_ttl` (1 h) for planned / queued runs (they become `expired`) and for partially applied runs (they keep their status); purge command + Scheduler bridge + opportunistic expiry on upload |
-| Run history | `<prefix>seed_run`: actor ref, scope, providers, counts, document hash, plan hash, batch digests, status, error code, timestamps. No item, no natural key, no value | `runs.history_days` (365) via `runs:purge` |
-| Leases | `<prefix>seed_lease`: provider, scope, run id, expiry | Overwritten by the next run |
+| Source store (`storage.directory` or the host store) | The uploaded file, as uploaded | Everything printed on the document |
+| `document_extraction` | Ids, tenant, type, status, version, source reference, media type, size, SHA-256 of the file, pages, uploader and reviewer ids, engine, model, confidence, `payload` (the extracted fields), `issues` (codes and field paths), `field_confidence`, `party_matches` (host record references, confidence, reason), failure code, attempts, `duplicate_of`, idempotency key (24 h), provider region and retention, dates | Uploader / reviewer ids; the payload holds the parties' names, tax ids, IBANs, e-mails, addresses |
+| `document_extraction_subject` | Links to host records (type, id) | Pseudonymous references |
+| `document_extraction_party_key` | SHA-256 of each party's normalised tax id, IBAN and e-mail, for search | Pseudonymous (unsalted hashes of low-entropy values) |
+| `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
+| `document_extract_usage` | Tenant, UTC day, remote calls and pages | None |
 
-The UI shows the diff (and the natural keys of failing rows) to the run's own actor only; another viewer sees the run's
-metadata. The Messenger message carries the run id and the plan hash, never data. A current export of a provider with
-personal-data or secret fields needs a confirmation in the UI (notice + POST) and is audited.
+Host record **labels** (company or person names) are never stored: `SubjectAccessInterface::label()` renders them at
+view time and can hide records the viewer may not see.
 
-## Exports
+## What is never stored or logged
 
-- An export of the **current rows** of a provider with personal-data (or secret) fields is audited: who, provider,
-  scope, row count. Templates and other exports are only logged at `info`.
-- File names generated by the console are yours (`--output`); the 0.2 UI builds download names from the provider, the
-  scope kind and a timestamp only, never from personal data, and shows a notice before such a download.
-- Handle exported files according to your policy: they contain personal data; prefer `var/seeds` (not versioned) over
-  `config/seeds` for current exports.
+- Document text, prompts and model answers are not logged. Logs, exception messages, events and audit entries carry
+  ids, statuses, engine names, reason codes and counts only. Corrections are audited by field name, not value.
+- The client's file name is not kept; the stored path is derived from the tenant hash and the document id.
+- OpenTelemetry is off in the Claude client, so no content reaches traces.
 
-## Errors, logs and audit
+## Retention
 
-- Row errors name the row index, the natural key, the field pointer and the rule, never the value. The natural key is
-  shown to the operator who runs the command (and to the uploader in 0.2), and **never logged**.
-- Log records, events and audit entries carry no item, natural key, value or file name. A provider or database failure
-  during an apply is logged with the exception class and code only: driver messages quote row values.
-- Audit retention is the sink's (your log retention, or AuditKit's).
+| Data | Kept until | Setting (per tenant through the provider port) |
+| --- | --- | --- |
+| Source file | `retention.days` (default 90, 1..3 650) after the review decision or the failure | `retention_days` |
+| Extracted data of an `approved` document | Kept (`0`) by default | `retention.data_days.approved` |
+| Extracted data of a `rejected` document | 90 days after the decision | `retention.data_days.rejected` |
+| Extracted data of a `failed` document | 90 days after the failure | `retention.data_days.failed` |
+| Idempotency key | 24 hours | fixed |
+| Daily usage counters | Not purged by the bundle (no personal data) | — |
 
-## Erasure
+`nowo:document-extract:maintain` deletes the source files and purges the extracted data that are due. A data purge
+empties `payload`, `issues`, `field_confidence`, `party_matches` and the line, movement and party-key rows, and keeps a
+**tombstone**: the row with its ids, type, status, subject links and dates, and `data_purged_at`, for the audit trail.
 
-- `nowo:document-extract-kit:actor:forget <ref>` nulls the actor reference in every run of that actor; the history (counts,
-  hashes) stays. The stored document of that actor's open runs stays until `runs.document_ttl` (default 1 hour) or
-  `runs:purge`; run `runs:purge` after `actor:forget` when that window matters.
-- After `runs:purge` nothing of a run remains.
-- DocumentExtractKit holds no data subject records of the host: erasing a contact's data stays with the host (and its CRM).
-  Re-applying an old seed file could bring erased data back: remove erased subjects from the seed files you keep.
+Notes:
 
-## Consent and lawful-basis fields
+- The purge dates are fixed when the document is decided (or fails), from the settings at that moment. A later change
+  of the settings is not retroactive.
+- Documents still waiting for review have no purge date. Decide or erase them.
+- Approved data is kept by default because hosts usually book it (accounting retention). Set
+  `retention.data_days.approved` when your own records are the copy of reference.
 
-A seed must not create or change consent records unless the host decides so. Mark consent and lawful-basis fields
-`x-seed-readonly: true`: they are exported for context and ignored on import (QB-SK-4).
+## Data-subject requests
+
+`PersonalData` (and `nowo:document-extract:personal-data <scope> [value] [--erase] [--tenant] [--by]`):
+
+| Scope | Export | Erase |
+| --- | --- | --- |
+| `actor` (uploader or reviewer id; all tenants) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document; the business documents stay |
+| `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others |
+| `party` (tax id, IBAN or e-mail of a person who is not a host record) | The documents whose parties carry that key, with their extracted data | Not by party: erase the documents found |
+| `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted |
+| `tenant` (organisation deletion) | — | Every document of the tenant, in batches of 500 |
+
+Erasure deletes the row (no tombstone), its child rows and the source file, dispatches `DocumentErased` (tenant, id,
+type, subjects, reason) after the commit so hosts drop their own links and notifications, and is audited. Erasing an
+actor or a subject runs in batches: call again while it returns the batch size (the command does).
+
+Party search hashes the value the operator types with the same normalisation (upper-case alphanumerics for tax ids
+and IBANs, lower-case e-mail), so formatting differences do not matter.
+
+## Remote processors
+
+- Remote engines are off unless the env-only kill switch is on **and** the tenant opted in **and** the caps allow it.
+  The host's tenant policy is where consent and the processor acknowledgement are recorded.
+- Engines whose terms allow training on submitted data are not offered.
+- Each engine states its data **region** and **retention** (`engines.anthropic.region`, `engines.anthropic.retention`
+  for the Claude engine; a host engine answers per tenant). The values used are stored on each extraction, so the
+  host can tell a data subject where their document was processed.
+- The Claude engine sends only the document (PDF or image), the type's extraction instructions and JSON schema, and a
+  fixed system prompt: no uploader id, no tenant id, no host record. The usage event (tokens, pages, cost) carries no content.
+- What a provider keeps is governed by the host's agreement with it, not by this bundle; erasure in the bundle does not
+  reach the provider.
+
+## Encryption at rest
+
+- Optional `PayloadCipherInterface` (`storage.payload_cipher`, off by default): `payload`, `issues`,
+  `field_confidence` and `party_matches` are encrypted per tenant. The line and movement tables are then not written
+  (they would hold the same data in clear). Party keys stay as hashes, so party search keeps working.
+- The bundle ships no cipher: alias one over your encryption service.
+- Source files are stored as uploaded; encrypt them through your own `SourceFileStoreInterface` or the storage layer.
+
+## Events and the audit trail
+
+- Events carry ids, tenant, type, status, subject references and counts, never extracted values.
+- Audit entries name the actor, the tenant, the document and the outcome. An actor erasure does not rewrite audit
+  entries already written to the host's audit log; handle them with the host's audit retention.
 
 ## Host checklist
 
-- Personal-data fields marked in every provider schema; consents read-only.
-- Who may export (`SEED_EXPORT`) mapped narrowly for providers with personal data.
-- Audit sink retention and access defined.
-- `runs:purge` scheduled (cron) and `actor:forget` part of your erasure procedure.
-- Exported files kept out of version control and deleted when no longer needed.
+- [ ] Tell users which documents are processed, by which engines, in which regions.
+- [ ] Record tenant consent for remote engines in your tenant policy; keep the kill switch env-only.
+- [ ] Set retention for sources and for rejected / failed / approved data to match your records policy.
+- [ ] Schedule `nowo:document-extract:maintain`.
+- [ ] Wire your data-subject process to `PersonalData` (actor, subject, party, document, tenant) and listen to
+      `DocumentErased`.
+- [ ] Alias a payload cipher if extracted data must be encrypted at rest.

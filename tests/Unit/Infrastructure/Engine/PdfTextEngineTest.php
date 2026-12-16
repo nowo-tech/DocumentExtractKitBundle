@@ -60,6 +60,7 @@ final class PdfTextEngineTest extends TestCase
         self::assertNull($engine->region($tenant));
         self::assertNull($engine->retention($tenant));
         self::assertFalse($engine->meteredByHost());
+        self::assertNull($engine->model($tenant));
         self::assertSame(0, $engine->estimate($input, new ReceiptType())->pages);
     }
 

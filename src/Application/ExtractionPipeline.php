@@ -102,20 +102,64 @@ final readonly class ExtractionPipeline
         if (!$current instanceof Extraction || !$current->status->isClaimable() || ($current->retryAfter instanceof DateTimeImmutable && $current->retryAfter > $now)) {
             return null;
         }
+        if ($current->attempts >= $this->settings->maxAttempts) {
+            // Every attempt was used (a run that never finished, re-queued after its lease): never run it again.
+            $next = ExtractionChanges::apply($current, $this->finish($current, ['status' => ExtractionStatus::Failed, 'failure' => 'attempts']), $now);
+            if (!$this->writer->write(fn (): bool => $this->store->update($next, $current->version))) {
+                return null;
+            }
+
+            return $this->extracted($id, $next);
+        }
         $claimed = ExtractionChanges::apply($current, ['status' => ExtractionStatus::Processing, 'attempts' => $current->attempts + 1, 'claimedAt' => $now, 'retryAfter' => null], $now);
         if (!$this->writer->write(fn (): bool => $this->store->update($claimed, $current->version))) {
             return null;
         }
 
-        $next = ExtractionChanges::apply($claimed, $this->finish($claimed, $this->run($claimed)), $this->clock->now());
-        if (!$this->writer->write(fn (): bool => $this->store->update($next, $claimed->version))) {
-            // Changed meanwhile (erased, re-queued after the lease): its new state wins.
+        $outcome = $this->finish($claimed, $this->run($claimed));
+        $next    = $this->store($claimed, $outcome);
+        if (!$next instanceof Extraction) {
+            // Erased, decided or re-queued after the lease meanwhile: its new state wins.
             return null;
         }
 
         if ($next->status === ExtractionStatus::Deferred && $next->failure !== 'budget') {
             $this->queue->enqueue($id, $this->settings->retryDelay);
         }
+
+        return $this->extracted($id, $next);
+    }
+
+    /**
+     * Writes the outcome. A version bump that kept the claim (a host record linked or unlinked during the run) does
+     * not lose the paid result: the outcome is applied to the newer version. Anything else (erased, decided,
+     * re-queued after the lease) wins over the outcome.
+     *
+     * @param Outcome $outcome
+     */
+    private function store(Extraction $claimed, array $outcome): ?Extraction
+    {
+        $base = $claimed;
+        for ($try = 0; $try < 3; ++$try) {
+            $next = ExtractionChanges::apply($base, $outcome, $this->clock->now());
+            if ($this->writer->write(fn (): bool => $this->store->update($next, $base->version))) {
+                return $next;
+            }
+            $fresh = $this->store->find($claimed->id);
+            if (!$fresh instanceof Extraction || $fresh->status !== ExtractionStatus::Processing || $fresh->claimedAt?->format('Y-m-d H:i:s.u') !== $claimed->claimedAt?->format('Y-m-d H:i:s.u')) {
+                return null;
+            }
+            $base = $fresh;
+        }
+
+        return null;
+    }
+
+    /**
+     * Announces the outcome.
+     */
+    private function extracted(DocumentId $id, Extraction $next): ExtractionStatus
+    {
         $this->events->dispatch(new DocumentExtracted(
             $this->ids->uuid(),
             $this->clock->now(),
@@ -290,7 +334,7 @@ final readonly class ExtractionPipeline
                     $input->subjects,
                     $engine->name(),
                     $engine->kind(),
-                    null,
+                    $engine->model($input->tenant),
                     $input->pages,
                     $estimate->inputTokens ?? 0,
                     $estimate->outputTokens ?? 0,

@@ -206,7 +206,7 @@ find src -type f | wc -l
 
 The **Total production sources** row in `code-inventory.md` must match this count.
 
-In **DocumentExtractKitBundle**, the baseline inventory covers **155/155** files under `src/` (143 PHP classes, interfaces and enums, the two Doctrine XML mappings and ten translation catalogues) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
+In **DocumentExtractKitBundle**, the baseline inventory covers **186/186** files under `src/` (166 PHP files, six Doctrine XML mappings, four Twig templates and ten translation catalogues) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
 
 ---
 
@@ -235,10 +235,10 @@ Typical order for a **new feature** (not the baseline backfill):
 In Cursor Agent chat:
 
 ```text
-/speckit-specify Add document version upgraders so a provider reads files of its previous version
+/speckit-specify Add a delivery note document type with a three-way match against the invoice
 ```
 
-The skill creates (or updates) a directory such as `specs/002-document-version-upgraders/spec.md` using templates from `.specify/templates/`.
+The skill creates (or updates) a directory such as `specs/002-delivery-note-type/spec.md` using templates from `.specify/templates/`.
 
 ### Example — baseline maintenance (manual)
 

@@ -4,13 +4,12 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 0.2.x   | :white_check_mark: (audit ZFR, verdict SHIP) |
-| 0.1.x   | :x: (superseded by 0.2.x) |
+| 0.1.x   | :white_check_mark: (once tagged, after its REQ-SEC-004 audit) |
 | < 0.1.0 (unreleased `main` before the first tag) | :x: |
 
-DocumentExtractKitBundle is tagged 0.x per slice (0.1.0 core + console, 0.2.0 UI + Messenger), each after its immediate
-REQ-SEC-004 audit (an import is a write path); only the latest 0.x minor receives fixes until 1.0.0. See
-[docs/ROADMAP.md](../docs/ROADMAP.md).
+DocumentExtractKitBundle is tagged 0.x per minor (0.1.0 core + review UI, 0.2.0 REST API), each after its own
+REQ-SEC-004 audit (it takes untrusted uploads and can send documents to a remote provider); only the latest 0.x minor
+receives fixes until 1.0.0. See [docs/ROADMAP.md](../docs/ROADMAP.md).
 
 ## Reporting a Vulnerability
 
@@ -21,11 +20,12 @@ We take the security of DocumentExtractKitBundle seriously. If you believe you h
 
 Please include:
 
-- Type of issue (e.g., injection, path traversal, access bypass, deserialization risk, secret leak, etc.)
+- Type of issue (e.g., access bypass, cross-tenant read, upload or preview XSS, malware-scan bypass, prompt injection
+  leading to an action, remote-engine gate bypass, secret leak, CSV injection)
 - Affected file(s) and version/tag/commit
 - Steps to reproduce
 - Impact assessment
-- PoC (if available)
+- PoC (if available; please use synthetic documents, never real personal data)
 
 ## Response Timeline
 

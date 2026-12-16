@@ -3,810 +3,762 @@
 ## Table of contents
 
 - [Concepts](#concepts)
-- [Writing a provider](#writing-a-provider)
+- [Taking a document in](#taking-a-document-in)
   - [Standard Symfony host](#standard-symfony-host)
   - [DDD / hexagonal host](#ddd--hexagonal-host)
-  - [Registration](#registration)
-  - [Provider rules](#provider-rules)
-- [Schema keywords](#schema-keywords)
-- [Secrets and vault references](#secrets-and-vault-references)
-- [Prune](#prune)
+  - [Idempotency and duplicates](#idempotency-and-duplicates)
+- [Processing](#processing)
+- [Reviewing from PHP](#reviewing-from-php)
+- [Reading approved documents](#reading-approved-documents)
+- [Events](#events)
+  - [Usage events and deduplication](#usage-events-and-deduplication)
+- [Writing an engine](#writing-an-engine)
+- [Budget guard](#budget-guard)
+- [Party resolver](#party-resolver)
+- [Subject access](#subject-access)
+- [Access checker](#access-checker)
+- [Per-tenant settings](#per-tenant-settings)
+- [Payload cipher](#payload-cipher)
+- [Malware scanner](#malware-scanner)
+- [Source file store](#source-file-store)
+- [Exports](#exports)
 - [Console reference](#console-reference)
-  - [Exit codes](#exit-codes)
-  - [list](#list)
-  - [schema](#schema)
-  - [export](#export)
-  - [diff](#diff)
-  - [apply](#apply)
-  - [runs:list](#runslist)
-  - [runs:purge](#runspurge)
-  - [actor:forget](#actorforget)
-  - [lint](#lint)
-  - [The system actor](#the-system-actor)
-- [Console recipes](#console-recipes)
-- [AI editing workflow](#ai-editing-workflow)
-- [Contract test kit](#contract-test-kit)
-- [Access mapping](#access-mapping)
-  - [Roles](#roles)
-  - [Your own checker](#your-own-checker)
-  - [The access_check event](#the-access_check-event)
-  - [Voter attributes](#voter-attributes)
-- [Audit and events](#audit-and-events)
+- [Personal data (GDPR)](#personal-data-gdpr)
+- [Validation issues](#validation-issues)
 - [Errors](#errors)
-- [Calling the operations from PHP](#calling-the-operations-from-php)
-- [Import / export pages](#import--export-pages)
+- [Review pages](#review-pages)
 
 ## Concepts
 
 | Term | Meaning |
 | --- | --- |
-| Provider | A service that knows one kind of data (`catalog.categories`, `crm.contacts`): its schema, its current rows, how to plan and apply changes through your own code |
-| Scope | Where data lives: a kind (`platform`, `organization`, `project` or any host kind) and, for kinds that need one, an id. The target scope comes from `--scope`, never from the file |
-| Natural key | 1–4 properties that identify a row without a database id (`slug`, `email`, `[company, email]`); compared byte for byte |
-| Document | One provider's items in a file (YAML, JSON or JSON Lines); a file may hold several documents (one run) |
-| Plan | The dry run: one change per item (create, update, unchanged) plus deletions when pruning, with a plan hash |
-| Run | One apply that writes: batches in transactions, recorded in `<prefix>seed_run` |
+| **Extraction** | One uploaded document and everything read from it (`Domain\Model\Extraction`), identified by a UUID v7 `DocumentId` |
+| **Tenant** | Opaque `TenantId` the extraction belongs to (`default` in single-tenant applications) |
+| **Actor** | Opaque `ActorId` of the uploader or reviewer (a user identifier, `cli:<name>`) |
+| **Subject** | A record of **your** application the document belongs to (`SubjectRef(type, id)`: a company, an expense report…), stored by reference only |
+| **Document type** | `receipt`, `invoice`, `bank_statement` or yours: the JSON schema, normalisation, validation and CSV tables |
+| **Engine** | Something that reads a document: a parser, the PDF text layer, OCR, a remote AI provider, or yours |
+| **Status** | `queued` → `processing` → `pending_review` → `approved` / `rejected`; `deferred` (retry or budget), `failed` |
 
-## Writing a provider
+Every service of the bundle takes the tenant and the actor explicitly. Nothing is read from a session inside the
+Application layer, so the same calls work in a controller, a command handler, a Messenger worker or the console.
 
-A provider implements `Nowo\DocumentExtractKitBundle\Domain\Port\SeedProviderInterface`. The bundle reads the file, validates
-it, asks the provider to plan slices of items and to apply batches; the provider owns the data and writes through
-your application's services or handlers, inside the transaction the bundle opened.
+## Taking a document in
+
+`Nowo\DocumentExtractKitBundle\Application\IntakeService::intake(IntakeRequest)` checks the type, size and pages
+against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF, scans the file (mandatory),
+asks your subject access whether the uploader may link it to the given records, stores it, inserts the extraction and
+queues it after the commit. It returns the `Extraction` or throws `IntakeRefusedException` (`DOCX_001`, with a
+`reason`). The file at `path` is copied by the store: delete your temporary file afterwards.
 
 ### Standard Symfony host
 
-Extend `Nowo\DocumentExtractKitBundle\Domain\Provider\AbstractSeedProvider`: you write the schema, the export, the lookup of
-current rows by key and the batch write; the base class plans each item with `RowDiffer` (changed fields only,
-fingerprints), returns the schema `examples` as the empty template and gives `dependsOn() = []`, no deletions and a
-no-op `afterBatch()`.
-
 ```php
-use App\Catalog\CatalogService;
-use Nowo\DocumentExtractKitBundle\Domain\Context\SeedContext;
-use Nowo\DocumentExtractKitBundle\Domain\Document\SeedItem;
-use Nowo\DocumentExtractKitBundle\Domain\Model\NaturalKey;
-use Nowo\DocumentExtractKitBundle\Domain\Model\ProviderName;
-use Nowo\DocumentExtractKitBundle\Domain\Model\ScopeKind;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\AppliedBatch;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\BatchResult;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\ChangeOp;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\NaturalKeySet;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\PlanOptions;
-use Nowo\DocumentExtractKitBundle\Domain\Plan\RowChange;
-use Nowo\DocumentExtractKitBundle\Domain\Provider\AbstractSeedProvider;
-use Nowo\DocumentExtractKitBundle\Domain\Schema\SeedSchema;
-use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Attribute\AsSeedProvider;
+use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
+use Nowo\DocumentExtractKitBundle\Application\IntakeService;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\IntakeRefusedException;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 
-#[AsSeedProvider(name: 'catalog.categories')]
-final class CategoryProvider extends AbstractSeedProvider
+final class ExpenseReceiptController
 {
-    public function __construct(private readonly CatalogService $catalog)
+    public function __construct(private readonly IntakeService $intake)
     {
     }
 
-    public function name(): ProviderName
+    #[Route('/expenses/{id}/receipt', methods: ['POST'])]
+    #[IsGranted('ROLE_USER')]
+    public function upload(Request $request, int $id): Response
     {
-        return new ProviderName('catalog.categories');
-    }
-
-    public function version(): int
-    {
-        return 1;
-    }
-
-    public function scopes(): array
-    {
-        return [new ScopeKind(ScopeKind::PLATFORM)];
-    }
-
-    public function schema(): SeedSchema
-    {
-        return new SeedSchema([
-            'title'                => 'Catalog categories',
-            'type'                 => 'object',
-            'required'             => ['slug', 'label'],
-            'additionalProperties' => false,
-            'x-seed-key'           => ['slug'],
-            'x-seed-key-normalise' => ['slug' => 'lower'],
-            'properties'           => [
-                'slug'        => ['type' => 'string', 'maxLength' => 64, 'pattern' => '^[a-z0-9-]+$', 'description' => 'Category slug'],
-                'label'       => ['type' => 'string', 'maxLength' => 120, 'description' => 'Label'],
-                'description' => ['type' => 'string', 'maxLength' => 500, 'description' => 'Description', 'x-seed-omit-means' => 'clear'],
-            ],
-            'examples' => [['slug' => 'books', 'label' => 'Books', 'description' => 'Printed and digital books']],
-        ]);
-    }
-
-    /** Rows the actor may read, in natural-key byte order. */
-    public function exportCurrent(SeedContext $context): iterable
-    {
-        foreach ($this->catalog->allCategoriesOrderedBySlug() as $category) {
-            yield new SeedItem(0, new NaturalKey([$category->getSlug()]), $this->row($category));
-        }
-    }
-
-    /** Prune support (optional): rows of the scope missing from the file, ascending by key. */
-    public function planDeletions(SeedContext $context, NaturalKeySet $seen, PlanOptions $options): iterable
-    {
-        foreach ($this->catalog->allCategoriesOrderedBySlug() as $category) {
-            $key = new NaturalKey([$category->getSlug()]);
-            if (!$seen->has($key)) {
-                yield RowChange::delete($key, $this->fingerprint($this->row($category)));
-            }
-        }
-    }
-
-    /** Writes one batch through the application service; no commit here. */
-    public function applyBatch(SeedContext $context, AppliedBatch $batch): BatchResult
-    {
-        $created = $updated = $deleted = 0;
-        foreach ($batch->changes as $change) {
-            $slug = (string) $change->key->components[0];
-            if ($change->op === ChangeOp::Delete) {
-                $this->catalog->removeCategory($slug);
-                ++$deleted;
-
-                continue;
-            }
-            $data = $batch->item($change)?->data ?? [];
-            $this->catalog->saveCategory($slug, $data['label'], $data['description'] ?? null);
-            $change->op === ChangeOp::Create ? ++$created : ++$updated;
-        }
-        $this->catalog->flush();
-
-        return new BatchResult($created, $updated, $deleted);
-    }
-
-    /** Memory stays flat: forget what the batch loaded. */
-    public function afterBatch(SeedContext $context): void
-    {
-        $this->catalog->clear();
-    }
-
-    /** Current values by canonical key; with lockForUpdate, read them with the write lock. */
-    protected function currentRows(SeedContext $context, array $keys, PlanOptions $options): array
-    {
-        $slugs = array_map(static fn (NaturalKey $key): string => (string) $key->components[0], $keys);
-        $rows  = [];
-        foreach ($this->catalog->categoriesBySlug($slugs, $options->lockForUpdate) as $category) {
-            $rows[(new NaturalKey([$category->getSlug()]))->canonical] = $this->row($category);
+        $file = $request->files->get('receipt');
+        try {
+            $extraction = $this->intake->intake(new IntakeRequest(
+                tenant: new TenantId('default'),
+                actor: new ActorId($request->getUser() ?? 'anonymous'),
+                documentType: 'receipt',
+                path: $file->getPathname(),
+                subjects: [new SubjectRef('expense', (string) $id)],
+                idempotencyKey: $request->headers->get('Idempotency-Key'),
+            ));
+        } catch (IntakeRefusedException $e) {
+            return new Response($e->reason, Response::HTTP_UNPROCESSABLE_ENTITY);   // type, size, pages, infected…
         }
 
-        return $rows;
-    }
-
-    private function row(Category $category): array
-    {
-        $row = ['slug' => $category->getSlug(), 'label' => $category->getLabel()];
-        if ($category->getDescription() !== null) {
-            $row['description'] = $category->getDescription();
-        }
-
-        return $row;
+        return new Response($extraction->id->value, Response::HTTP_ACCEPTED);
     }
 }
 ```
-
-`validateItem(SeedContext, SeedItem): list<RowError>` is the hook for domain checks (a reference that does not exist,
-a permission the actor does not hold, a business rule): every error is collected before anything is written. The demo
-(`demo/symfony8/src/Seed`) has a second provider, `catalog.products`, with an `x-seed-ref` to the categories and an
-`x-seed-float` price.
 
 ### DDD / hexagonal host
 
-Implement `SeedProviderInterface` directly in your infrastructure layer: no bundle base class reaches your domain. Plan
-with your read model, apply through your command handlers, and reuse `RowDiffer` if you want the same field diff:
+Call the bundle from an application command handler; map your own value objects to the bundle's at the boundary.
 
 ```php
-final readonly class ProjectRoleSeedProvider implements SeedProviderInterface
+namespace App\Expenses\Application;
+
+use App\Expenses\Domain\ExpenseId;
+use App\Shared\Domain\OrganisationId;
+use App\Shared\Domain\UserId;
+use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
+use Nowo\DocumentExtractKitBundle\Application\IntakeService;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+
+final readonly class AttachReceiptHandler
 {
-    public function __construct(private ProjectRoleReadModel $roles, private CommandBus $commands)
+    public function __construct(private IntakeService $intake, private ExpenseAccess $access)
     {
     }
 
-    public function name(): ProviderName { return new ProviderName('access.project_roles'); }
-    public function version(): int { return 1; }
-    public function scopes(): array { return [new ScopeKind('project')]; }
-    public function schema(): SeedSchema { return new SeedSchema(ProjectRoleSchema::ITEM); }
-    public function dependsOn(): array { return []; }
-    public function exportEmpty(SeedContext $context): iterable { return ProjectRoleSchema::ITEM['examples']; }
-
-    public function exportCurrent(SeedContext $context): iterable
+    public function __invoke(AttachReceipt $command): string
     {
-        foreach ($this->roles->visibleTo($context->scope->storedId(), $context->actor->value) as $role) {
-            yield new SeedItem(0, new NaturalKey([$role->key]), $role->toSeedRow());
-        }
-    }
+        $this->access->assertCanEdit($command->user, $command->expense);   // your own rule first
 
-    public function planBatch(SeedContext $context, array $items, PlanOptions $options): BatchPlan
-    {
-        $current = $this->roles->byKeys($context->scope->storedId(), $items, $options->lockForUpdate);
-        $schema  = $this->schema();
-        $changes = $errors = [];
-        foreach ($items as $item) {
-            if (!$this->roles->actorHoldsEveryPermission($context->actor->value, $item->data['permissions'] ?? [])) {
-                $errors[] = new RowError($item->index, $item->key, '/permissions', 'escalation', 'app.seed.escalation');
-            }
-            $changes[] = RowDiffer::diff($schema, $item, $current[$item->key->canonical] ?? null);
-        }
+        $extraction = $this->intake->intake(new IntakeRequest(
+            new TenantId($command->organisation->toString()),
+            new ActorId($command->user->toString()),
+            'receipt',
+            $command->uploadedPath,
+            [new SubjectRef('expense', $command->expense->toString())],
+            $command->idempotencyKey,
+        ));
 
-        return new BatchPlan($changes, $errors);
-    }
-
-    public function planDeletions(SeedContext $context, NaturalKeySet $seen, PlanOptions $options): iterable
-    {
-        return [];
-    }
-
-    public function applyBatch(SeedContext $context, AppliedBatch $batch): BatchResult
-    {
-        foreach ($batch->changes as $change) {
-            $this->commands->dispatch(UpsertProjectRole::fromSeed($context->scope->storedId(), $batch->item($change)));
-        }
-
-        return new BatchResult(...ProjectRoleCounts::of($batch->changes));
-    }
-
-    public function afterBatch(SeedContext $context): void
-    {
+        return $extraction->id->value;   // store it on your aggregate as a plain id
     }
 }
 ```
 
-A DDD host usually also plugs its own ports ([CONFIGURATION.md](CONFIGURATION.md#scopes-and-resolvers)):
-`scope_resolver` mapping scopes to tenant value objects, `actor_resolver`, `security.access_checker` over permission
-sets, XML mapping (the default) and a separate entity manager / connection in `doctrine.entity_manager`. Both host
-kinds are covered by the test suite (a standard host with attribute mapping and the role checker; a DDD host with XML
-mapping, a second connection, its own resolvers and checker, and a provider without base class).
+The handler never names a Symfony, Doctrine or HTTP type of the bundle: `IntakeService` and the value objects are plain
+PHP. Give the bundle its own entity manager (`doctrine.entity_manager`) when your aggregates live on another
+connection.
 
-### Registration
+### Idempotency and duplicates
 
-With autoconfiguration, the attribute is enough:
+- A retried upload with the same `idempotencyKey` (`[A-Za-z0-9._:-]{1,64}`) by the same uploader in the same tenant
+  within 24 hours returns the first extraction; nothing new is stored.
+- A file already taken in (same SHA-256 and document type in the tenant) gives a **new** extraction whose
+  `duplicateOf` names the earlier one. With `intake.reuse_duplicates: true` the earlier extraction is returned instead,
+  but only when it was uploaded by the same person for the same records and is neither rejected nor failed. An upload
+  never returns another uploader's document.
 
-```php
-#[AsSeedProvider(name: 'crm.contacts', dependsOn: ['crm.companies'])]
+## Processing
+
+Without Messenger the document is processed right after the intake, in the same request or command. With
+`messenger.enabled: true` the intake dispatches `ProcessExtraction` (the id only) and a worker runs
+`ExtractionPipeline::process()`:
+
+```bash
+bin/console messenger:consume async_documents --time-limit=3600
 ```
 
-Without autoconfiguration (a DDD host often wires its infrastructure explicitly), tag the service with the attributes
-`name` and `depends_on`. In YAML use the "tag name as key" form, because a `name` key in the short form would be read
-as the tag name:
+The pipeline claims the document (`processing`, a lease of `routing.processing_lease` seconds), copies the source file
+to a private scratch file and runs the engine cascade. The outcome is one of:
+
+| Status | When | Reason (`failure`) |
+| --- | --- | --- |
+| `pending_review` | An engine produced a result | — |
+| `deferred` | A transient failure (retried after `routing.retry_delay`) | `engine_unavailable`, `source_unreadable` |
+| `deferred` | Every allowed remote engine was refused by a budget | `budget` (with `retryAfter`; no attempt spent) |
+| `failed` | Attempts exhausted, or nothing could read it | `engine_unavailable`, `no_engine`, `source_purged`, `document_type` |
+
+`DocumentExtracted` is dispatched for each of them. Run `nowo:document-extract:process <id>` to process a waiting
+document by hand, and schedule `nowo:document-extract:maintain`: it re-queues documents left `queued` / `deferred`,
+budget deferrals whose `retryAfter` passed, and `processing` documents whose lease expired (the worker died).
+
+## Reviewing from PHP
+
+`ReviewService` is what the review pages call. Every method takes the version the reviewer saw; a newer version throws
+`StaleExtractionException` (`DOCX_003`: reload, do not repeat). The service does **not** check access: ask your access
+checker first (the pages do).
+
+```php
+use Nowo\DocumentExtractKitBundle\Application\ReviewService;
+
+$doc = $review->correct($tenant, $id, $version, $actor, ['number' => 'F-2026-0042', 'issuer.tax_id' => 'B12345674']);
+$doc = $review->linkSubject($tenant, $id, $doc->version, $actor, new SubjectRef('supplier', '981'));
+$doc = $review->approve($tenant, $id, $doc->version, $actor);      // or reject()
+```
+
+Corrections are `field path => string|null` over the type's `editableFields()` (scalar fields; lines and movements are
+changed by re-extraction). Corrected fields get confidence 1, the payload is normalised and validated again and the
+parties are matched again. Approving or rejecting fixes the retention dates of the source file and the data.
+
+## Reading approved documents
+
+Consumers of approved data (billing, expenses, accounting) read through `ExtractionReaderInterface`, never the store:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Document\Invoice;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
+
+$approved = $reader->approved($tenant, $documentId);   // null: unknown, other tenant, not approved or purged
+if ($approved !== null && $approved->document instanceof Invoice) {
+    $total  = $approved->document->total?->toString();    // Decimal, never a float
+    $issuer = $approved->document->issuer->taxId;
+}
+```
+
+`ApprovedDocument` carries the typed document (`Invoice`, `Receipt`, `BankStatement` or your type's object), the
+canonical `payload` array, the `subjects`, `approvedBy` and `approvedAt`.
+
+## Events
+
+All events are plain classes in `Nowo\DocumentExtractKitBundle\Domain\Event`, dispatched through the PSR-14 dispatcher
+after the commit, **at least once**: deduplicate on `eventId` (or `usageId`). They carry ids, codes and figures only,
+never document content or names.
+
+| Event | When | Notable fields |
+| --- | --- | --- |
+| `DocumentExtracted` | After each processing run | `status` (`pending_review`, `deferred`, `failed`), `engine`, `confidence`, `errorCount`, `reason`, `retryAfter`, `subjects`, `extractionVersion` |
+| `DocumentApproved` | A reviewer approved | `reviewer`, `subjects`, `extractionVersion` |
+| `DocumentRejected` | A reviewer rejected | `reviewer`, `subjects`, `extractionVersion` |
+| `DocumentErased` | An extraction was deleted | `reason` (`document`, `subject`, `tenant`), `subjects` |
+| `ExtractionUsageRecorded` | After **every** engine call | see below |
+
+Standard host:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+#[AsEventListener]
+final readonly class BookApprovedInvoice
+{
+    public function __construct(private ExtractionReaderInterface $reader, private ProcessedEvents $processed, private Ledger $ledger)
+    {
+    }
+
+    public function __invoke(DocumentApproved $event): void
+    {
+        if ($event->documentType !== 'invoice' || !$this->processed->markOnce($event->eventId)) {
+            return;   // another type, or already handled
+        }
+        $approved = $this->reader->approved($event->tenant, $event->documentId);
+        if ($approved !== null) {
+            $this->ledger->book($approved);
+        }
+    }
+}
+```
+
+DDD host: the listener lives in your infrastructure layer and only translates the bundle event into your own message
+(`$this->bus->dispatch(new InvoiceApproved($event->documentId->value, …))`), so your domain never depends on the bundle.
+
+### Usage events and deduplication
+
+`ExtractionUsageRecorded` is dispatched right after each engine call returns, before the outcome is written, so a paid
+call is reported even when the run is then lost (and may be reported again when the run is repeated). Record it
+idempotently on `usageId` (a UUID v7 chosen before the call):
+
+```php
+#[AsEventListener]
+final readonly class RecordAiUsage
+{
+    public function __construct(private Connection $connection)
+    {
+    }
+
+    public function __invoke(ExtractionUsageRecorded $usage): void
+    {
+        if ($usage->hostMetered || $usage->kind !== EngineKind::Remote) {
+            return;   // your gateway already counted it, or a free local engine
+        }
+        // INSERT … ON CONFLICT (usage_id) DO NOTHING: a repeated delivery changes nothing
+        $this->connection->executeStatement(
+            'INSERT INTO ai_usage (usage_id, tenant, actor, engine, model, input_tokens, output_tokens, cost_micros, currency, estimated)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (usage_id) DO NOTHING',
+            [$usage->usageId, $usage->tenant->value, $usage->actor->value, $usage->engine, $usage->model,
+             $usage->inputTokens, $usage->outputTokens, $usage->estimatedCostMicros, $usage->costCurrency, (int) $usage->costEstimated],
+        );
+    }
+}
+```
+
+Fields: `usageId`, `occurredAt`, `documentId`, `tenant`, `actor` (the uploader), `attempt`, `engine`, `kind`, `model`,
+`pages`, `inputTokens`, `outputTokens`, `estimatedCostMicros` (millionths of `costCurrency`, ISO 4217; null when the
+engine does not know), `costEstimated`, `latencyMs`, `succeeded`, `failureReason`, `hostMetered`, `subjects`. The
+built-in Claude engine reports tokens; its cost is null unless your own engine supplies one.
+
+## Writing an engine
+
+Implement `Domain\Port\DocumentExtractorInterface`, or extend `Domain\Extraction\AbstractDocumentExtractor` (available,
+local, not host-metered, pages-only estimate). Autoconfiguration tags it `nowo_document_extract_kit.extractor`; set a
+`priority` on the tag to place it within its kind. Engines hold no per-request state and never log document content.
+
+Example: an engine over your own AI gateway, which already meters and caps calls, reading the text an earlier engine
+found (text only, so it needs `hasText()`):
+
+```php
+namespace App\Infrastructure\DocumentExtract;
+
+use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineBudgetExceededException;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineDeclinedException;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\AbstractDocumentExtractor;
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
+use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
+
+final class GatewayExtractor extends AbstractDocumentExtractor
+{
+    public function __construct(private readonly AiGateway $gateway)
+    {
+    }
+
+    public function name(): string { return 'gateway'; }
+
+    public function kind(): EngineKind { return EngineKind::Remote; }   // the document leaves the host
+
+    public function isAvailable(TenantId $tenant): bool { return $this->gateway->isConfiguredFor($tenant->value); }
+
+    public function region(TenantId $tenant): ?string { return 'eu'; }
+
+    public function retention(TenantId $tenant): ?string { return 'none'; }
+
+    public function meteredByHost(): bool { return true; }   // the bundle's budget guard is skipped
+    public function model(TenantId $tenant): ?string { return 'gateway-default'; }   // passed to a budget guard
+
+    public function supports(ExtractionInput $input, DocumentTypeInterface $type): bool
+    {
+        return $input->hasText();
+    }
+
+    public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
+    {
+        try {
+            $answer = $this->gateway->structured(
+                organisation: $input->tenant->value,
+                user: $input->actor->value,
+                instructions: $type->instructions(),
+                schema: $type->jsonSchema(),
+                text: (string) $input->text,
+            );
+        } catch (GatewayQuotaExceeded $e) {
+            throw new EngineBudgetExceededException('org_month_cost', $e->resetsAt);   // document deferred
+        } catch (GatewayTimeout $e) {
+            throw new EngineFailedException('timeout', transient: true, previous: $e);
+        }
+        if ($answer->fields === null) {
+            throw new EngineDeclinedException();   // the next engine is tried
+        }
+
+        return new EngineCandidate(
+            fields: $answer->fields,
+            defaultConfidence: 0.8,
+            model: $answer->model,
+            usage: new EngineUsage($input->pages, $answer->inputTokens, $answer->outputTokens, $answer->costMicros, 'EUR', false),
+        );
+    }
+}
+```
+
+Rules:
+
+- `name()` is unique, `[a-z][a-z0-9_]{0,31}`. `kind()` is `Parser` (deterministic, free), `Local` (on this host) or
+  `Remote` (the document leaves the host: kill switch, tenant opt-in, page cap and budget apply).
+- Throw `EngineDeclinedException` when the input is not for you, `EngineFailedException` with a static reason code
+  (`transient: true` for timeouts, rate limits, overload; `reachedProvider: false` when nothing was sent, so the budget
+  reservation is released), `EngineBudgetExceededException` when your own cap refused the call.
+- Fill `EngineCandidate::$text` (and `textConfidence`) when you read the document's text, so later engines can use it.
+- An engine whose provider may train on submitted data must not be registered.
+- Your engine's timeouts must fit in `routing.processing_lease` (the build checks only the built-in ones).
+
+## Budget guard
+
+The default guard caps calls and pages per tenant and UTC day. Replace it to enforce organisation budgets, per-user
+caps or money:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
+use Nowo\DocumentExtractKitBundle\Domain\Port\BudgetDecision;
+use Nowo\DocumentExtractKitBundle\Domain\Port\BudgetRequest;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
+
+final readonly class OrganisationBudgetGuard implements ExtractionBudgetGuardInterface
+{
+    public function __construct(private AiBudgets $budgets)
+    {
+    }
+
+    public function reserve(BudgetRequest $request): BudgetDecision
+    {
+        $hold = $this->budgets->tryHold(
+            organisation: $request->tenant->value,
+            user: $request->actor->value,
+            tokens: $request->estimatedInputTokens + $request->maxOutputTokens,
+        );
+
+        return $hold->granted
+            ? BudgetDecision::grant($hold->id)
+            : BudgetDecision::deny('org_month_tokens', $hold->resetsAt);   // code [a-z][a-z0-9_]{0,63}
+    }
+
+    public function settle(string $reservationId, EngineUsage $actual): void
+    {
+        $this->budgets->commit($reservationId, ($actual->inputTokens ?? 0) + ($actual->outputTokens ?? 0));
+    }
+
+    public function release(string $reservationId): void
+    {
+        $this->budgets->cancel($reservationId);
+    }
+}
+```
 
 ```yaml
-services:
-    App\Infrastructure\Seed\ContactProvider:
-        tags:
-            - nowo_document_extract_kit.provider: { name: 'crm.contacts', depends_on: ['crm.companies'] }
+nowo_document_extract_kit:
+    remote:
+        budget_guard: App\Infrastructure\DocumentExtract\OrganisationBudgetGuard
 ```
+
+`reserve()` runs before every metered remote call (built-in or yours; host-metered engines skip it). After the call the
+pipeline settles the reservation with the real usage, or releases it when the provider was never reached. A denial
+never fails the document: the pipeline tries the next engines and, when nothing else reads it, defers it until
+`retryAfter`. A guard that throws counts as a denial (`guard_error`).
+
+## Party resolver
+
+Suggest your records for the parties a document names (issuer, recipient, merchant, account holder). Suggestions only:
+never create, change or link records here.
 
 ```php
-// PHP configurator or a compiler pass
-$definition->addTag('nowo_document_extract_kit.provider', ['name' => 'crm.contacts', 'depends_on' => ['crm.companies']]);
+use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
+use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+
+final readonly class SupplierPartyResolver implements PartyResolverInterface
+{
+    public function __construct(private SupplierDirectory $suppliers)
+    {
+    }
+
+    public function resolve(TenantId $tenant, ActorId $actor, string $documentType, string $role, Party $party): array
+    {
+        if ($role !== 'issuer' && $role !== 'merchant') {
+            return [];
+        }
+        $matches = [];
+        if ($party->taxId !== null && ($id = $this->suppliers->idByTaxId($tenant->value, $actor->value, $party->taxId)) !== null) {
+            $matches[] = new PartyMatch(new SubjectRef('supplier', $id), 1.0, PartyMatch::TAX_ID_EXACT);
+        }
+        foreach ($this->suppliers->similarNames($tenant->value, $actor->value, (string) $party->name, 4) as [$id, $score]) {
+            $matches[] = new PartyMatch(new SubjectRef('supplier', $id), $score, PartyMatch::NAME_SIMILAR);
+        }
+
+        return $matches;   // best first; the pipeline keeps 5
+    }
+}
 ```
 
-The compiler pass checks that every tag has a valid name (`[a-z][a-z0-9_]{0,31}` segments joined by dots, at most 4
-segments and 64 bytes), that names are unique and that every `depends_on` exists, and computes the order once
-(Kahn's algorithm, ties by name byte order). A cycle fails the build and names its members. Keep the attribute's
-`dependsOn` equal to `dependsOn()`: the tag fixes the apply order, `dependsOn()` is what the schema lint checks
-`x-seed-ref` against. At runtime the registry refuses a provider whose `name()` differs from its tag (`SEED_011`).
-Providers are lazy (service locator).
+It runs after validation and after every correction, as the uploader (the actor travels with the work: off-request
+runs have no session), so return only records that actor may see. `Party` carries `name`, `taxId`, `iban`, `email`
+and `country`. Configure it with `party_resolver: App\…\SupplierPartyResolver`.
 
-### Provider rules
+## Subject access
 
-The planner and the exporter re-check what a provider returns and fail closed (`SEED_011`, nothing written) when it
-breaks a rule:
+Decide who may link a document to one of your records, and what the review page shows for it:
 
-- `planBatch()` returns exactly one change per item, in item order, with the item's key (canonical bytes compared with
-  `===`) and index, never `Delete`; it reads the current rows with one bounded query set (by natural key), with the
-  write lock when `$options->lockForUpdate` is true (the apply re-plans each batch inside its transaction).
-- `planDeletions()` returns `Delete` changes only for keys absent from `$seen`, strictly ascending by canonical key.
-- `exportCurrent()` returns `SeedItem`s in strictly ascending canonical key order, whose key matches the key
-  properties of the data, with only schema properties, and secrets as `SecretReference` objects (or absent).
-- `applyBatch()` writes through your handlers inside the bundle's transaction: no commit, no own transaction on the
-  same connection, events after commit only. It receives only the changes that write (`Create`, `Update`, `Delete`).
-- Filter by the actor (`$context->actor`): export, plan and prune only the rows that actor may read and write.
-- Never put database ids in items; deterministic output; no state between calls (worker mode).
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 
-## Schema keywords
+final readonly class HostSubjectAccess implements SubjectAccessInterface
+{
+    public function __construct(private RecordPermissions $permissions, private RecordLabels $labels)
+    {
+    }
 
-The provider returns the JSON Schema of **one item** (draft 2020-12 validation keywords); the bundle wraps it in the
-document schema it publishes ([FORMAT.md](FORMAT.md#published-schema)).
+    public function canLink(ActorId $actor, TenantId $tenant, SubjectRef $subject): bool
+    {
+        return $this->permissions->canEdit($tenant->value, $actor->value, $subject->type, $subject->id);
+    }
 
-| Keyword | Where | Meaning |
-| --- | --- | --- |
-| `x-seed-key` | item | 1–4 required top-level `string` / `integer` properties forming the natural key (required) |
-| `x-seed-key-normalise` | item | `{property: lower \| nfc}` on key properties, applied **before** validation (`nfc` needs `ext-intl`); the diff shows the normalised value |
-| `x-seed-ref` | item | `{property: provider}`: the property holds another provider's natural key; the provider must be in `dependsOn()` |
-| `x-seed-secret` | property | `true`: only `vault:` references, never exported in clear ([below](#secrets-and-vault-references)); a property whose name looks secret (`password`, `token`, `api_key`, `iban`, `card`, …) must declare `true` or `false` |
-| `x-seed-personal-data` | property | `true`: exports of the provider are audited; the template header lists the field |
-| `x-seed-readonly` | property | Exported for context (last, after the writable properties), ignored on import and in fingerprints (for example `createdAt`, consents) |
-| `x-seed-float` | property | Floats allowed in this top-level property (elsewhere a float is a row error `float_not_allowed`) |
-| `x-seed-omit-means` | property | `keep` (default: an absent optional property never clears a value) or `clear` (absent clears it); secrets always keep |
+    public function label(ActorId $viewer, TenantId $tenant, SubjectRef $subject): ?string
+    {
+        if (!$this->permissions->canView($tenant->value, $viewer->value, $subject->type, $subject->id)) {
+            return null;   // hidden from that viewer
+        }
 
-The lint (`nowo:document-extract-kit:lint`, the cache warmer, the contract test kit) fails when: there is no valid `x-seed-key`, a
-key property is not a required string / integer or is secret / read-only, an object lacks
-`additionalProperties: false`, a `$ref` is not local (`#/...`), `$dynamicRef`, `$recursiveRef` or `$vocabulary`
-appear, the `regex` format is used, an `x-seed-ref` points outside `dependsOn()`, a normaliser is invalid, a property
-has an integer-like name, a secret-looking name has no explicit `x-seed-secret`, or `x-seed-omit-means` is not
-`keep` / `clear`. It warns on strings without `maxLength` / `enum` / `const` / `format` and on properties without a
-`description` (an AI editing the file reads them). Expected keywords for people and AI: `title`, `description`,
-`examples`, `enum`.
+        return $this->labels->of($subject->type, $subject->id);   // null when the record is gone
+    }
+}
+```
 
-## Secrets and vault references
+`canLink()` is asked at intake for every subject (refusal: `DOCX_001` reason `subject`) and on every link. Labels are
+never stored, so a renamed or erased record never lingers. Configure it with `subject_access: App\…\HostSubjectAccess`.
 
-- **Export**: a secret property is written only when the provider returns a `SecretReference` **and** the secret
-  validator confirms it belongs to the target scope (`belongsTo()`); otherwise the property is omitted. A plain string
-  in a secret property makes the export fail (`SEED_011`); the template header names the secret fields.
-- **Import**: a secret property accepts only `vault:` + `[A-Za-z0-9][A-Za-z0-9._:/#-]{0,199}`. Plain text is a row
-  error `secret_plaintext` (`SEED_004`) and the value is never echoed. A reference must pass the validator's
-  `isUsable($reference, $scope, $actor)`; without a validator every reference is refused (fail closed).
-- **Absent means keep**: an omitted secret keeps the current value (round trips plan 0 changes); clearing a secret
-  through a seed is not possible in 0.x. The diff shows reference changes (`vault:a` → `vault:b`) and hides any other
-  secret value.
-- **Vault bridge** (`secrets.vault_bridge.enabled: true`): `vault:<item-uuid>` of an item owned by the target scope
-  (`scope_format`, default `{kind}:{id}`), not trashed; on import the actor (the Vault user id) must be allowed to view
-  it; the console `system` actor is checked on ownership only. Or set `secrets.validator` to your own
-  `SecretReferenceValidatorInterface`.
+## Access checker
 
-## Prune
+The review pages, the source download and the exports ask `AccessCheckerInterface::can($actor, $tenant, $action,
+$document)` with `DocumentAction::View`, `Upload`, `Review`, `Approve` (approve and reject), `Link`, `Erase` or
+`Export`. With a document, answer for that document (a document the actor may not view answers 404):
 
-Prune deletes the rows of the target scope that the file does not mention (and that the provider returns for this
-actor). It is off unless you pass `--prune` and needs `SEED_PRUNE` on every provider of the run (nobody by default).
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentAction;
 
-- Deletions are planned after the upserts of each document and applied after **all** upserts, in **reverse
-  dependency order** (contacts before companies).
-- A prune whose deletions exceed `prune.max_ratio` (default 0.5) of the current rows is refused (`SEED_012`, exit 2)
-  unless `--allow-mass-prune`.
-- A document with no items and `--prune` is refused unless `--allow-empty-prune`.
-- Deletes go through your provider's `applyBatch()` (soft delete if that is what your application does).
-- A prune is audited as `prune` (an apply without prune as `apply`).
+final readonly class PermissionAccessChecker implements AccessCheckerInterface
+{
+    public function __construct(private Permissions $permissions, private RecordPermissions $records)
+    {
+    }
+
+    public function can(ActorId $actor, TenantId $tenant, DocumentAction $action, ?Extraction $document = null): bool
+    {
+        if (!$this->permissions->has($tenant->value, $actor->value, 'documents.' . $action->value)) {
+            return false;
+        }
+        if ($document === null || $document->subjects === []) {
+            return true;
+        }
+        foreach ($document->subjects as $subject) {   // may see the document when it may see one of its records
+            if ($this->records->canView($tenant->value, $actor->value, $subject->type, $subject->id)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+```
+
+```yaml
+nowo_document_extract_kit:
+    security:
+        access_checker: App\Infrastructure\DocumentExtract\PermissionAccessChecker
+```
+
+The default checker (`security.access_roles` / `review_roles`) ignores tenants; a multi-tenant host must replace it.
+
+## Per-tenant settings
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
+
+final readonly class OrganisationSettings implements DocumentExtractKitConfigProviderInterface
+{
+    public function __construct(private OrganisationSettingsRepository $settings, private Secrets $secrets)
+    {
+    }
+
+    public function remoteDailyCalls(TenantId $tenant): int { return $this->settings->int($tenant->value, 'docs.remote_calls', 0); }
+    public function remoteDailyPages(TenantId $tenant): int { return $this->settings->int($tenant->value, 'docs.remote_pages', 0); }
+    public function maxPages(TenantId $tenant): int { return 20; }
+    public function maxBytes(TenantId $tenant): int { return 20 * 1024 * 1024; }
+    public function retentionDays(TenantId $tenant): int { return 90; }
+    public function dataRetentionDays(TenantId $tenant, string $documentType, ExtractionStatus $status): int
+    {
+        return $status === ExtractionStatus::Approved ? 0 : 90;
+    }
+    public function acceptConfidence(TenantId $tenant): float { return 0.85; }
+    public function csvDelimiter(TenantId $tenant): string { return $this->settings->string($tenant->value, 'docs.csv_delimiter', ';'); }
+    public function csvDecimal(TenantId $tenant): string { return ','; }
+    public function anthropicModel(TenantId $tenant): string { return 'claude-haiku-5-5'; }
+    public function anthropicApiKey(TenantId $tenant): ?string { return $this->secrets->get($tenant->value, 'anthropic'); }
+}
+```
+
+Configure it with `settings_provider: App\…\OrganisationSettings`. It is asked on every use and every answer is
+clamped; never cache the API key in a property (worker mode).
+
+## Payload cipher
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
+
+final readonly class SodiumPayloadCipher implements PayloadCipherInterface
+{
+    public function __construct(private TenantKeys $keys)
+    {
+    }
+
+    public function encrypt(TenantId $tenant, string $plaintext): string
+    {
+        $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+
+        return base64_encode($nonce . sodium_crypto_secretbox($plaintext, $nonce, $this->keys->of($tenant->value)));
+    }
+
+    public function decrypt(TenantId $tenant, string $ciphertext): string
+    {
+        $raw   = base64_decode($ciphertext, true) ?: throw new \RuntimeException('Invalid ciphertext.');
+        $plain = sodium_crypto_secretbox_open(substr($raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), substr($raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES), $this->keys->of($tenant->value));
+
+        return $plain === false ? throw new \RuntimeException('Cannot decrypt.') : $plain;
+    }
+}
+```
+
+`storage.payload_cipher: App\…\SodiumPayloadCipher` encrypts the payload, issues, field confidence and party
+candidates; the line and movement query tables are then not written. Keys never go in the repository. A host with its
+own encryption bundle aliases the port to an adapter over it.
+
+## Malware scanner
+
+The scan is mandatory and fails closed. A scanner returns `ScanVerdict::Clean`, `Infected` or `Error` and never
+throws. When your object storage already scans what it receives, return its verdict:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
+
+final readonly class StorageVerdictScanner implements MalwareScannerInterface
+{
+    public function __construct(private ScanningStorage $storage)
+    {
+    }
+
+    public function scan(string $path): ScanVerdict
+    {
+        try {
+            return match ($this->storage->scanFile($path)) {   // your store's own verdict
+                'clean'    => ScanVerdict::Clean,
+                'infected' => ScanVerdict::Infected,
+                default    => ScanVerdict::Error,             // pending or unknown: refuse
+            };
+        } catch (\Throwable) {
+            return ScanVerdict::Error;
+        }
+    }
+}
+```
+
+```yaml
+nowo_document_extract_kit:
+    scanner:
+        service: App\Infrastructure\DocumentExtract\StorageVerdictScanner
+```
+
+## Source file store
+
+`storage.service` names a `SourceFileStoreInterface` (`put()`, `read()` returning a stream, `delete()`, all with the
+`TenantId`). References are opaque to the bundle; a store must refuse a reference of another tenant. The bundle
+calls `put()` only after a clean scan.
+
+## Exports
+
+```php
+use Nowo\DocumentExtractKitBundle\Application\ExportService;
+
+$out = fopen('php://temp', 'w+');
+$count = $exports->export($tenant, 'invoice', 'csv', $out, table: 'lines', subject: new SubjectRef('supplier', '981'));
+```
+
+Only approved extractions are exported (at most `export.max_documents`). `json` writes a versioned envelope
+(`{"format": "nowo.document-extract", "format_version": 1, "document_type", "schema_version", "documents": [{"id",
+"status", "subjects", "approved_at", "engine", "confidence", "data"}]}`); `csv` writes one table per call: `header`
+(all types), `lines` (invoice, receipt), `taxes` (invoice), `movements` (bank statement), each row prefixed with
+`document_id`, `subjects` and `approved_at`, in the tenant's dialect. Pass `visible:` (a closure over `Extraction`)
+to keep only the documents the actor may export; the export page does. An unknown format, type or table throws
+`ExportRefusedException` (`DOCX_007`). Add a format by implementing `ExportFormatterInterface` (autoconfigured).
 
 ## Console reference
 
-Every command exists as `nowo:document-extract-kit:<name>` and, with `console.short_aliases: true` (default), as `seed:<name>`.
-Messages go to stderr and data (exports, schemas, `--format=json` plans) to stdout. Messages are static and translated;
-they never contain a value from the file.
+Multi-tenant hosts (`tenant.required`) pass `--tenant` to every command that has it. The console actor is
+`cli:<name>`.
 
-### Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| 0 | Success (applied, nothing to do, no changes) |
-| 1 | Unexpected failure, a provider failure before any commit, `actor:forget` declined, `runs:purge` lock conflict |
-| 2 | Invalid input: document (`SEED_001` … `SEED_004`, `SEED_007`, `SEED_011`, `SEED_012`), option, path, value |
-| 3 | Stale plan (`SEED_005`, `--expect-hash`), or a row changed before any batch committed (`SEED_006`) |
-| 4 | Access denied (`ACCESS_002`) or scope not found / not visible (`ACCESS_001`) |
-| 5 | Lock conflict, nothing committed: lease held by another run or `CONFLICT_001` (prints the seconds to wait) |
-| 6 | Partially applied: a failure after at least one batch committed (`CONFLICT_002`, `SEED_006`, `SEED_010`); apply the file again |
-| 7 | `apply` declined at the prompt, or no TTY and no `--yes` |
-| 9 | `diff --exit-code` and the plan has changes |
-
-### list
-
-`nowo:document-extract-kit:list` — the providers in dependency order with version, scope kinds, dependencies, personal-data and
-secret properties.
-
-| Option | Meaning |
-| --- | --- |
-| `--scope-kind=<kind>` | Only providers available in this kind |
-| `--format=table\|json` | Default `table` |
-
-Exit 0 (2 for an invalid kind).
-
-### schema
-
-`nowo:document-extract-kit:schema <provider>` — the document JSON Schema (draft 2020-12) for editors and AI tools. A schema is not
-data: this command has no access check.
-
-| Option | Meaning |
-| --- | --- |
-| `-o, --output=<file>\|-` | Default `-` (stdout) |
-| `--force` | Overwrite an existing output file |
-| `--allow-any-path` | Allow an output outside `console.allowed_dirs` |
-
-Exit 0, 2 (unknown provider, bad path).
-
-### export
-
-`nowo:document-extract-kit:export <provider>` — the current rows the actor may read, or the empty commented template. Needs
-`SEED_EXPORT`.
-
-| Option | Meaning |
-| --- | --- |
-| `--empty` | Write the empty template (header comments, `items: []`, commented examples) |
-| `--scope=kind[:id]` | Target scope, default `platform` |
-| `--format=yaml\|json\|jsonl` | Default `yaml` |
-| `-o, --output=<file>\|-` | Default `-` (stdout) |
-| `--force` | Overwrite an existing output file |
-| `--allow-any-path` | Allow an output outside `console.allowed_dirs` |
-| `--actor=<who>` | Who exports (audit); required unless `console.require_actor: false` |
-
-Exit 0, 2, 4.
-
-### diff
-
-`nowo:document-extract-kit:diff [<file>|-]` — the dry run: reads and validates the whole file, plans every document and prints
-the counts, the changed rows and fields (values hidden where the actor lacks `SEED_EXPORT`, secrets always hidden),
-warnings and the plan hash. Nothing is written or stored. Needs `SEED_APPLY` (and `SEED_PRUNE` with `--prune`).
-
-| Option | Meaning |
-| --- | --- |
-| `--scope=kind[:id]` | Target scope, default `platform` |
-| `--prune`, `--allow-mass-prune`, `--allow-empty-prune` | Plan deletions too, and accept the guards ([Prune](#prune)) |
-| `--format=text\|json` | Default `text` |
-| `--max-rows=N` | Changed rows shown per provider, default 50 |
-| `--exit-code` | Exit 9 when the plan has changes |
-| `--allow-any-path` | Allow a file outside `console.allowed_dirs` |
-| `--actor=<who>` | Who plans |
-
-Exit 0 / 9, 2, 4.
-
-### apply
-
-`nowo:document-extract-kit:apply [<file>|-]` — plans (same as `diff`), prints the summary and the plan hash, asks for
-confirmation, then applies: leases, re-plan against the reviewed hash, batches. Needs `SEED_APPLY` (and `SEED_PRUNE`
-with `--prune`).
-
-| Option | Meaning |
-| --- | --- |
-| `--scope=kind[:id]` | Target scope, default `platform` |
-| `--prune`, `--allow-mass-prune`, `--allow-empty-prune` | Delete the rows the file omits, and accept the guards |
-| `-y, --yes` | Apply without asking (CI, scripts) |
-| `--expect-hash=sk1:…` | Refuse unless the plan hash is this one (bind the apply to a reviewed dry run) |
-| `--allow-any-path` | Allow a file outside `console.allowed_dirs` |
-| `--actor=<who>` | Who applies (audit); `system` for fresh installs |
-
-Exit 0, 1, 2, 3, 4, 5, 6, 7. The batch size is `apply.batch_size` (no option in 0.1); there is no `--async` in 0.1
-(Messenger arrives in 0.2).
-
-### runs:list
-
-`nowo:document-extract-kit:runs:list` — the newest runs: id, scope, actor, status, providers, counts, batches, error code.
-
-| Option | Meaning |
-| --- | --- |
-| `--scope=kind[:id]` | Only runs of this scope |
-| `--status=<status>` | `running`, `applied`, `partially_applied`, `failed` (other values of the enum are not written in 0.1) |
-| `--limit=N` | 1–500, default 20 |
-
-Exit 0, 2.
-
-### runs:purge
-
-`nowo:document-extract-kit:runs:purge` — deletes finished runs created before `--before` (default: now minus
-`runs.history_days`), in batches of 500.
-
-| Option | Meaning |
-| --- | --- |
-| `--before=<date>` | UTC date, for example `2026-01-01` |
-| `--dry-run` | Only count |
-
-Exit 0, 1 (lock conflict), 2 (bad date).
-
-### actor:forget
-
-`nowo:document-extract-kit:actor:forget <ref>` — nulls the actor of every run of `<ref>` (erasure request; the history stays).
-
-| Option | Meaning |
-| --- | --- |
-| `-y, --yes` | Do not ask |
-
-Exit 0, 1 (declined), 2 (invalid ref).
-
-### lint
-
-`nowo:document-extract-kit:lint [<provider>]` — lints every provider schema (or one). Errors fail with exit 2; warnings are only
-printed. Run it in CI: the cache warmer only logs.
-
-### The system actor
-
-`--actor=system` is the actor of a fresh install, where no user exists yet (`bin/console seed:apply
-config/seeds/platform.yaml --yes --actor=system`). It is accepted **only on the console channel**: any other channel
-refuses it (`ACCESS_002`) and the security voter never grants it. It is audited as `system`. On the console the access
-decision defaults to granted (an operator with shell access); a `nowo_document_extract_kit.access_check` listener may still deny it.
-With `console.require_actor: false`, commands without `--actor` also act as `system`.
-
-## Console recipes
+| Command | Arguments and options | What it does |
+| --- | --- | --- |
+| `nowo:document-extract:intake` | `file`, `--type`, `--tenant`, `--actor=cli`, `--subject=type:id` (repeatable), `--idempotency-key` | Scan, store and queue a file; prints `<id> <status>` |
+| `nowo:document-extract:process` | `id` | Process a queued or due deferred document now; prints the status |
+| `nowo:document-extract:maintain` | `--stalled-minutes=30`, `--limit=500` | Purge sources and data past retention, re-queue waiting documents, forget day-old retry keys |
+| `nowo:document-extract:engines` | `--tenant` | The engines in cascade order: kind, availability, host-metered, region, retention |
+| `nowo:document-extract:settings` | `--tenant` | Every setting with its type, default and effective value (a secret shows only whether it is set) |
+| `nowo:document-extract:export` | `type`, `format=json`, `--table=header`, `--tenant`, `--output` (`-o`) | Export approved extractions |
+| `nowo:document-extract:personal-data` | `scope` (`actor`, `subject`, `party`, `document`, `tenant`), `value`, `--erase`, `--tenant`, `--by=cli` | Export or erase personal data |
 
 ```bash
-# What exists, and the schema an editor or an AI needs
-bin/console seed:list
-bin/console seed:schema crm.contacts -o config/seeds/crm.contacts.v1.schema.json
-
-# Empty template, current rows (YAML, JSON Lines for big sets)
-bin/console seed:export crm.contacts --empty --scope=organization:0193a6f0-7c1e-7000-8000-000000000001 --actor=ana -o config/seeds/contacts.yaml
-bin/console seed:export crm.contacts --format=jsonl --scope=organization:0193a6f0-7c1e-7000-8000-000000000001 --actor=ana -o var/seeds/contacts.seed.jsonl
-
-# Review, then apply exactly what was reviewed
-bin/console seed:diff config/seeds/contacts.yaml --scope=organization:0193a6f0-7c1e-7000-8000-000000000001 --actor=ana
-bin/console seed:apply config/seeds/contacts.yaml --scope=organization:0193a6f0-7c1e-7000-8000-000000000001 --actor=ana --yes --expect-hash=sk1:…
-
-# CI gate: fail when the database drifted from the committed seed
-bin/console seed:diff config/seeds/platform.yaml --actor=ci --exit-code
-
-# Fresh install: several providers in one multi-document file, no user yet
-bin/console seed:apply config/seeds/platform.yaml --yes --actor=system
-
-# From stdin
-cat contacts.json | bin/console seed:diff - --actor=ana
-
-# History
-bin/console seed:runs:list --status=partially_applied
-bin/console seed:runs:purge --dry-run
-bin/console seed:actor:forget ana --yes
+bin/console nowo:document-extract:intake var/in/ticket.jpg --type=receipt --subject=expense:42
+bin/console nowo:document-extract:export invoice csv --table=lines -o var/invoice-lines.csv
+bin/console nowo:document-extract:maintain        # cron / Scheduler, e.g. every 15 minutes
 ```
 
-## AI editing workflow
+## Personal data (GDPR)
 
-The bundle does not call any AI service; it makes files easy and safe to edit with one:
+`Nowo\DocumentExtractKitBundle\Application\PersonalData`:
 
-1. Export the schema (`seed:schema <provider>`) and a template or the current rows (`seed:export`). The YAML export
-   starts with `# yaml-language-server: $schema=<provider>.v<n>.schema.json` and comments listing the natural key,
-   the personal-data and secret fields and every field with its type and description.
-2. Give both to the AI with the change you want ("add the five product categories of this list, keep the existing
-   ones"). Keep the schema next to the file so an editor validates while you review.
-3. Dry-run the result (`seed:diff`): schema errors are reported by row index, natural key, JSON Pointer and rule,
-   never with the value; the plan shows exactly which rows and fields change.
-4. Apply with `--expect-hash` set to the reviewed plan hash, so the apply is refused if anything changed meanwhile.
+| Call | Scope |
+| --- | --- |
+| `export(ActorId)` / `eraseActor(ActorId)` | Extractions an actor uploaded or reviewed; erasure replaces the actor id with `erased` |
+| `exportSubject(TenantId, SubjectRef)` / `eraseSubject(TenantId, SubjectRef, ActorId $by)` | Documents linked to one of your records: erased when linked only to it, else unlinked |
+| `findByPartyKey(TenantId, string)` | Documents whose parties carry that tax id, IBAN or e-mail (matched by hash) |
+| `eraseDocument(TenantId, DocumentId, ActorId $by)` | One extraction and its source file |
+| `eraseTenant(TenantId, ActorId $by)` | Every extraction of a tenant (organisation deletion) |
 
-Secrets never reach the AI: exports carry only vault references of the scope, and an AI cannot invent a usable
-reference because imports validate it.
+The erase calls work in batches of `PersonalData::BATCH`: call again while they return that number (`eraseTenant`:
+until 0). Each erased extraction dispatches `DocumentErased`, so you drop your own links to it. From the console:
 
-## Contract test kit
+```bash
+bin/console nowo:document-extract:personal-data subject customer:77 --erase --by=dpo
+bin/console nowo:document-extract:personal-data party ES12345678Z
+```
 
-`Nowo\DocumentExtractKitBundle\Testing\SeedProviderContractTestCase` (shipped in `src/Testing`, needs `phpunit/phpunit` in your
-dev dependencies) runs the same checks on your providers that the bundle relies on. Extend it in a test that has a
-database (your kernel test or your own connection), keep the data isolated per test, and implement the hooks:
+See [PRIVACY.md](PRIVACY.md).
 
-| Hook | Required | Purpose |
+## Validation issues
+
+Each document type validates its payload deterministically and lowers the confidence of the fields involved. Issues
+are `error` (approval still possible, the reviewer sees them) or `warning`:
+
+| Code | Severity | Meaning |
 | --- | --- | --- |
-| `createProvider(): SeedProviderInterface` | yes | A fresh provider wired to the test database |
-| `scope(): SeedScope` | yes | The scope the tests run in (already resolved) |
-| `actor(): ActorRef` | yes | An actor allowed to read and write every sample row |
-| `sampleItems(): array` | yes | Valid raw items whose first apply writes at least one row |
-| `dependencies(): array` | no | Providers this one depends on (seed their rows yourself) |
-| `secretValidator(): ?SecretReferenceValidatorInterface` | no | Your secret validator (default none: references refused / omitted) |
-| `knownSecretValues(): array` | no | Secret values stored in the test data that must never appear in an export |
-| `escalatingItem(): ?array` | no | An item that would grant the actor more than it holds (null: skipped) |
-| `restrictedActor(): ?ActorRef` | no | An actor that may see only part of the rows (null: skipped) |
-| `keysHiddenFromRestrictedActor(): array` | no | Keys that actor must not see after the sample apply |
-| `settings(): DocumentExtractKitSettings` | no | Planner settings (default: the providers' scope kinds, batch 500) |
-
-The tests it runs:
-
-| Test | Checks |
-| --- | --- |
-| `schemaPassesTheLint` | The schema passes the lint |
-| `applyIsIdempotentAndExportRoundTrips` | Applying the samples writes, re-planning them gives 0 changes, a second apply writes nothing, and `export current` read back plans 0 changes |
-| `exportsAreStableAndCarryNoSecretValue` | Two exports return the same bytes (stateless) and contain none of `knownSecretValues()` |
-| `refusesItemsThatEscalate` | `escalatingItem()` is refused before any write (no escalation by seed) |
-| `restrictedActorSeesOnlyItsRows` | The restricted actor's export never contains the hidden keys |
-
-```php
-final class CategoryProviderContractTest extends SeedProviderContractTestCase
-{
-    protected function createProvider(): SeedProviderInterface { return new CategoryProvider(self::catalog()); }
-    protected function scope(): SeedScope { return SeedScope::platform(); }
-    protected function actor(): ActorRef { return new ActorRef('admin'); }
-    protected function sampleItems(): array { return [['slug' => 'books', 'label' => 'Books']]; }
-}
-```
-
-Helpers for your own tests: `documentSet()`, `plan()`, `apply()`, `export()`, `read()` and the in-memory doubles in
-`Nowo\DocumentExtractKitBundle\Testing\Support` (`DirectWriteRunner`, `GrantAllGate`, `InMemoryLeaseStore`, `InMemoryRunStore`,
-`SequentialIdGenerator`).
-
-## Access mapping
-
-Every export, plan and apply asks the guard (`DocumentExtractKitGuard`, the `SeedAccessGateInterface` port) for one action on
-one provider in one scope, for one actor and channel:
-
-1. **Default decision**: on the console without a user, granted. Elsewhere, without a user, denied unless
-   `security.allow_unauthenticated`. With a user: the checker's `canUseArea()` **and** `can($action)`.
-2. **Event** `nowo_document_extract_kit.access_check` (`SeedAccessCheckEvent`): listeners may `grant()` or `deny()`; a deny
-   sticks, so one listener can never re-open what another closed.
-
-The scope is resolved first by your scope resolver; an unknown or invisible scope is `ACCESS_001` (a 404 in the 0.2
-UI), a denied action `ACCESS_002`.
-
-### Roles
-
-```yaml
-nowo_document_extract_kit:
-    security:
-        access_roles: [ROLE_ADMIN]
-        export_roles: [ROLE_ADMIN]
-        apply_roles: [ROLE_ADMIN]
-        prune_roles: [ROLE_SUPER_ADMIN]
-        providers:
-            crm.contacts: { export_roles: [ROLE_CRM_ADMIN], apply_roles: [ROLE_CRM_ADMIN], prune_roles: [] }
-```
-
-The role hierarchy applies. `canForActor()` (the stored-actor decision for Messenger in 0.2) is always denied by the
-role checker.
-
-### Your own checker
-
-```php
-final readonly class PermissionSetSeedAccessChecker implements DocumentExtractKitAccessCheckerInterface
-{
-    public function canUseArea(?object $user, SeedScope $scope): bool { /* may use seeds in this scope */ }
-    public function can(?object $user, SeedAction $action, ProviderName $provider, SeedScope $scope): bool { /* per action */ }
-    public function canForActor(ActorRef $actor, SeedAction $action, ProviderName $provider, SeedScope $scope): bool { return false; }
-}
-```
-
-```yaml
-nowo_document_extract_kit:
-    security:
-        access_checker: App\Seed\PermissionSetSeedAccessChecker
-```
-
-### The access_check event
-
-```php
-#[AsEventListener(event: DocumentExtractKitEvents::ACCESS_CHECK)]
-final class SeedAccessListener
-{
-    public function __invoke(SeedAccessCheckEvent $event): void
-    {
-        // Restrict the console too: only the platform scope from a shell
-        if ($event->channel === Channel::Console && $event->scope->kind->value !== 'platform') {
-            $event->deny();
-        }
-    }
-}
-```
-
-The event carries `action`, `provider`, `scope`, `channel`, `actor`, `user` (null in the console) and
-`defaultGranted`.
-
-### Voter attributes
-
-`DocumentExtractKitVoter` (registered with `symfony/security-bundle`) supports `SEED_EXPORT`, `SEED_APPLY` and `SEED_PRUNE` on a
-`SeedPermissionSubject(provider, scope)` and asks the same guard for the user of the token being voted on, not the
-session's (HTTP channel; a token whose identifier is empty or `system` is denied), so
-`AccessDecisionManagerInterface::decide($otherUsersToken, ...)` decides for that user. A replacement
-`SeedAccessGateInterface` only receives the token's user identifier as actor:
-
-```php
-$this->denyAccessUnlessGranted('SEED_EXPORT', new SeedPermissionSubject(new ProviderName('crm.contacts'), $scope));
-```
-
-With Symfony's default `affirmative` strategy a host voter that **grants** the same attributes wins over this one: map
-permissions with the checker or the event to keep deny-by-default.
-
-## Audit and events
-
-Audited through `SeedAuditSinkInterface` (`SeedAuditRecord`: action, actor, scope, providers, counts, channel,
-outcome, document hash, plan hash, run id; never a natural key, a value or a file name):
-
-| Action | When |
-| --- | --- |
-| `apply` | Every apply without prune: success (counts, hashes, run id), the error code, or `error` for a host or driver exception without a DocumentExtractKit code (its class and message are not recorded) |
-| `prune` | The same with `--prune` |
-| `export` | Every `export current` of a provider with `x-seed-personal-data` or `x-seed-secret` properties |
-
-Other exports (templates, providers without sensitive fields) are logged at `info` only. Default sink: one PSR-3
-record on the `document_extract_kit` channel at `audit.log_level`; with AuditKit installed, `document_extract_kit.<action>` entries in its
-action log, written after the run's last commit.
-
-Events (dispatched by class name after the commit, carrying value objects and ids only):
-
-| Event | When |
-| --- | --- |
-| `SeedExportedEvent` | After an export (provider, scope, mode, rows, actor) |
-| `SeedRunPlannedEvent` | After a dry run (providers, scope, plan hash, changes, actor) |
-| `SeedBatchCommittedEvent` | After each committed batch (run, provider, batch number, created / updated / deleted) |
-| `SeedRunAppliedEvent` | After the last batch (run, providers, scope, counts, document hash, plan hash, actor, channel) |
-| `SeedRunFailedEvent` | When a recorded run stops (run, error code, batches committed) |
+| `FIELD_MISSING` | error / warning | A required (error) or expected (warning) field is empty |
+| `TOTAL_MISMATCH`, `LINES_SUM_MISMATCH`, `LINE_AMOUNT_MISMATCH` | error | Totals do not add up |
+| `TAX_AMOUNT_MISMATCH`, `TAX_TOTAL_MISMATCH`, `TAX_EXCEEDS_TOTAL` | error | Tax breakdown inconsistent |
+| `TAX_BASE_MISMATCH` | warning | The sum of the tax bases does not match the subtotal |
+| `TAX_ID_INVALID` / `TAX_ID_UNVERIFIED` | error / warning | Tax id with a wrong check digit / of a format the bundle cannot verify |
+| `IBAN_INVALID` | error | IBAN check digits wrong |
+| `DUE_BEFORE_ISSUE`, `PERIOD_INVALID` | error | Dates out of order |
+| `BALANCE_MISMATCH`, `BALANCE_CONTINUITY` | error | Opening balance + movements ≠ closing balance; running balances break |
+| `MOVEMENT_OUT_OF_PERIOD`, `NO_MOVEMENTS` | warning | Statement movements outside the period, or none |
+| `CURRENCY_MISSING`, `NEGATIVE_TOTAL`, `CORRECTED_INVOICE_MISSING` | warning | Missing currency, negative total on an invoice that is not a credit note, credit note without the corrected invoice number |
 
 ## Errors
 
-All bundle exceptions extend `Nowo\DocumentExtractKitBundle\Domain\Exception\DocumentExtractKitException` with a stable `errorCode()` and a
-translation key `document_extract_kit.error.<code>`; messages are static.
+| Code | Exception | HTTP (pages) | Meaning |
+| --- | --- | --- | --- |
+| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages`, `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF), `subject`, `idempotency_key` |
+| `DOCX_002` | `ExtractionNotFoundException` | 404 | Unknown id, or another tenant's (ids cannot be probed) |
+| `DOCX_003` | `StaleExtractionException` | 409 | Changed since loaded: reload, do not repeat |
+| `DOCX_004` | `InvalidReviewDataException` | 422 | Corrections do not fit the type (`fields` lists the paths) |
+| `DOCX_005` | `EngineFailedException` | — | An engine failed (static `reason`, `transient`) |
+| `DOCX_006` | `EngineDeclinedException` | — | An engine cannot read this input (the next one is tried) |
+| `DOCX_007` | `ExportRefusedException` | 404 | Unknown format, type or table |
+| `DOCX_008` | `AccessDeniedException` | 403 | The actor may not do this |
+| `DOCX_009` | `EngineBudgetExceededException` | — | A host cap refused a remote call (document deferred) |
+| `CONFLICT_001` / `CONFLICT_002` | transaction contract | 409 | Lasting lock conflict; `CONFLICT_001` nothing committed (`Retry-After`), `CONFLICT_002` part committed |
 
-| Code | Exception | When |
+Every exception extends `DocumentExtractKitException` with `errorCode()` and `messageKey()` (translation domain
+`NowoDocumentExtractKitBundle`). Messages are static: they never quote a document value, a file name or a key.
+
+## Review pages
+
+With `ui.enabled: true` and the routes imported ([INSTALLATION.md](INSTALLATION.md#review-pages)):
+
+| Page | Path | Action checked |
 | --- | --- | --- |
-| `SEED_001` | `UnknownProviderException` | Provider or document version not registered, or not available in the scope kind |
-| `SEED_002` | `DocumentReadException`, `InvalidValueException` | Size, encoding, parse, caps, YAML features, unknown keys, header; an invalid identifier |
-| `SEED_003` | `DocumentInvalidException` | Schema or plan-time row errors (list of `RowError`: index, key, pointer, rule) |
-| `SEED_004` | `SecretValueRefusedException` | Plaintext in a secret field, or a refused reference |
-| `SEED_005` | `StalePlanException` | The re-plan differs from `--expect-hash` |
-| `SEED_006` | `ApplyInterruptedException` | A batch digest differed inside its transaction |
-| `SEED_007` | `ScopeMismatchException` | Document scope kind ≠ target kind, or provider not available in it |
-| `SEED_010` | `ApplyInterruptedException` | The provider failed to apply a batch |
-| `SEED_011` | `ProviderContractException` | A provider broke its contract (keys, order, ids, plain secret, name) |
-| `SEED_012` | `PruneRefusedException` | Mass or empty prune without the explicit flag |
-| `ACCESS_001` | `ScopeNotFoundException` | Unknown kind, missing / extra id, or the resolver does not show the scope |
-| `ACCESS_002` | `AccessDeniedException` | The guard denied the action, or `system` outside the console |
-| `CONFLICT_001` | `LeaseHeldException`, `ApplyInterruptedException` | Lease held by another run, or a lock conflict before any batch committed |
-| `CONFLICT_002` | `ApplyInterruptedException` | A lock conflict after a batch committed |
+| List (filter `?status=`, `?subject_type=&subject_id=`) | `GET {prefix}` | `view` |
+| Upload (`?subject_type=&subject_id=` pre-links a record) | `GET/POST {prefix}/upload` | `upload` |
+| Review | `GET {prefix}/{id}` | `view` |
+| Source preview / download | `GET {prefix}/{id}/source` | `view` |
+| Correct | `POST {prefix}/{id}/correct` | `review` |
+| Approve / reject | `POST {prefix}/{id}/approve`, `/reject` | `approve` |
+| Link / unlink a record | `POST {prefix}/{id}/link`, `/unlink` | `link` |
+| Export | `GET {prefix}/export/{type}.{format}` (`?table=`) | `export` |
 
-`SEED_008` and `SEED_009` are reserved for the 0.2 UI (runs and synchronous size cap).
-
-## Calling the operations from PHP
-
-`Nowo\DocumentExtractKitBundle\Application\SeedOperations` (public service) is what the console uses: `providers()`, `schema()`,
-`export()`, `diff()`, `apply()`. Each call resolves the scope, re-checks access and audits:
-
-```php
-$set  = $reader->read($stream, null, $limits);                     // DocumentReader + ReaderLimits services
-$plan = $operations->diff($set, SeedScope::parse('organization:o1'), new ActorRef('ana'), Channel::Console, new PruneOptions());
-$result = $operations->apply($set, SeedScope::parse('organization:o1'), new ActorRef('ana'), Channel::Console, new PruneOptions(), $plan->hash);
-```
-
-Long applies belong on the console or, from 0.2, Messenger; do not run them inside a web request.
-
-## Import / export pages
-
-0.2, opt-in (`ui.enabled`; packages and routes in [INSTALLATION.md](INSTALLATION.md#ui-routes-02), options in
-[CONFIGURATION.md](CONFIGURATION.md#ui)):
-
-1. *Import / export* lists the kinds of data the viewer may export or apply in the scope of the page.
-2. *Empty template* / *Current data* / *JSON Schema* download the files to edit (by hand or with an AI using the schema).
-3. *Upload file* opens the upload dialog: the file is read, validated and planned; a refused file lists its row
-   errors (nothing stored); a valid one becomes a **planned run** and the run page opens with the diff.
-4. *Apply* (confirm dialog) applies the reviewed plan — or queues it with Messenger above
-   `messenger.async_threshold_changes`. *Discard* deletes the stored document.
-5. *History* lists the runs of the scope.
-
-```php
-// The same from PHP (an admin action of your own, a test):
-$run     = $seedRuns->upload($documentSet, $scope, $actor, prune: false);
-$outcome = $seedRuns->apply($run->id, $run->planHash, $scope, $actor);   // applied, queued or busy
-```
-
-### Asynchronous apply
-
-Route the message and give the checker a way to decide for a stored actor:
-
-```yaml
-framework:
-    messenger:
-        routing:
-            Nowo\DocumentExtractKitBundle\Bridge\Messenger\ApplySeedRun: async
-nowo_document_extract_kit:
-    messenger:
-        enabled: true
-        async_threshold_changes: 2000
-```
-
-```php
-public function canForActor(ActorRef $actor, SeedAction $action, ProviderName $provider, SeedScope $scope): bool
-{
-    return $this->can($this->users->byActorRef($actor), $action, $provider, $scope); // same rules as the web
-}
-```
-
-The handler applies the run once, as its actor, even when the message is delivered twice; a lock conflict or a held
-lease is retried, any other refusal fails the run for good (audited).
-
-### Current scope without an id in the path
-
-For `/organization/seeds` ("the organization I am working in"), implement `SeedCurrentScopeInterface::currentId()` and
-set `ui.current_scope`; the id is then resolved and checked by your scope resolver like an id from the URL.
-
-`currentId()` MUST derive the id from server-side state of the authenticated actor (session or user record), never
-from request input (query, header, body). It MAY return null; it MUST NOT throw for an unknown actor. The bundle treats
-the result as untrusted input: it is resolved by `SeedScopeResolverInterface` (unknown or invisible ⇒ 404) and checked
-by `canUseArea()` (⇒ 403), exactly like a `{scopeId}` from the URL. Runs stay bound to the scope they were planned in,
-so a change of current scope makes earlier run URLs answer 404. It is called once per request and must be stateless
-(worker mode).
-
-### A run that stopped responding
-
-A `running` run without progress for longer than `apply.lease_seconds` (its web request timed out or ran out of
-memory, its worker died) is **stalled**: the run page says so and stops polling; its actor applies it again (the apply
-takes it over and continues after the last committed batch) or discards it, and a viewer with `SEED_APPLY` on every
-provider of the run (an admin of the kind) may discard it. The expiry sweep ends a stalled run past
-`runs.document_ttl` (to `partially_applied` when batches were committed, else `expired`) and deletes its document, so
-a document never outlives its TTL plus the lease.
-
-### Document expiry
-
-A document past `runs.document_ttl` is never used: viewing the run shows "upload again" (`SEED_005`) and ends it on the
-spot, applying it answers `SEED_005`. Storage is cleaned by the sweeps that run on each upload and history page (100
-rows at a time), by `nowo:document-extract-kit:runs:purge` and by the Scheduler bridge when you enable it (`scheduler.enabled`,
-off by default because it needs `symfony/scheduler` and a Messenger setup); the checks at use make the TTL hold without
-it.
-
+The source is served with `X-Content-Type-Options: nosniff` and a strict `Content-Security-Policy` (`sandbox` for
+images; `object-src 'self'` for PDFs). Link to the upload page from your own record pages to attach a document to a
+record, for example `path('nowo_document_extract_kit_upload', {subject_type: 'expense', subject_id: expense.id})`.

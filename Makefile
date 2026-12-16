@@ -228,7 +228,7 @@ clean: ensure-up
 	$(COMPOSE) exec -T $(SERVICE_PHP) sh -c "rm -rf vendor .phpunit.cache coverage coverage.xml .php-cs-fixer.cache"
 
 assets:
-	@echo "No frontend assets in this bundle (0.1 has no UI; the 0.2 pages will use UiKit assets)."
+	@echo "No frontend assets of its own (the review pages use the UiKit and FormKit assets)."
 
 
 

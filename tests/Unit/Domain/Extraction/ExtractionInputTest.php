@@ -110,6 +110,7 @@ final class ExtractionInputTest extends TestCase
         self::assertNull($remote->region($tenant));
         self::assertNull($remote->retention($tenant));
         self::assertFalse($remote->meteredByHost());
+        self::assertNull($remote->model($tenant));
         self::assertSame(3, $remote->estimate($this->input(), new InvoiceType())->pages);
         self::assertSame(0, $local->estimate($this->input(), new InvoiceType())->pages);
     }

@@ -43,6 +43,7 @@ document_extract:
     truncated: Motorraren erantzuna moztuta geratu da.
     unexpected_stop: Motorra ustekabean gelditu da.
     unsupported: Motorrak ez du fitxategi mota hau onartzen.
+    attempts: 'Saiakera guztiak erabili dira; dokumentua ez da berriro prozesatuko.'
   issue:
     FIELD_MISSING: Derrigorrezko eremu bat falta da.
     TAX_ID_INVALID: IFZ ez da baliozkoa.

@@ -43,6 +43,7 @@ document_extract:
     truncated: La resposta del motor s'ha tallat.
     unexpected_stop: El motor s'ha aturat inesperadament.
     unsupported: El motor no admet aquest tipus de fitxer.
+    attempts: 'S''han esgotat tots els intents; el document no es tornarà a processar.'
   issue:
     FIELD_MISSING: Falta un camp obligatori.
     TAX_ID_INVALID: El NIF no és vàlid.

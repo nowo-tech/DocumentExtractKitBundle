@@ -8,7 +8,7 @@ globs:
 alwaysApply: false
 ---
 
-Target this bundle compatibility by default: PHP >=8.2 (<8.6); Symfony 7.4, 8.0 and 8.1 (CI matrix 7.4 and 8.1; Symfony 8.x requires PHP 8.4+). Constraints in composer.json are `^7.4 || ^8.0`.
+Target this bundle compatibility by default: PHP >=8.2 (<8.7); Symfony 7.4 and 8.x (Symfony 8.x requires PHP 8.4+). Constraints in composer.json are `^7.4 || ^8.0`.
 
 Prefer:
 - modern PHP with strict typing and explicit return types
@@ -19,7 +19,7 @@ Prefer:
 - small focused services
 - framework conventions over custom abstractions
 - preserving public extension points
-- keeping the configuration tree, the provider tag / attribute, the console command names and the compiler pass backward compatible
+- keeping the configuration tree, the port interfaces in `src/Domain/Port`, the engine and document-type tags, the event classes, the `DOCX_00n` error codes, the console command names and the compiler passes backward compatible
 - PHPDoc in English for non-trivial classes, methods, and complex behavior
 
 Do not introduce BC breaks unless explicitly requested.

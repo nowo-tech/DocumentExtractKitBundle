@@ -157,7 +157,7 @@ final class SettingsTest extends TestCase
 
     public function testAnthropicApiKeyIsTrimmedAndRefusedWhenBlankOrWithControlCharacters(): void
     {
-        $key = 'sk-' . 'ant-REDACTED-TEST';
+        $key = 'sk-ant-REDACTED-TEST';
 
         self::assertSame($key, (new Settings(new FakeConfigProvider(anthropicApiKey: '  ' . $key . "\n")))->anthropicApiKey($this->tenant));
         self::assertNull((new Settings(new FakeConfigProvider(anthropicApiKey: null)))->anthropicApiKey($this->tenant));

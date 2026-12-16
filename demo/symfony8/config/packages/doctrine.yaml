@@ -4,13 +4,6 @@ doctrine:
     orm:
         validate_xml_mapping: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
-        # No auto mapping: the demo maps its own entities (Category, Product); DocumentExtractKit prepends the mapping of its run
-        # history and lease tables.
+        # No auto mapping and no demo entities: DocumentExtractKit prepends the mapping of its tables (extractions,
+        # lines, movements, subjects, party keys, usage) on the default entity manager.
         auto_mapping: false
-        mappings:
-            App:
-                type: attribute
-                is_bundle: false
-                dir: '%kernel.project_dir%/src/Entity'
-                prefix: 'App\Entity'
-                alias: App

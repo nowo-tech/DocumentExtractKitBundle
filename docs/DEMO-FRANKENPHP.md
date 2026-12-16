@@ -17,33 +17,30 @@
 ## Run it in development
 
 ```bash
-cd demo/symfony8
-make up       # http://localhost:8271 (bound to 127.0.0.1); last line: "Demo started at: http://localhost:8271"
-make setup    # composer install + database schema
-make seed     # seed:apply config/seeds/catalog.yaml and products-extra.jsonl --actor=admin (idempotent)
-make down
+make -C demo/symfony8 up      # http://localhost:8271 (bound to 127.0.0.1); last line: "Demo started at: http://localhost:8271"
+make -C demo/symfony8 setup   # composer install + database schema
+make -C demo/symfony8 down
 ```
 
-From the repository root: `make -C demo up-symfony8`, `make demo-smoke` (boots the demo, expects HTTP 200 on `/`,
-REQ-TEST-011), `make test-e2e` (Playwright, demo running) and `make demo-screenshots` (refreshes
-`docs/images/demo/*.webp`).
+From the repository root: `make -C demo up-symfony8` does the same, `make demo-smoke` boots the demo and expects HTTP
+200 on `/` (REQ-TEST-011), `make test-e2e` runs the Playwright suite against the running demo and
+`make demo-screenshots` refreshes `docs/images/demo/*.webp`.
 
 ## What the demo shows
 
-0.1.0 has no UI, so the demo shows the console and the provider API:
+`demo/symfony8` is a small Symfony 8.2 application with the review pages enabled:
 
-- **Providers** (`src/Seed`): `catalog.categories` (key `slug`, lower-cased) and `catalog.products` (key `sku`,
-  `category` is an `x-seed-ref` to a category, `price` an `x-seed-float`), declared with `#[AsSeedProvider]`, writing
-  two Doctrine entities through `App\Catalog\CatalogService` (lookup by natural key, pessimistic write lock with
-  `lockForUpdate`, prune support, entity manager cleared in `afterBatch()`).
-- **Seed files**: `config/seeds/catalog.yaml` (multi-document YAML: categories then products) and
-  `config/seeds/products-extra.jsonl` (JSON Lines).
-- **Console** (inside `make shell`): `bin/console seed:list`, `seed:export catalog.products --empty --actor=admin`,
-  `seed:diff config/seeds/catalog.yaml --actor=admin`, `seed:apply config/seeds/catalog.yaml --yes --actor=admin`.
-- **Home page** (`/`): providers from `SeedOperations::providers()`, row counts, the last runs from
-  `RunMaintenance::list()`.
-- **Downloads** (`/seed/{provider}/{empty|current|schema}?format=yaml|json|jsonl`): sign in as `admin` (may export) or
-  `viewer` (the bundle's guard denies: 403); password `demo` for both. The login is a FormKit form.
+- **Local engines only**: the bank-file parsers (Norma 43, CAMT.053, OFX, CSV mappings), the PDF text layer
+  (`pdftotext`) and OCR (`tesseract`). The Claude engine is **disabled** (`engines.anthropic.enabled: false`,
+  `remote.enabled: false`): no document leaves the container and no API key is needed.
+- **Review pages** under `/document-extract`: upload a receipt, an invoice or a bank statement, watch it reach
+  `pending_review`, correct fields next to the source preview, link it to a demo record, approve or reject, export JSON
+  or CSV.
+- **Sign-in** with the demo's in-memory users (see the demo's `config/packages/security.yaml`); the login form uses the
+  FormKit `demo` profile.
+- **Console** (inside `make -C demo/symfony8 shell`): `bin/console nowo:document-extract:engines`,
+  `nowo:document-extract:intake <file> --type=invoice`, `nowo:document-extract:settings`,
+  `nowo:document-extract:export invoice csv`, `nowo:document-extract:maintain`.
 
 ## Run it in production mode
 
@@ -62,6 +59,8 @@ The image is the same; the environment decides:
    Inspector, the Web Profiler and the Debug bundle are registered for `dev` / `test` only.
 4. Put the server behind your TLS proxy, or set `SERVER_NAME` to your domain so Caddy obtains a certificate.
 
+Uploaded files are stored under the demo's private `var/` directory; never expose it from the web root.
+
 ## Services
 
 | Service | Image | Notes |
@@ -69,12 +68,14 @@ The image is the same; the environment decides:
 | `php` | `dunglas/frankenphp:1-php8.5-alpine` | Symfony 8.2; the bundle mounted from the repository root through a Composer path repository; public DNS servers pinned for Composer |
 | `db` | `mysql:8.4` (no host port, REQ-DEMO-006) | Demo credentials on the private Compose network (nothing secret in the repository) |
 
+The OCR programs and the malware scan of the demo are set up by `demo/symfony8/Dockerfile` and the demo's
+`config/packages/nowo_document_extract_kit.yaml`.
+
 ## PHP version policy
 
 Symfony 8 demos run on the **newest PHP minor published in the official FrankenPHP images** that the demo's
-`require.php` (`>=8.4,<8.7`) allows: today PHP **8.5**. The demo pins Symfony `8.2.*` (`extra.symfony.require`,
-REQ-DEMO-012). When FrankenPHP ships a newer PHP and the constraint allows it, the image moves in a follow-up change
-(REQ-DEMO-010).
+`require.php` allows: today PHP **8.5**. The demo pins Symfony `8.2.*` (`extra.symfony.require`, REQ-DEMO-012). When
+FrankenPHP ships a newer PHP and the constraint allows it, the image moves in a follow-up change (REQ-DEMO-010).
 
 ## Worker and classic mode
 
@@ -106,37 +107,38 @@ changes show on refresh.
 
 ```php
 // demo/symfony8/config/bundles.php
+Nowo\UiKitBundle\NowoUiKitBundle::class                           => ['all' => true],
+Nowo\FormKitBundle\NowoFormKitBundle::class                       => ['all' => true],
 Nowo\DocumentExtractKitBundle\NowoDocumentExtractKitBundle::class => ['all' => true],
 ```
 
-`config/packages/nowo_document_extract_kit.yaml` keeps the bundle defaults (platform scope only, role-based access, run history on
-the default entity manager's connection) and changes two things: the console may read the demo's `config/seeds`, and
-`ROLE_ADMIN` may prune (the bundle default is nobody). The shell is UiKit's demo layout with its default theme (no CSS
-framework, no CDN; REQ-DEMO-014); the login form uses the FormKit `demo` profile (REQ-DEMO-015).
+The demo's `config/packages/nowo_document_extract_kit.yaml` enables the review pages, keeps the remote engines off and
+points the local engines at the programs of the image. The shell is UiKit's demo layout with its default theme (no CSS
+framework, no CDN; REQ-DEMO-014); the forms use FormKit (REQ-DEMO-015).
 
 ## Makefile targets
 
 `make -C demo/symfony8 help` lists them: `up`, `down`, `restart`, `build`, `ensure-up`, `install`, `setup`,
-`db-schema`, `shell`, `logs`, `cache-clear`, `update-bundle`, `update-deps` (REQ-MAKE-008), `test` (container, Twig
-and `seed:lint`), `test-coverage` (the same lint: the demo has no PHPUnit suite), `verify` (HTTP 200 on `/`), `seed`,
-`release-check` (`update-bundle`, `test`, `verify`), `test-e2e`, `demo-screenshots`.
+`db-schema`, `shell`, `logs`, `cache-clear`, `update-bundle`, `update-deps` (REQ-MAKE-008), `test` (container and Twig
+lint), `test-coverage` (the same lint: the demo has no PHPUnit suite), `verify` (HTTP 200 on `/`), `release-check`
+(`update-bundle`, `test`, `verify`, REQ-DEMO-007), `test-e2e`, `demo-screenshots`.
 
 ## Timeouts
 
-The bundle makes no outbound HTTP call and runs no subprocess, and the demo's web pages only read (downloads of a
-template, the current rows or a schema). Writes run on the console (`make seed`), where no web timeout applies, so the
-FrankenPHP and PHP defaults are kept. In a host, keep big applies on the console (or, from 0.2, Messenger); when the
-0.2 UI runs a dry run or a small apply inside a request, keep the operation below PHP `max_execution_time`, itself
-below Caddy's `servers.timeouts.write`, and mind FrankenPHP's `max_wait_time` for queued requests
-([CONFIGURATION.md](CONFIGURATION.md#timeouts)).
+Without Messenger, a document is processed in the upload request, and OCR of a scanned PDF can take as long as
+`engines.tesseract.timeout` per page. Keep PHP `max_execution_time` above the engines' timeouts, itself below Caddy's
+`servers.timeouts.write`, and mind FrankenPHP's `max_wait_time` for queued requests; or enable Messenger so the upload
+returns at once and a worker processes the document ([CONFIGURATION.md](CONFIGURATION.md#timeouts)).
 
 ## Troubleshooting
 
 - `Demo not ready (HTTP 000)` right after `make up`: the first `composer install` runs inside the container; wait and
   run `make up` again.
 - Composer DNS errors on WSL: the Compose file pins public DNS servers for the `php` service.
-- `seed:apply` refuses the file as "outside console.allowed_dirs": keep seed files under `config/seeds` or `var/seeds`,
-  or pass `--allow-any-path`.
+- Every upload refused with `scan_failed`: the malware scanner the demo is configured with is not reachable; check the
+  container logs (`make -C demo/symfony8 logs`).
+- A document ends `failed` with `no_engine`: `bin/console nowo:document-extract:engines` shows which engines are
+  available (a missing binary makes an engine unavailable).
 - Changes not visible in worker mode: `watch` restarts the workers on file changes; if a change is still not picked
   up, switch to `FRANKENPHP_MODE=classic` and recreate the container.
 - No toolbar: check `APP_ENV=dev` and `APP_DEBUG=1` in `.env`, then recreate the container.

@@ -209,7 +209,10 @@ final class ServiceDefinitions
         $container->registerForAutoconfiguration(ExportFormatterInterface::class)->addTag(self::FORMATTER_TAG);
 
         $required = $config['tenant']['required'] ?? ($config['tenant']['resolver'] !== null);
-        $tenant   = $required ? null : $config['tenant']['default'];
+        if ($required && $config['tenant']['resolver'] === null) {
+            throw new InvalidArgumentException('nowo_document_extract_kit.tenant.required needs tenant.resolver: web requests must never fall back to tenant.default.');
+        }
+        $tenant = $required ? null : $config['tenant']['default'];
         self::checkLease($config);
         self::storage($container, $config, $logger, $clock);
         self::settings($container, $config);

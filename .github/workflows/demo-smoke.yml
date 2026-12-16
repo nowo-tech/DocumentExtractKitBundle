@@ -1,4 +1,4 @@
-# REQ-TEST-011 — Demo smoke: boot FrankenPHP demos and assert HTTP 200.
+# REQ-TEST-011 — Demo smoke: boot the FrankenPHP demo (symfony8, MySQL 8.4, poppler + Tesseract) and assert HTTP 200 on /.
 name: Demo smoke
 
 on:

@@ -43,6 +43,7 @@ document_extract:
     truncated: A resposta do motor quedou cortada.
     unexpected_stop: O motor detívose de forma inesperada.
     unsupported: O motor non admite este tipo de ficheiro.
+    attempts: 'Esgotáronse todos os intentos; o documento non se volverá procesar.'
   issue:
     FIELD_MISSING: Falta un campo obrigatorio.
     TAX_ID_INVALID: O NIF non é válido.

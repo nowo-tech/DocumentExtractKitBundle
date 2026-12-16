@@ -130,6 +130,14 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
     /**
      * {@inheritDoc}
      */
+    public function model(TenantId $tenant): string
+    {
+        return $this->settings->anthropicModel($tenant);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function estimate(ExtractionInput $input, DocumentTypeInterface $type): EngineUsage
     {
         return new EngineUsage($input->pages, self::INPUT_TOKENS_PER_PAGE * $input->pages, $this->maxTokens);

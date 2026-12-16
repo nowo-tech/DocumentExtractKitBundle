@@ -43,6 +43,7 @@ document_extract:
     truncated: Die Antwort der Engine wurde abgeschnitten.
     unexpected_stop: Die Engine wurde unerwartet beendet.
     unsupported: Die Engine unterstützt diesen Dateityp nicht.
+    attempts: 'Alle Versuche sind aufgebraucht; das Dokument wird nicht erneut verarbeitet.'
   issue:
     FIELD_MISSING: Ein Pflichtfeld fehlt.
     TAX_ID_INVALID: Die Steuernummer ist ungültig.

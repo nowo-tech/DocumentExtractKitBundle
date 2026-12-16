@@ -1,0 +1,76 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Overview{% endblock %}
+
+{% block nowo_ui_page_header %}
+    {{ include(nowo_ui_partial('page_header'), {
+        title: 'Document Extract Kit Bundle',
+        intro: 'Structured data from receipts, invoices and bank statements: deterministic bank-file parsers (Norma 43, CAMT.053, OFX, CSV), pdftotext and Tesseract OCR, an opt-in Claude engine (off in this demo), validation, human review and JSON / CSV export. Sign in, open Documents, upload a sample and approve it.',
+    }) }}
+{% endblock %}
+
+{% block body %}
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Sample documents', intro: 'Download a sample, then upload it under Documents with the document type "Bank statement". The demo scanner refuses any file holding the EICAR anti-virus test string.', kind: 'table', testid: 'demo-samples', samples: samples, user: app.user} %}
+        {% block section_body %}
+            <table class="nowo-ui-data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">File</th>
+                        <th scope="col">Format</th>
+                        <th scope="col">Document type</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sample in samples %}
+                        <tr data-testid="demo-sample-{{ sample.file }}">
+                            <th scope="row"><a class="nowo-ui-link" href="{{ asset('samples/' ~ sample.file) }}" download>{{ sample.file }}</a></th>
+                            <td>{{ sample.format }}</td>
+                            <td><code class="nowo-ui-code">{{ sample.type }}</code></td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <p>
+                {% if user %}
+                    <a class="nowo-ui-link" href="{{ path('nowo_document_extract_kit_upload') }}" data-testid="demo-upload-link">Upload a document</a>
+                {% else %}
+                    <a class="nowo-ui-link" href="{{ path('demo_login') }}" data-testid="demo-login-link">Sign in to upload</a>
+                {% endif %}
+            </p>
+        {% endblock %}
+    {% endembed %}
+
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Engines', intro: 'The extraction cascade of the bundle (EngineRegistry::all): parsers first, then local text and OCR, the remote engine last. Claude is not registered here (engines.anthropic.enabled false, remote.enabled false).', kind: 'table', testid: 'demo-engines', engines: engines} %}
+        {% block section_body %}
+            <table class="nowo-ui-data-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Engine</th>
+                        <th scope="col">Kind</th>
+                        <th scope="col">Available</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for engine in engines %}
+                        <tr data-testid="demo-engine-{{ engine.name }}">
+                            <th scope="row"><code class="nowo-ui-code">{{ engine.name }}</code></th>
+                            <td>{{ engine.kind }}</td>
+                            <td>{{ engine.available ? 'yes' : 'no' }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endblock %}
+    {% endembed %}
+
+    {% embed '@NowoUiKit/demo_platform/_section.html.twig' with {title: 'Console commands to try', intro: 'Run them inside the PHP container (make shell).', kind: 'content', testid: 'demo-commands', commands: commands} %}
+        {% block section_body %}
+            <ul class="nowo-ui-list">
+                {% for command in commands %}
+                    <li><code class="nowo-ui-code">{{ command }}</code></li>
+                {% endfor %}
+            </ul>
+            <p class="nowo-ui-muted">FrankenPHP: {{ worker ? 'worker mode (kernel kept alive, not reset)' : 'classic mode' }}. Sign in as <code class="nowo-ui-code">admin</code> (review, approve, export) or <code class="nowo-ui-code">clerk</code> (upload and view only), password <code class="nowo-ui-code">demo</code>.</p>
+        {% endblock %}
+    {% endembed %}
+{% endblock %}

@@ -4,14 +4,11 @@ nowo_ui_kit:
     css_framework: custom
     base_stylesheet: true
     icon_set: svg_inline   # icons drawn inline (no font, no CDN); the bundle passes kinds, UiKit draws their icon
-    # One icon per action kind (the Document Extract Kit pages pass kinds, never icon names). Under svg_inline the kit draws its own
-    # glyph of each mapped kind; a host on ux_icon / tabler names its icons here (see DocumentExtractKit docs/TEMPLATES.md).
+    # One icon per action kind (the Document Extract Kit pages pass kinds, never icon names: create, download, prev).
+    # Under svg_inline the kit draws its own glyph of each mapped kind; a host on ux_icon / tabler names its icons here.
     action_icons:
-        view: 'bi:eye'
+        create: 'bi:upload'
         download: 'bi:download'
-        import: 'bi:upload'
-        run: 'bi:play'
-        cancel: 'bi:x-lg'
         prev: 'bi:chevron-left'
     layouts:
         admin: base.html.twig

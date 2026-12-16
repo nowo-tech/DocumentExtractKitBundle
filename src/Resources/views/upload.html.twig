@@ -1,7 +1,3 @@
-{#- Document extract upload page (REQ-UI-003 form scaffold). Variable: page (View\FormPage). -#}
+{#- Document extract upload page (REQ-UI-003 form scaffold). Variable: page (View\FormPage). The scaffold prints the
+    root form errors (intake refusals) once, above the fields, as role="alert" (UiKit >= 2.81). -#}
 {% extends '@NowoUiKit/page/form.html.twig' %}
-
-{% block nowo_ui_form_body %}
-    {{ form_errors(form) }}
-    {{ parent() }}
-{% endblock %}

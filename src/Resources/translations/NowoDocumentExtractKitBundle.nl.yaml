@@ -43,6 +43,7 @@ document_extract:
     truncated: Het antwoord van de engine was afgekapt.
     unexpected_stop: De engine stopte onverwacht.
     unsupported: De engine ondersteunt dit bestandstype niet.
+    attempts: 'Alle pogingen zijn gebruikt; het document wordt niet opnieuw verwerkt.'
   issue:
     FIELD_MISSING: Een verplicht veld ontbreekt.
     TAX_ID_INVALID: Het fiscaal nummer is ongeldig.

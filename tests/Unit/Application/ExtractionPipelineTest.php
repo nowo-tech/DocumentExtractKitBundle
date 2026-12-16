@@ -590,7 +590,7 @@ final class ExtractionPipelineTest extends TestCase
     public function testALostFinalWriteDispatchesNothing(): void
     {
         $this->seed();
-        $this->store->updateOutcomes = [true, false];
+        $this->store->updateOutcomes = [true, false, false, false];
         $engine                      = new ScriptedExtractor('ocr', EngineKind::Local, [new EngineFailedException('busy', true)]);
 
         self::assertNull($this->pipeline([$engine])->process(SequentialIdGenerator::id(1)));
@@ -598,6 +598,64 @@ final class ExtractionPipelineTest extends TestCase
         self::assertSame([], $this->events->ofClass(DocumentExtracted::class));
         self::assertCount(1, $this->events->ofClass(ExtractionUsageRecorded::class));
         self::assertSame(ExtractionStatus::Processing, $this->stored()->status);
+    }
+
+    public function testAnOutcomeSurvivesAVersionBumpThatKeptTheClaim(): void
+    {
+        $this->seed();
+        $this->store->updateOutcomes = [true, false];
+        $engine                      = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'])]);
+
+        self::assertSame(ExtractionStatus::PendingReview, $this->pipeline([$engine])->process(SequentialIdGenerator::id(1)));
+        self::assertSame(ExtractionStatus::PendingReview, $this->stored()->status);
+        self::assertCount(1, $this->events->ofClass(DocumentExtracted::class));
+    }
+
+    public function testAnErasureDuringTheRunWinsOverTheOutcome(): void
+    {
+        $this->seed();
+        $calls                     = 0;
+        $this->store->beforeUpdate = function () use (&$calls): void {
+            if (++$calls === 2) {
+                $this->store->delete(SequentialIdGenerator::id(1));
+            }
+        };
+        $engine = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'])]);
+
+        self::assertNull($this->pipeline([$engine])->process(SequentialIdGenerator::id(1)));
+        self::assertSame([], $this->events->ofClass(DocumentExtracted::class));
+    }
+
+    public function testADocumentWithEveryAttemptUsedFailsWithoutRunning(): void
+    {
+        $this->seed(attempts: 3);
+        $engine = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'])]);
+
+        self::assertSame(ExtractionStatus::Failed, $this->pipeline([$engine])->process(SequentialIdGenerator::id(1)));
+        self::assertSame([], $engine->inputs);
+        self::assertSame('attempts', $this->stored()->failure);
+        self::assertNull($this->stored()->claimedAt);
+        self::assertNotNull($this->stored()->sourcePurgeAfter);
+        self::assertCount(1, $this->events->ofClass(DocumentExtracted::class));
+    }
+
+    public function testADocumentWithEveryAttemptUsedLosingItsWriteDoesNothing(): void
+    {
+        $this->seed(attempts: 3);
+        $this->store->updateOutcomes = [false];
+
+        self::assertNull($this->pipeline([])->process(SequentialIdGenerator::id(1)));
+        self::assertSame([], $this->events->ofClass(DocumentExtracted::class));
+    }
+
+    public function testTheBudgetRequestNamesTheEngineModel(): void
+    {
+        $this->seed();
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'])], modelValue: 'model-x');
+
+        $this->pipeline([$remote], 'remote')->process(SequentialIdGenerator::id(1));
+
+        self::assertSame('model-x', $this->budget->requests[0]->model ?? null);
     }
 
     /**

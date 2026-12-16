@@ -3,271 +3,416 @@
 ## Table of contents
 
 - [Full reference](#full-reference)
-- [UI](#ui)
-- [Messenger and Scheduler](#messenger-and-scheduler)
-- [Scopes and resolvers](#scopes-and-resolvers)
-- [Doctrine](#doctrine)
-- [Reader caps](#reader-caps)
-- [Validation, apply, prune, plan, runs](#validation-apply-prune-plan-runs)
-- [Transaction](#transaction)
-- [Secrets](#secrets)
+- [Runtime settings](#runtime-settings)
+  - [Settings table](#settings-table)
+  - [Serving settings from the database](#serving-settings-from-the-database)
+  - [Per-tenant settings from your own provider](#per-tenant-settings-from-your-own-provider)
+- [Integration points](#integration-points)
+- [Tenants](#tenants)
+- [Intake and storage](#intake-and-storage)
+- [Scanner](#scanner)
+- [Engines and routing](#engines-and-routing)
+  - [CSV mappings](#csv-mappings)
+  - [Claude engine](#claude-engine)
+- [Remote engines and budget](#remote-engines-and-budget)
+- [Retention](#retention)
+- [Export](#export)
+- [Messenger](#messenger)
 - [Audit](#audit)
-- [Console](#console)
 - [Security](#security)
+- [UI](#ui)
+- [Doctrine](#doctrine)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
 - [Translations](#translations)
-- [Not configurable](#not-configurable)
 
 The tree is strict (REQ-SF-006): an unknown key, a value out of range or an invalid combination fails the container
-build with a message naming the path. Every key below is optional. None of them is an `.env` setting or a secret.
+build with a message naming the path. Every key below is optional; the values shown are the defaults.
 
 ## Full reference
 
 ```yaml
 nowo_document_extract_kit:
-    scope_kinds:                        # kind => { requires_id }; default: platform only
-        platform: { requires_id: false }
-    scope_resolver: null                # SeedScopeResolverInterface service id (default: platform only)
-    actor_resolver: null                # SeedActorResolverInterface service id (default: security user identifier)
+    tenant:
+        default: default                # tenant of single-tenant hosts (and of the console by default)
+        resolver: null                  # TenantResolverInterface service id (the tenant of the current request)
+        required: null                  # true: refuse work without a tenant; null: on when a resolver is set
+    settings_provider: null             # DocumentExtractKitConfigProviderInterface service id (per-tenant settings)
+    subject_access: null                # SubjectAccessInterface service id (default: every link allowed, "type #id")
+    actor_resolver: null                # ActorResolverInterface service id (default: the signed-in user identifier)
+    party_resolver: null                # PartyResolverInterface service id (default: no suggestion)
     doctrine:
-        entity_manager: null            # EM whose connection holds the tables and runs the batches (null: default EM)
+        entity_manager: null            # EM whose connection holds the tables (null: the default EM)
         table_prefix: nowo_             # ^[a-z][a-z0-9_]{0,15}$ or ''
         mapping: xml                    # xml | attribute
-    reader:
-        max_bytes: 268435456            # 256 MiB, min 1024
-        max_tree_bytes: 4194304         # 4 MiB, 1024..67108864 (YAML / JSON above this: refused, use JSON Lines)
-        max_items: 1000000              # items per document, min 1
-        max_documents: 20               # documents per file, 1..100
-        max_depth: 16                   # nesting depth, 2..64
-        max_string_bytes: 65536         # one string or key, min 64
-        max_properties: 256             # properties of one object, min 1
-        max_line_bytes: 1048576         # one JSON Lines line, min 1024
-        max_nodes_per_item: 10000       # nodes of one item, min 1
-    validation:
-        max_errors: 200                 # row errors kept in a report, 1..10000
-    apply:
-        batch_size: 500                 # rows per batch transaction, 1..5000
-        lease_seconds: 300              # lease TTL, renewed after every batch, 10..86400
-    transaction:
-        max_replays: 3                  # attempts of a batch after a lock conflict, 1..10
-    prune:
-        max_ratio: 0.5                  # share of current rows a prune may delete without --allow-mass-prune, 0.01..1.0
-    plan:
-        preview_rows: 200               # changes kept per operation in a plan preview, 1..100000
-    secrets:
-        validator: null                 # SecretReferenceValidatorInterface service id
-        vault_bridge:
-            enabled: false              # needs nowo-tech/vault-bundle
-            scope_format: '{kind}:{id}' # Vault owner scope of a seed scope
+        max_replays: 3                  # attempts of a write unit after a lock conflict, 1..10
+    intake:
+        max_bytes: 20971520             # 20 MiB; runtime setting max_bytes (1 KiB..100 MiB)
+        max_pages: 20                   # runtime setting max_pages (1..500)
+        max_subjects: 10                # host records linked to one document, 1..50
+        reuse_duplicates: false         # same file + same uploader + same records: return the earlier extraction
+    storage:
+        directory: '%kernel.project_dir%/var/document-extract'   # env-only; outside the web root
+        service: null                   # SourceFileStoreInterface service id instead of the directory
+        payload_cipher: null            # PayloadCipherInterface service id (extracted data encrypted at rest)
+    scanner:
+        service: null                   # MalwareScannerInterface service id instead of clamd
+        clamd:
+            dsn: 'unix:///run/clamav/clamd.ctl'   # env-only; unix:// or tcp://
+            connect_timeout: 5.0        # seconds, 0.1..60
+            read_timeout: 60            # seconds, 1..600
+    retention:
+        days: 90                        # source file after the decision or failure; runtime setting retention_days (1..3650)
+        data_days:                      # extracted data after the decision, by final status (0 = kept)
+            approved: 0
+            rejected: 90
+            failed: 90
+    routing:
+        prefer: local                   # local | remote: after the parsers, local OCR first or a remote engine first
+        accept_confidence: 0.85         # the cascade stops at the first result without errors at or above this, 0..1
+        max_attempts: 3                 # pipeline attempts before a transient failure becomes failed, 1..10
+        retry_delay: 300                # seconds before a transient failure is retried, 1..86400
+        processing_lease: 1800          # seconds a claimed document belongs to its worker, 60..86400 (checked)
+    export:
+        csv_delimiter: ','              # ',' | ';' | '|' | 'tab'
+        csv_decimal: '.'                # '.' | ','
+        csv_bom: false                  # UTF-8 byte-order mark (spreadsheet programs)
+        max_documents: 10000            # extractions in one export, 1..1000000
+    messenger:
+        enabled: false                  # process through Messenger (else in the uploading request)
+        bus: messenger.default_bus
+        transport: null                 # transport name (null: your messenger routing)
     audit:
-        auditkit: true                  # use AuditKit when its recorder service exists
-        sink: null                      # SeedAuditSinkInterface service id (overrides log and AuditKit)
+        auditkit: true                  # AuditKit action log when its recorder exists
+        sink: null                      # DocumentExtractAuditSinkInterface service id instead
         log_level: notice               # debug | info | notice | warning
-    console:
-        require_actor: true             # writing commands need --actor (else the actor is "system")
-        allowed_dirs: ['%kernel.project_dir%/config/seeds', '%kernel.project_dir%/var/seeds']
-        short_aliases: true             # also register seed:* aliases
+    engines:
+        work_dir: null                  # private temp directory of the OCR programs (null: system temp)
+        disabled: []                    # engine names switched off, e.g. [tesseract]
+        pdf_text:
+            binary: /usr/bin/pdftotext  # env-only
+            timeout: 30.0               # seconds, 1..600
+            idle_timeout: 15.0          # seconds, 1..600
+        tesseract:
+            binary: /usr/bin/tesseract  # env-only
+            pdftoppm: /usr/bin/pdftoppm # env-only
+            languages: spa+eng          # up to six tesseract language codes joined by "+"
+            timeout: 60.0               # seconds per page, 1..600
+            idle_timeout: 30.0          # seconds, 1..600
+            max_pages: 10               # pages OCR'd per document, 1..100
+        csv:
+            mappings: {}                # bank CSV exports by name (see below)
+        anthropic:
+            enabled: false              # register the Claude engine (needs anthropic-ai/sdk)
+            api_key: null               # secret; '%env(ANTHROPIC_API_KEY)%' or runtime setting anthropic_api_key
+            model: claude-haiku-5-5     # runtime setting anthropic_model
+            base_url: 'https://api.anthropic.com'   # env-only, https
+            max_tokens: 16000           # 1024..64000
+            timeout: 120.0              # seconds of one API request, 5..600
+            connect_timeout: 10.0       # seconds, 1..60
+            max_retries: 2              # SDK retries, 0..5
+            region: null                # data region stated to administrators (per your provider agreement)
+            retention: null             # data retention stated to administrators
+    remote:
+        enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
+        tenants: []                     # tenants that opted in (default tenant policy)
+        tenant_policy: null             # TenantPolicyInterface service id instead of the list
+        budget_guard: null              # ExtractionBudgetGuardInterface service id instead of the daily caps
+        daily_calls: 0                  # remote calls per tenant and UTC day; runtime setting remote_daily_calls
+        daily_pages: 0                  # pages per tenant and UTC day; runtime setting remote_daily_pages
+        max_pages: 20                   # most pages of a document sent to a remote engine, 1..100
     security:
-        access_roles: [ROLE_ADMIN]      # area: any seed action at all
-        access_checker: null            # null (roles below), allow_all (demos) or a service id
-        allow_unauthenticated: false    # demos only
-        export_roles: [ROLE_ADMIN]      # SEED_EXPORT
-        apply_roles: [ROLE_ADMIN]       # SEED_APPLY
-        prune_roles: []                 # SEED_PRUNE: nobody until mapped
-        providers: {}                   # per-provider overrides: name => { export_roles, apply_roles, prune_roles }
-    runs:
-        history_days: 365               # runs:purge default window, 1..3650
-        document_ttl: PT1H              # how long a UI run keeps its document while planned / queued (PT1M..P7D)
-    ui:                                 # 0.2: opt-in pages
-        enabled: false                  # needs SecurityBundle, Twig, symfony/form + validator, UiKit, FormKit
-        layout: null                    # base layout of every page (null: nowo_ui_kit.layouts.admin)
-        max_upload_bytes: 2097152       # 2 MiB, 1024..268435456
-        max_items: 10000                # items per document of an upload
-        max_sync_changes: 2000          # rows a web request may apply (above: queued, or SEED_009 without Messenger)
-        runs_per_page: 50               # 5..200
-        poll_interval_ms: 3000          # progress refresh of a queued / running run, 2000..60000
-        breadcrumbs: true               # page-header crumbs (BreadcrumbKit through UiKit when installed)
-        breadcrumb_collection: null
-        current_scope: null             # SeedCurrentScopeInterface service id for mounts without {scopeId}
-        mounts: {}                      # kind => { path }, e.g. platform: { path: /developer/seeds }
-    messenger:                          # 0.2: asynchronous apply
-        enabled: false                  # needs symfony/messenger; route ApplySeedRun to an async transport
-        async_threshold_changes: 2000   # rows above which a UI apply is queued
-        trust_run_actor: false          # grant queued applies without canForActor()
-    scheduler:                          # 0.2: purge schedule "nowo_document_extract_kit"
-        enabled: false                  # needs symfony/scheduler + symfony/messenger
-        frequency: '1 hour'             # "30 minutes", "PT1H"…
+        access_roles: [ROLE_ADMIN]      # roles that may use the pages (view, upload)
+        review_roles: [ROLE_ADMIN]      # roles that may also review, approve, link, erase and export
+        access_checker: null            # AccessCheckerInterface service id, or allow_all (demos only)
+        allow_unauthenticated: false    # let anonymous visitors in (demos only)
+    ui:
+        enabled: false                  # register the review pages
+        path_prefix: /document-extract
+        layout: null                    # base layout (null: nowo_ui_kit.layouts.admin)
+        per_page: 25                    # 5..200
+        breadcrumbs: true
+    runtime:                            # where each runtime setting comes from (see below)
+        max_bytes: { source: env, key: document_extract.max_bytes, on_error: fail_closed }
+        # … one entry per runtime setting
 ```
 
-## UI
+Print the processed tree of your application with `bin/console config:dump-reference nowo_document_extract_kit` and
+the effective values with `bin/console nowo:document-extract:settings [--tenant=…]`.
 
-`ui.enabled` registers the pages of every `ui.mounts` entry (`nowo_document_extract_kit_<kind>_<page>`; import them with
-`resource: . type: nowo_document_extract_kit`). A path holds `{scopeId}` when its kind requires an id; a kind that requires an id
-may leave it out when `ui.current_scope` names a `SeedCurrentScopeInterface` (the actor's current organization, for
-example). Checked at build time: the kind exists, `{scopeId}` is the only placeholder, an id-less kind has no
-`{scopeId}`, at least one mount. The prefixes are the parameter `nowo_document_extract_kit.ui_paths` (for `access_control`).
-`ui.layout` wraps every page in the host shell; the UiKit theme (`nowo_ui_kit.theme`) styles them. Uploads are read by
-the same hardened reader with the web caps: `ui.max_upload_bytes`, `ui.max_items`, and `reader.max_tree_bytes` capped at
-the upload size. See [TEMPLATES.md](TEMPLATES.md).
+## Runtime settings
 
-## Messenger and Scheduler
+The bundle reads its tenant-facing settings through `DocumentExtractKitConfigProviderInterface` on every use (never
+cached across requests) and clamps every answer to its range: a provider is never trusted (REQ-RUNTIME-004). Env-only
+settings (the remote kill switch, binary paths, the storage directory, the clamd DSN, the API base URL) are fixed in the
+configuration and never read from the database.
 
-`messenger.enabled` registers the queue port and the handler of `Nowo\DocumentExtractKitBundle\Bridge\Messenger\ApplySeedRun`
-(stable class name; route it with `framework.messenger.routing`). Without a route the message is handled in the
-request. Retry policy: a lock conflict or a held lease is retryable (`RecoverableMessageHandlingException` with the
-wait as delay); every other refusal is final (`UnrecoverableMessageHandlingException`, the run is `failed` and
-audited). Queued applies run as the run's actor on the Messenger channel: your checker's `canForActor()` decides, or
-`trust_run_actor: true` grants them; `system` is always refused there. With `trust_run_actor: true` the apply is
-authorised at queue time only: a revocation between the queue and the worker picking the run up is not seen, so
-prefer a checker that implements `canForActor()`.
+### Settings table
 
-Failure transport: configure `failure_transport` on the Messenger bus. A stray `ApplySeedRun` (for example from
-`messenger:failed:retry`) can resume a `partially_applied` run without a click; it uses the same reviewed plan hash and
-the access check runs again, so it escalates nothing.
+The same catalogue is available in PHP as `Nowo\DocumentExtractKitBundle\Application\SettingsCatalog::settings()`, for
+a settings screen or to pre-fill the settings.
 
-`scheduler.enabled` adds the schedule `nowo_document_extract_kit` (consume `scheduler_nowo_document_extract_kit`) with `PurgeSeedRuns`: expiry
-of stored documents and deletion of runs older than `runs.history_days`.
+| Setting | Type | Default | Secret | Env-only | Configuration path | Runtime source |
+| --- | --- | --- | --- | --- | --- | --- |
+| `remote_daily_calls` | int (0..100000) | `0` | no | no | `remote.daily_calls` | `runtime.remote_daily_calls` |
+| `remote_daily_pages` | int (0..1000000) | `0` | no | no | `remote.daily_pages` | `runtime.remote_daily_pages` |
+| `max_pages` | int (1..500) | `20` | no | no | `intake.max_pages` | `runtime.max_pages` |
+| `max_bytes` | int (1024..104857600) | `20971520` | no | no | `intake.max_bytes` | `runtime.max_bytes` |
+| `retention_days` | int (1..3650) | `90` | no | no | `retention.days` | `runtime.retention_days` |
+| `accept_confidence` | float (0..1) | `0.85` | no | no | `routing.accept_confidence` | `settings_provider` only |
+| `csv_delimiter` | string | `,` | no | no | `export.csv_delimiter` | `settings_provider` only |
+| `csv_decimal` | string | `.` | no | no | `export.csv_decimal` | `settings_provider` only |
+| `data_retention_days` | int (0..36500) | `0` (approved), `90` (rejected, failed) | no | no | `retention.data_days` | `settings_provider` only |
+| `anthropic_model` | string | `claude-haiku-5-5` | no | no | `engines.anthropic.model` | `runtime.anthropic_model` |
+| `anthropic_api_key` | string | (none) | **yes** | no | `engines.anthropic.api_key` | `runtime.anthropic_api_key` |
+| `remote_enabled` | bool | `false` | no | **yes** | `remote.enabled` | — |
+| `anthropic_base_url` | string | `https://api.anthropic.com` | no | **yes** | `engines.anthropic.base_url` | — |
+| `storage_directory` | string | `%kernel.project_dir%/var/document-extract` | no | **yes** | `storage.directory` | — |
+| `scanner_dsn` | string | `unix:///run/clamav/clamd.ctl` | no | **yes** | `scanner.clamd.dsn` | — |
+| `pdftotext_binary` | string | `/usr/bin/pdftotext` | no | **yes** | `engines.pdf_text.binary` | — |
+| `tesseract_binary` | string | `/usr/bin/tesseract` | no | **yes** | `engines.tesseract.binary` | — |
 
-## Scopes and resolvers
+When a provider throws, the remote caps fail closed (0 calls, 0 pages) and the other integer settings fall back to
+the documented default of the table (so retention never shrinks by accident).
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `scope_kinds` | `{platform: {requires_id: false}}` | The scope kinds of the host. Each name matches `[a-z][a-z0-9_]{0,31}`; at least one kind. `requires_id` defaults to `true` for a declared kind. A target scope whose id is missing or extra for its kind is refused (`ACCESS_001`). |
-| `scope_resolver` | `null` | Service id of a `SeedScopeResolverInterface`. The default `PlatformScopeResolver` knows only `platform` (no id). A multi-tenant host returns the scope when it exists and the actor may see it, `null` otherwise (answered as `ACCESS_001`, a 404 in the 0.2 UI). |
-| `actor_resolver` | `null` | Service id of a `SeedActorResolverInterface`. The default `SecurityActorResolver` returns the security user identifier (no token: none; the reserved `system` is never returned). The console `--actor` option wins over it. |
+### Serving settings from the database
 
-## Doctrine
+Seven settings may be served from the database through `nowo-tech/runtime-setting-contract` (backed by
+`nowo-tech/runtime-env-bundle` or `nowo-tech/instance-settings-bundle`, secrets encrypted there). Each has a `runtime`
+entry:
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `doctrine.entity_manager` | `null` | Name of the entity manager whose **connection** holds `<prefix>seed_run` / `<prefix>seed_lease` and runs the batch transactions; the mapping is prepended to that manager. `null`: `doctrine.orm.default_entity_manager`, else the first declared manager, else `default`. The bundle never persists, flushes, clears or resets any entity manager: it uses only the connection. |
-| `doctrine.table_prefix` | `nowo_` | Prefix of both tables and their indexes, applied to the mapping and to every DBAL statement ([INSTALLATION.md](INSTALLATION.md#table-prefix)). |
-| `doctrine.mapping` | `xml` | `xml` (`src/Resources/config/doctrine/*.orm.xml`) or `attribute` (the entity classes). Both give the same schema (tested). |
+```yaml
+nowo_document_extract_kit:
+    engines:
+        anthropic:
+            api_key: '%env(default::ANTHROPIC_API_KEY)%'    # fallback when the database has no value
+    runtime:
+        anthropic_api_key:
+            source: db_then_env          # env (default) | db | db_then_env
+            key: document_extract.anthropic_api_key
+            on_error: fail_closed        # fail_closed (default) | fallback
+        remote_daily_calls:
+            source: db_then_env
+```
 
-## Reader caps
+| Runtime entry | Default key |
+| --- | --- |
+| `remote_daily_calls` | `document_extract.remote_daily_calls` |
+| `remote_daily_pages` | `document_extract.remote_daily_pages` |
+| `max_pages` | `document_extract.max_pages` |
+| `max_bytes` | `document_extract.max_bytes` |
+| `retention_days` | `document_extract.retention_days` |
+| `anthropic_model` | `document_extract.anthropic_model` |
+| `anthropic_api_key` | `document_extract.anthropic_api_key` (secret, at most 512 bytes) |
 
-The reader counts bytes while it reads (never trusting headers) and refuses with `SEED_002` and a reason
-([FORMAT.md](FORMAT.md#reader-caps)). The same caps apply to files, stdin and, in 0.2, uploads.
+These values are **instance-wide**: the same value for every tenant. A `source` other than `env` without the runtime
+setting resolver registered fails the build. For per-tenant values, use a settings provider.
 
-| Key | Default | Refusal reason |
-| --- | --- | --- |
-| `reader.max_bytes` | 268435456 (256 MiB) | `too_large` |
-| `reader.max_tree_bytes` | 4194304 (4 MiB) | `too_large_for_tree`: YAML and JSON are parsed whole only up to this size; bigger files must be JSON Lines |
-| `reader.max_items` | 1000000 | `too_many_items` (per document) |
-| `reader.max_documents` | 20 | `too_many_documents` |
-| `reader.max_depth` | 16 | JSON decoder depth, YAML nesting estimated before parsing (both `max_depth + 4`) and item nesting (`too_deep`) |
-| `reader.max_string_bytes` | 65536 | `string_too_long` (values and keys) |
-| `reader.max_properties` | 256 | `too_many_properties` (one object) |
-| `reader.max_line_bytes` | 1048576 | `line_too_long` (JSON Lines) |
-| `reader.max_nodes_per_item` | 10000 | `too_many_nodes` |
+### Per-tenant settings from your own provider
 
-`reader.max_items` is also the `maxItems` of the published document schema.
+`settings_provider` names a `DocumentExtractKitConfigProviderInterface`; it wins over the runtime sources and answers
+every setting of the table above except the env-only ones, with the `TenantId` as argument. See
+[USAGE.md](USAGE.md#per-tenant-settings).
 
-## Validation, apply, prune, plan, runs
+## Integration points
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `validation.max_errors` | 200 | Row errors collected before the report is cut (the report says it was truncated). |
-| `apply.batch_size` | 500 | Items per slice: one provider `planBatch()` call when planning and one transaction per writing batch when applying. Plans of one batch are atomic; larger plans are batch-atomic ([CONCURRENCY.md](CONCURRENCY.md)). The console has no `--batch-size` option in 0.1. |
-| `apply.lease_seconds` | 300 | TTL of the lease per (provider, scope), renewed after every batch. A crashed run's lease expires after it. |
-| `prune.max_ratio` | 0.5 | A prune that deletes more than this share of the current rows (updated + unchanged + deleted) is refused (`SEED_012`) unless `--allow-mass-prune`. |
-| `plan.preview_rows` | 200 | Changes kept per operation in the plan preview; counts and hashes always cover the whole plan. |
-| `runs.history_days` | 365 | Default window of `runs:purge` (runs created before now minus this many days). |
+Every port has a default; replace it by naming your service in the configuration (or, for tagged extension points,
+by implementing the interface: autoconfiguration adds the tag). Ports live in `Nowo\DocumentExtractKitBundle\Domain\Port`.
 
-## Transaction
+| Port | Default | Replace with | What it decides |
+| --- | --- | --- | --- |
+| `TenantResolverInterface` | `tenant.default` for every request | `tenant.resolver` | The tenant of a web request (null: the pages answer 404) |
+| `ActorResolverInterface` | Signed-in user identifier | `actor_resolver` | Who is acting in a web request |
+| `DocumentExtractKitConfigProviderInterface` | This configuration, or the runtime settings | `settings_provider` | Per-tenant limits, caps, retention, CSV dialect, model, API key |
+| `AccessCheckerInterface` | Roles (`security.access_roles` / `review_roles`) | `security.access_checker` | Whether an actor may view, upload, review, approve, link, erase or export (per document) |
+| `SubjectAccessInterface` | Every link allowed, label `type #id` | `subject_access` | Who may link a document to a host record; the record's label at view time (null hides it) |
+| `PartyResolverInterface` | No suggestion | `party_resolver` | Host records matching a document party (≤ 5 per party) |
+| `SourceFileStoreInterface` | Private directory `storage.directory` | `storage.service` | Where source files live (object storage…) |
+| `MalwareScannerInterface` | clamd (`scanner.clamd`) | `scanner.service` | The verdict on every upload |
+| `PayloadCipherInterface` | None (clear JSON) | `storage.payload_cipher` | Encryption at rest of the extracted data |
+| `TenantPolicyInterface` | `remote.tenants` list | `remote.tenant_policy` | Which tenants opted in to which remote engine |
+| `ExtractionBudgetGuardInterface` | Daily calls / pages per tenant (DBAL) | `remote.budget_guard` | Whether a metered remote call may go ahead |
+| `DocumentExtractAuditSinkInterface` | PSR-3 log, or the AuditKit action log | `audit.sink` | Where audit entries go |
+| `ExtractionQueueInterface` | Synchronous, or Messenger with `messenger.enabled` | `messenger.*` | How a stored document reaches the pipeline |
+| `DocumentExtractorInterface` (tag `nowo_document_extract_kit.extractor`) | Built-in engines | Add your own (autoconfigured) | Extra engines in the cascade |
+| `DocumentTypeInterface` (tag `nowo_document_extract_kit.document_type`) | `receipt`, `invoice`, `bank_statement` | Add your own (autoconfigured) | Extra document types |
+| `ExportFormatterInterface` (tag `nowo_document_extract_kit.export_formatter`) | `json`, `csv` | Add your own (autoconfigured) | Extra export formats |
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `transaction.max_replays` | 3 | Attempts of one batch write unit after a deadlock, lock-wait timeout or serialization failure (transaction-doctrine, full jitter). After the last one: `CONFLICT_001` (no batch committed) or `CONFLICT_002`. |
+Read-only services for your code: `ExtractionReaderInterface` (approved documents), `IntakeService`,
+`ReviewService`, `ExportService`, `PersonalData`, `ExtractionPipeline`, `Maintenance` (all public).
 
-## Secrets
+## Tenants
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `secrets.validator` | `null` | Service id of a `SecretReferenceValidatorInterface`. Without a validator and without the Vault bridge every secret reference is refused on import (`SEED_004`) and omitted on export (fail closed). |
-| `secrets.vault_bridge.enabled` | `false` | Use `VaultSecretReferenceValidator` (needs `nowo-tech/vault-bundle`, else the build fails): `vault:<item-uuid>` must name an item that exists, is not trashed and is owned by the target scope; on import the actor must be allowed to view it (the console `system` actor is checked on ownership only). |
-| `secrets.vault_bridge.scope_format` | `{kind}:{id}` | The Vault owner scope of a seed scope: `{kind}` and `{id}` are replaced; a scope without id uses the kind alone. |
+The tenant is an opaque string (1–128 printable ASCII bytes, compared exactly). Single-tenant applications keep
+`tenant.default`. A multi-tenant host sets `tenant.resolver`: a web request for which the resolver answers null gets
+404. `tenant.required` then defaults to true and the console commands need `--tenant` instead of falling back to
+`tenant.default`; set `tenant.required: false` explicitly to keep the console fallback with a resolver.
+`tenant.required: true` without `tenant.resolver` fails the container build (web requests would otherwise fall back to
+`tenant.default`).
+
+## Intake and storage
+
+`intake.max_bytes` and `intake.max_pages` are scalar keys so they accept `%env(int:…)%`; the bundle clamps them at
+runtime. `max_subjects` caps the host records linked to one document. Source files are stored in
+`storage.directory` (created with private permissions; keep it outside the web root) unless `storage.service` names
+your store. `storage.payload_cipher` turns on encryption at rest of the payload, issues, field confidence and party
+candidates; with a cipher the `line` and `movement` query tables are not written.
+
+## Scanner
+
+The scan is mandatory. `scanner.clamd.dsn` accepts `unix:///path/clamd.ctl`, `tcp://host:3310` or an `%env()%`
+placeholder. A scanner error (daemon down, timeout) refuses the upload with `scan_failed`.
+
+## Engines and routing
+
+Cascade order: the parsers (`norma43`, `camt053`, `ofx`, `csv_mapping`, then `pdf_text`), then local OCR
+(`tesseract`) and remote engines (`anthropic`, host engines of kind `remote`) in the order of `routing.prefer`: with
+`local` (default) the free OCR runs first and a remote engine only when nothing reached `accept_confidence`; with
+`remote` the remote engine runs before OCR. Within a kind, the tag priority decides (built-ins: parsers 100..97,
+`pdf_text` 50, `anthropic` 20, `tesseract` 10). `engines.disabled` removes engines by name. `nowo:document-extract:engines`
+prints the cascade.
+
+### CSV mappings
+
+Bank CSV exports differ per bank, so each needs a mapping. A file is recognised by its header line:
+
+```yaml
+nowo_document_extract_kit:
+    engines:
+        csv:
+            mappings:
+                my_bank:
+                    header: 'Date;Value date;Concept;Amount;Balance'   # required: the first line of the file
+                    delimiter: ';'
+                    decimal: ','
+                    thousands: '.'
+                    date_format: 'd/m/Y'
+                    currency: EUR
+                    iban: null
+                    columns: { date: 0, value_date: 1, description: 2, amount: 3, balance: 4 }
+```
+
+Columns are 0-based; allowed fields are `date`, `value_date`, `description`, `reference`, `amount`, `debit`, `credit`
+and `balance`. `date` is required, with `amount` or both `debit` and `credit`.
+
+### Claude engine
+
+```yaml
+nowo_document_extract_kit:
+    engines:
+        anthropic:
+            enabled: true
+            api_key: '%env(ANTHROPIC_API_KEY)%'
+            region: us          # what you state to administrators, per your agreement with the provider
+            retention: none
+    remote:
+        enabled: '%env(bool:DOCUMENT_EXTRACT_REMOTE_ENABLED)%'
+        tenants: [default]
+        daily_calls: 200
+        daily_pages: 1000
+```
+
+It needs `anthropic-ai/sdk` ^1.21, `symfony/http-client` and a PSR-17 factory (`nyholm/psr7`). It reads PDFs and
+images, sends the document with the type's instructions and JSON schema as structured output, and checks the stop
+reason before reading the content (`refusal`, `max_tokens` and other stops fail the call with a static reason). Never
+commit the key: use an environment variable, your secrets vault or the encrypted runtime setting.
+
+## Remote engines and budget
+
+A remote engine runs only when **all** hold: `remote.enabled` is true (env-only kill switch), the tenant opted in
+(`remote.tenants` or your `remote.tenant_policy`), the document has at most `remote.max_pages` pages, and the budget
+guard grants the call (engines whose `meteredByHost()` is true skip the guard). The default guard allows
+`daily_calls` calls and `daily_pages` pages per tenant and UTC day (both default 0: nothing is sent until you set
+them). A denial defers the document (`deferred`, reason `budget`) until `retryAfter` (the next UTC midnight for the
+default guard); `nowo:document-extract:maintain` re-queues it then.
+
+## Retention
+
+`retention.days` sets when the source file is purged after the review decision or the failure; `retention.data_days`
+when the extracted data is purged, by final status (`0` keeps it). Dates are fixed at decision time: a later change of
+the setting does not move documents already decided. The purge runs in `nowo:document-extract:maintain`; a tombstone
+row (ids, type, status, dates) stays for the audit trail.
+
+## Export
+
+`export.csv_delimiter`, `csv_decimal` and `csv_bom` set the CSV dialect (per tenant through a settings provider, except
+the BOM); the delimiter and the decimal separator must differ. `max_documents` caps one export.
+
+## Messenger
+
+```yaml
+nowo_document_extract_kit:
+    messenger:
+        enabled: true
+        transport: async_documents   # or null and route the message yourself
+
+framework:
+    messenger:
+        transports:
+            async_documents: '%env(MESSENGER_TRANSPORT_DSN)%'
+        routing:
+            Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction: async_documents
+```
+
+The message carries the extraction id only. Transient failures are retried by the bundle with a `DelayStamp` of
+`routing.retry_delay` seconds (your transport must support delays), up to `routing.max_attempts`.
 
 ## Audit
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `audit.auditkit` | `true` | When `nowo-tech/audit-kit-bundle` is installed **and** its recorder service exists, entries go to AuditKit's action log (`document_extract_kit.export`, `document_extract_kit.apply`, `document_extract_kit.prune`). |
-| `audit.sink` | `null` | Service id of your own `SeedAuditSinkInterface`; it replaces both default sinks. |
-| `audit.log_level` | `notice` | Level of the default PSR-3 sink (channel `document_extract_kit`). |
-
-What is audited: [USAGE.md](USAGE.md#audit-and-events).
-
-## Console
-
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `console.require_actor` | `true` | `export`, `diff` and `apply` need `--actor` (or an actor from the resolver). With `false` they act as `system`. |
-| `console.allowed_dirs` | `config/seeds`, `var/seeds` under the project dir | Console file arguments (input and `--output`) must resolve inside one of them unless `--allow-any-path`. |
-| `console.short_aliases` | `true` | Registers `seed:list`, `seed:schema`, … next to `nowo:document-extract-kit:*`. Turn it off when another package owns `seed:*`. |
+Entries (action, outcome, tenant, actor, document id, reason code, counts) go to the `document_extract` log channel at
+`audit.log_level`, or to the AuditKit action log when `nowo-tech/audit-kit-bundle` is installed and `audit.auditkit` is
+true, or to your `audit.sink`. Entries never carry document content.
 
 ## Security
 
-House access pattern (REQ-UI-002). The defaults (`ROLE_ADMIN` for the area, export and apply, nobody for prune) make a
-standard host work without configuration while the destructive action stays closed.
+The default access checker needs one of `access_roles` for every action and also one of `review_roles` for review,
+approve, link, erase and export; it does not distinguish tenants. A multi-tenant host aliases `access_checker` to its
+own. `allow_all` with `allow_unauthenticated: true` opens everything (demos only; the pair is enforced). Also protect
+`ui.path_prefix` with `access_control`.
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `security.access_roles` | `[ROLE_ADMIN]` | The user needs one of them for any seed action (`canUseArea()`). |
-| `security.access_checker` | `null` | `null`: `ConfigurableDocumentExtractKitAccessChecker` (the roles here, role hierarchy applied); `allow_all`: `AllowAllDocumentExtractKitAccessChecker` (demos; needs `allow_unauthenticated: true`); any other value: the service id of your `DocumentExtractKitAccessCheckerInterface`. |
-| `security.allow_unauthenticated` | `false` | Lets a call without a user reach the checker outside the console (demos only). |
-| `security.export_roles` | `[ROLE_ADMIN]` | `SEED_EXPORT`. |
-| `security.apply_roles` | `[ROLE_ADMIN]` | `SEED_APPLY`. |
-| `security.prune_roles` | `[]` | `SEED_PRUNE`: nobody until you map it. |
-| `security.providers.<name>.{export,apply,prune}_roles` | `null` | Per-provider override of one action; `null` keeps the global list. |
+## UI
 
-The decision flow (checker, then the `nowo_document_extract_kit.access_check` event) is described in
-[USAGE.md](USAGE.md#access-mapping).
+`ui.enabled: true` registers the review pages and needs Twig, `symfony/form`, `symfony/validator`,
+`symfony/security-csrf`, UiKit, FormKit and SecurityBundle (unless `allow_unauthenticated`). The pages extend
+`ui.layout` (default `nowo_ui_kit.layouts.admin`). Templates can be overridden in
+`templates/bundles/NowoDocumentExtractKitBundle/`. The forms use the FormKit profile `document_extract_kit`, declared by
+the bundle when the host does not declare it.
+
+## Doctrine
+
+`doctrine.entity_manager` selects the connection of the tables (a DDD host may give the bundle its own entity manager
+and connection); `mapping: attribute` maps the same entities with attributes instead of XML (same schema).
+`max_replays` is the number of attempts of a write unit after a deadlock or lock timeout.
 
 ## Timeouts
 
-REQ-RUNTIME-001: DocumentExtractKit makes **no outbound HTTP call**, starts no process and fetches nothing: `$schema` in a
-document is informational and never loaded, and the JSON Schema validator has no resolver. The bounds that exist:
-
-| What | Bound |
-| --- | --- |
-| Lease of a (provider, scope) | `apply.lease_seconds` (300 s), renewed after every committed batch; a run that stops (crash, kill) frees it at expiry |
-| One batch transaction | `apply.batch_size` rows (≤ 5 000) through one bounded provider query set; lock waits end with the database's lock-wait timeout, then up to `transaction.max_replays` attempts |
-| Schema patterns | `pattern` keywords run with `pcre.backtrack_limit` lowered to 100 000 during validation and restored afterwards |
-| Reader | Size and structure caps above; JSON Lines items are read line by line between batches |
-
-A long apply belongs on the console (no web request timeout). In 0.2 a web upload runs a dry run only and big applies
-go to Messenger; the hierarchy "operation < PHP `max_execution_time` < Caddy write timeout" is then documented with
-the UI ([DEMO-FRANKENPHP.md](DEMO-FRANKENPHP.md#timeouts)).
+`routing.processing_lease` must cover the built-in engines' worst case: `pdf_text.timeout + tesseract.timeout ×
+(tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout × (anthropic.max_retries + 1)`. With the
+defaults: 30 + 60 × 11 + 120 × 3 = 1050 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
+timeout) above the engines' timeouts, or enable Messenger.
 
 ## Rules checked at build time
 
-- `scope_kinds`: at least one kind, each matching `[a-z][a-z0-9_]{0,31}`.
-- `doctrine.table_prefix` matches `^[a-z][a-z0-9_]{0,15}$` or is empty; `doctrine.mapping` is `xml` or `attribute`.
-- Integer and float ranges of the tables above; `audit.log_level` is one of four levels.
 - `security.access_checker: allow_all` needs `security.allow_unauthenticated: true`.
-- `secrets.validator` and `secrets.vault_bridge.enabled` are exclusive; the Vault bridge needs `nowo-tech/vault-bundle`.
-- `security.providers.*.*_roles` is `null` or a list of strings.
-- Providers (compiler pass): every tag has a valid `name`, names are unique, every `depends_on` exists, no cycle (the
-  message names the cycle's members).
+- `routing.processing_lease` covers the engine timeouts (above).
+- `doctrine.table_prefix`, `ui.path_prefix`, `scanner.clamd.dsn`, `engines.anthropic.base_url` (https) and
+  `engines.tesseract.languages` have fixed formats.
+- `engines.anthropic.enabled` needs `anthropic-ai/sdk`, `symfony/http-client` and a PSR-17 implementation.
+- `messenger.enabled` needs `symfony/messenger`.
+- `ui.enabled` needs its packages and CSRF protection.
+- A `runtime.*.source` other than `env` needs the runtime setting resolver.
+- CSV mappings need `date` and `amount` (or `debit` and `credit`) columns.
 
 ## Translations
 
-Console messages and row errors use the translation domain `NowoDocumentExtractKitBundle` with catalogues in 10 locales: `en`,
-`es`, `it`, `fr`, `pt`, `de`, `nl`, `ca`, `eu`, `gl` (keys `document_extract_kit.error.*`, `document_extract_kit.read.*`, `document_extract_kit.row.*`).
-Override a message in your application (your `translations/` directory wins over the bundle's catalogue):
+Domain `NowoDocumentExtractKitBundle`, ten locales (`ca`, `de`, `en`, `es`, `eu`, `fr`, `gl`, `it`, `nl`, `pt`).
+Override any key in your application:
 
 ```yaml
 # translations/NowoDocumentExtractKitBundle.es.yaml
-document_extract_kit:
+document_extract:
     error:
-        SEED_005: 'Los datos han cambiado desde el plan revisado; revisa el nuevo diff.'
+        intake:
+            scan_failed: 'No se ha podido analizar el archivo. Inténtalo más tarde.'
 ```
-
-Without `symfony/translation` the console prints the English fallback.
-
-## Not configurable
-
-No `.env` setting or secret. The deviations from the contract are listed in
-[CONTRACT.md](CONTRACT.md#24-deviations-in-010) and [CONTRACT.md](CONTRACT.md#25-deviations-in-020).

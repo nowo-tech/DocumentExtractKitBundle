@@ -19,7 +19,8 @@ Fixes # (issue number)
 - [ ] New and existing unit/integration tests pass locally with my changes
 - [ ] I have updated the documentation accordingly
 - [ ] I have updated `docs/CHANGELOG.md` if applicable
-- [ ] I have updated `specs/001-baseline/code-inventory.md` if files under `src/` were added, moved or removed
+- [ ] I have updated `specs/001-baseline/spec.md` if behaviour, ports or configuration changed
+- [ ] No document content, field value, file name or secret in new logs, exceptions, events or audit entries
 
 ## Testing
 

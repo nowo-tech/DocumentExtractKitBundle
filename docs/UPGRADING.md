@@ -2,94 +2,111 @@
 
 ## Table of contents
 
-- [To 0.1.0](#to-010)
-  - [First release](#first-release)
-  - [Tables](#tables)
-  - [Configuration](#configuration)
-  - [Breaking changes](#breaking-changes)
-- [To 0.2.1](#to-021)
-- [Planned: to 0.2.0](#planned-to-020)
+- [To 0.1.0 (first install)](#to-010-first-install)
+  - [Requirements](#requirements)
+  - [Database schema](#database-schema)
+  - [Minimum configuration](#minimum-configuration)
+  - [Multi-tenant hosts](#multi-tenant-hosts)
+  - [Scheduling and Messenger](#scheduling-and-messenger)
+  - [Enabling remote engines safely](#enabling-remote-engines-safely)
+  - [Known limitations to plan for](#known-limitations-to-plan-for)
 
-## To 0.2.1
+## To 0.1.0 (first install)
 
-`composer update nowo-tech/document-extract-kit-bundle` now also installs `twig/extra-bundle` and `twig/string-extra` (^3.12), and
-moves `symfony/twig-bundle`, `symfony/form`, `symfony/validator`, `symfony/security-csrf` and `symfony/translation`
-into the runtime requirements. With Symfony Flex nothing else is needed. Without Flex, register
-`Twig\Extra\TwigExtraBundle\TwigExtraBundle` in `config/bundles.php` (all environments). No configuration, schema or
-API change.
+0.1.0 is the first release: there is nothing to migrate from. These are the steps and decisions of a first install.
+Full option reference: [CONFIGURATION.md](CONFIGURATION.md); installation steps: [INSTALLATION.md](INSTALLATION.md).
 
-## To 0.1.0
+### Requirements
 
-### First release
+- PHP `>=8.2 <8.7`, Symfony `^7.4 || ^8.0`, Doctrine ORM 3 and DBAL 3.8+ or 4.
+- For local engines: `pdftotext` and `pdftoppm` (poppler-utils) and `tesseract` with the language packs you set in
+  `engines.tesseract.languages` (default `spa+eng`). `nowo:document-extract:engines` shows which engines are
+  available.
+- A clamd socket (`scanner.clamd.dsn`, env-only) or your own `MalwareScannerInterface` (`scanner.service`). The scan
+  is mandatory: without a clean verdict every upload is refused (`DOCX_001` reason `scan_failed`).
+- For the review pages (`ui.enabled`): SecurityBundle, Twig, `symfony/form`, `symfony/validator`,
+  `symfony/security-csrf` (CSRF must be on; the container build fails otherwise), UiKit and FormKit.
 
-0.1.0 is the first release of `nowo-tech/document-extract-kit-bundle`: there is nothing to upgrade from. Follow
-[INSTALLATION.md](INSTALLATION.md).
+### Database schema
 
-### Tables
+The bundle maps six tables on the configured entity manager (`doctrine.entity_manager`, default the host's), with the
+prefix `doctrine.table_prefix` (default `nowo_`): `document_extraction`, `document_extraction_subject`,
+`document_extraction_party_key`, `document_extraction_line`, `document_extraction_movement` and
+`document_extract_usage`. The mapping is read-only (the bundle writes through DBAL). Create the tables with your usual
+migration flow:
 
-Create `<prefix>seed_run` and `<prefix>seed_lease` (default prefix `nowo_`) with your migrations or the Doctrine
-schema tool on the entity manager of `doctrine.entity_manager` ([INSTALLATION.md](INSTALLATION.md#create-the-tables)).
-The bundle ships no migrations.
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
 
-### Configuration
+Choose `doctrine.table_prefix` before the first migration; changing it later means renaming the tables yourself.
 
-Everything is optional. A host with tenants sets `scope_kinds`, `scope_resolver` and its access mapping
-([CONFIGURATION.md](CONFIGURATION.md)); `security.prune_roles` defaults to nobody.
+### Minimum configuration
 
-### Breaking changes
+```yaml
+# config/packages/nowo_document_extract_kit.yaml
+nowo_document_extract_kit:
+    scanner:
+        clamd:
+            dsn: '%env(DOCUMENT_EXTRACT_CLAMD_DSN)%'
+    storage:
+        directory: '%kernel.project_dir%/var/document-extract'   # private, outside the web root
+    ui:
+        enabled: true
+```
 
-None (first release). The public API is the set of ports, value objects, events, enums and exceptions under
-`Nowo\DocumentExtractKitBundle\Domain`, `SeedOperations`, `AbstractSeedProvider`, the console commands and the contract test kit;
-0.x minors may still change it, and every change will be listed here with the steps to follow.
+Remote engines stay off; parsers and local engines work as soon as their binaries exist.
 
-## To 0.2.0
+### Multi-tenant hosts
 
-### Nothing to do unless you enable the new features
+- Alias `tenant.resolver` to your `TenantResolverInterface`. `tenant.required` is then on by default: a request or a
+  message without a tenant is refused instead of falling back to `tenant.default`, and console commands need
+  `--tenant`.
+- Alias `security.access_checker` to your own `AccessCheckerInterface`: the default role checker does not tell
+  tenants apart. It receives the document for per-document decisions.
+- Alias `subject_access` (who may link a document to which record, labels at view time) and, if you match parties,
+  `party_resolver`.
+- Alias `settings_provider` for per-tenant limits, retention, CSV dialect and confidence. The runtime-setting bridge
+  serves instance-wide values only.
+- Alias `storage.service` when your files live in per-tenant storage; `read()` and `delete()` receive the tenant.
 
-`ui`, `messenger` and `scheduler` are off by default and the tables do not change (0.1 created every column 0.2
-uses: `document`, `version`, `expires_at`). No migration.
+### Scheduling and Messenger
 
-### Turning the pages on
+- Run `nowo:document-extract:maintain` regularly (for example every 10 minutes). It purges files and data past
+  retention, re-queues stalled documents and expired leases, and re-queues budget deferrals whose `retryAfter` has
+  passed. Without it, budget-deferred documents are never retried.
+- Set `messenger.enabled: true` and route `Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction` to an
+  async transport (or set `messenger.transport`). Without Messenger, OCR and remote calls run inside the upload
+  request.
+- Keep `routing.processing_lease` (default 1 800 s) above the sum of the engine timeouts; the container build checks
+  the built-in engines. Host engines' timeouts are yours to fit in.
 
-1. Require `symfony/security-bundle`, `symfony/twig-bundle`, `symfony/form`, `symfony/validator`,
-   `nowo-tech/ui-kit-bundle` (^2.74.1) and `nowo-tech/form-kit-bundle` (^2.25.1); the container build fails with a
-   message otherwise.
-2. Configure the mounts and, if your pages live in your own shell, the layout:
+### Enabling remote engines safely
 
-   ```yaml
-   nowo_document_extract_kit:
-       ui:
-           enabled: true
-           layout: 'layouts/admin.html.twig'   # optional; default nowo_ui_kit.layouts.admin
-           max_upload_bytes: 2097152           # default 2 MiB
-           mounts:
-               platform:     { path: /developer/seeds }
-               organization: { path: /organization/seeds }            # needs ui.current_scope (no {scopeId})
-               project:      { path: '/projects/{scopeId}/settings/seeds' }
-           current_scope: App\Seed\CurrentScope                       # SeedCurrentScopeInterface
-   ```
-3. Import the routes: `nowo_document_extract_kit: { resource: ., type: nowo_document_extract_kit }` (config/routes/nowo_document_extract_kit.yaml).
-4. Put the prefixes behind your firewall (`access_control` with `IS_AUTHENTICATED_FULLY`); the bundle's guard and your
-   checker decide the rest.
+Remote engines send the document to a third party. Every gate below must allow a call; leave any of them closed and no
+document leaves the server.
 
-### Turning the asynchronous apply on
+1. **Install the SDK**: `composer require anthropic-ai/sdk symfony/http-client nyholm/psr7`.
+2. **Register the engine**: `engines.anthropic.enabled: true`. Give the key through an env variable or the encrypted
+   runtime setting `anthropic_api_key`, never in a committed file.
+3. **State region and retention** (`engines.anthropic.region`, `engines.anthropic.retention`) as agreed with the
+   provider; they are recorded on each extraction for administrators.
+4. **Kill switch** (env-only): `remote.enabled: '%env(bool:DOCUMENT_EXTRACT_REMOTE)%'`. Setting the variable to
+   false stops every remote call at once, whatever the tenants chose.
+5. **Tenant opt-in**: list the tenants in `remote.tenants`, or alias `remote.tenant_policy` to a policy that records
+   each tenant's consent and processor acknowledgement.
+6. **Caps**: `remote.daily_calls` and `remote.daily_pages` default to 0 (no remote call at all). Set both (per
+   tenant and UTC day) plus `remote.max_pages` per document, or alias `remote.budget_guard` to your own guard (token
+   or cost caps); engines whose `meteredByHost()` is true skip the guard.
+7. **Order**: keep `routing.prefer: local` so a paid call runs only when the local engines stay below
+   `accept_confidence`.
+8. **Review** stays mandatory: the model's answer is a proposal that a person approves.
 
-Set `messenger.enabled: true`, route `Nowo\DocumentExtractKitBundle\Bridge\Messenger\ApplySeedRun` to an async transport, and
-implement `DocumentExtractKitAccessCheckerInterface::canForActor()` (or set `messenger.trust_run_actor: true`): without one of
-them every queued run is refused for good.
+Check the result with `nowo:document-extract:settings --tenant=<id>` and `nowo:document-extract:engines --tenant=<id>`.
 
-### Breaking changes (0.x minor)
+### Known limitations to plan for
 
-- `RunStoreInterface` has new methods (`document`, `findPlanned`, `transition`, `expire`, `heartbeat`) and new
-  optional parameters (`create(..., ?string $document = null)`, `list(..., ?ActorRef $actor = null)`,
-  `markBatch(..., ?int $version = null)`, `expire(..., ?DateTimeImmutable $staleBefore = null)`); `finish(..., ?int
-  $version = null)` now returns `bool` (false: a fenced run was taken over). A host implementation of the port must
-  follow (the bundle's DBAL store and `Testing\Support\InMemoryRunStore` do).
-- `ApplyInterruptedException` no longer chains its cause (`getPrevious()` is null): read `causeClass` / `causeCode`.
-- `ui.enabled` needs form CSRF (`framework.form.csrf_protection`) and a CSRF token manager; the container build fails
-  otherwise.
-- Host icons: the pages use the UiKit action kinds `view`, `download`, `import`, `run`, `cancel`, `prev`; map them in
-  `nowo_ui_kit.action_icons` when you use your own icon set ([TEMPLATES.md](TEMPLATES.md#action-kinds-and-icons)).
-- `RunStoreInterface::finish()` keeps the document of a `partially_applied` run.
-- `RunRecord`, `DocumentExtractKitSettings` and `DocumentExtractKitGuard::__construct()` have new trailing optional parameters.
-- `runs:purge` prints `N run(s) deleted, M stored document(s) expired.`.
+See "Known limitations" in [CHANGELOG.md](CHANGELOG.md). Those that affect an install: HEIC uploads are refused;
+retention changes are not retroactive; the DBAL budget guard's `settle()` is a no-op; with a payload cipher the line
+and movement tables stay empty; the `DocumentExtractUsage` entity is read with DBAL or DQL scalars.

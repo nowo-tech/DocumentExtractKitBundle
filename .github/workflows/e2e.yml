@@ -1,5 +1,7 @@
-# REQ-DEMO-013 — Playwright e2e against the running demo/symfony8 (FrankenPHP worker, MySQL): the home page lists the
-# seed providers, row counts and runs; downloads of the template, current export and schema; access denied for viewer.
+# REQ-DEMO-013 — Playwright e2e against the running demo/symfony8 (FrankenPHP worker, MySQL 8.4, poppler + Tesseract):
+# the home page lists the samples and engines; a Norma 43 upload waits for review and is approved; an upload holding
+# the EICAR test string is refused by the malware scan; the JSON export holds the approved statement; the clerk may
+# upload but neither approve nor export.
 name: Demo e2e
 
 on:

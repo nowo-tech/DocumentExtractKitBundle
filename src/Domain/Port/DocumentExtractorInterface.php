@@ -58,6 +58,11 @@ interface DocumentExtractorInterface
     public function meteredByHost(): bool;
 
     /**
+     * The model this engine would use for the tenant (passed to the budget guard to price a call), or null.
+     */
+    public function model(TenantId $tenant): ?string;
+
+    /**
      * Whether it can read that input for that document type (media type, text present, structure sniffing). Cheap.
      */
     public function supports(ExtractionInput $input, DocumentTypeInterface $type): bool;

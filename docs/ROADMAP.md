@@ -2,52 +2,49 @@
 
 ## Table of contents
 
-- [Slices](#slices)
-- [0.2.0: import / export pages and Messenger](#020-import--export-pages-and-messenger)
+- [0.1.0 (current)](#010-current)
+- [0.2.0](#020)
 - [0.3.0](#030)
-- [0.4.0 and later](#040-and-later)
-- [Road to 1.0.0](#road-to-100)
+- [Later](#later)
+- [Never](#never)
 
-The bundle is built slice by slice from [CONTRACT.md](CONTRACT.md) (section 18). Each slice is one or more pull
-requests with tests, docs and a green CI; every 0.x tag waits for its immediate security audit.
+Plans may change; the CHANGELOG records what shipped. Each 0.x minor is tagged after its own security audit.
 
-## Slices
+## 0.1.0 (current)
 
-| Slice | Version | Content | Status |
-| --- | --- | --- | --- |
-| S0 scaffold | `main`, no tag | Composer, Docker (MySQL 8.4, MariaDB 11.4, PostgreSQL), Makefile + `release-check`, CI, PHPStan, Igor, Rector, CS, Deptrac, coverage gate, Spec Kit baseline, docs set, Flex recipe, strict config tree | Done (with 0.1.0) |
-| A: core + console | **0.1.0** | Provider SPI, readers / writer, schemas and lint, planner, plan hash and digests, applier with leases and batches, run history, access guard / voter / event, audit, Vault and AuditKit bridges, console, contract test kit, 10 locales, demo with two providers | Built on `feat/0.1.0`, waiting for the immediate audit |
-| B: UI + async | 0.2.0 | Pages below, Messenger apply | Built (PR, awaiting the immediate audit) |
-| C | 0.3.0 | Below | Not started |
-| Later | 0.4+ | Below | Not started |
+Core pipeline, bank-file parsers (Norma 43, CAMT.053, OFX, CSV mappings), PDF text, Tesseract OCR, the Claude engine
+(opt-in), host engines, receipt / invoice / bank statement types, deterministic validation, review UI, JSON and CSV
+export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optional payload encryption. See
+[CHANGELOG.md](CHANGELOG.md).
 
-## 0.2.0: import / export pages and Messenger
+## 0.2.0
 
-- Import / export pages per scope kind (route mounts from configuration, for example `/settings/seeds`,
-  `/organizations/{scopeId}/seeds`, `/projects/{scopeId}/settings/seeds`) on UiKit scaffolds and FormKit forms: list
-  of providers, downloads (empty, current, schema; a notice before personal data), upload with a dry-run diff, apply
-  with the plan hash, discard, run history and progress. Twig namespace `NowoDocumentExtractKitBundle`.
-- Planned runs stored with a short-lived normalised document (`runs.document_ttl`, default 1 h), deleted when the run
-  ends (Q-SK-5).
-- Messenger apply for big plans (`messenger.async_threshold_changes`), access re-checked for the stored actor through
-  `canForActor()` or `messenger.trust_run_actor`. (Console `--async`: moved to 0.3.)
-- Scheduler bridge for `runs:purge`; BreadcrumbKit crumbs; HTTP reader caps; 409 + `Retry-After` + `X-Conflict-Code`.
-- Playwright e2e per access profile and WebP screenshots; immediate security audit (permissions, CSRF).
+- **REST API** `/api/document-extract/v1`: upload, status, result as JSON or CSV, approve / reject, with the same
+  access checks, idempotency key and audit as the UI.
+- **Local vision LLM** over an OpenAI-compatible endpoint (for example a self-hosted model), behind an outbound URL
+  guard (the private-address switch env-only).
+- **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default).
+- **More document types**: transfer / SEPA receipt, card statement, utility bill, purchase order and delivery note
+  (with a three-way match against the invoice).
+- **Corrections of lines and movements** in the review UI (0.1 corrects scalar fields only).
+- **Norma 43 files with several accounts.**
+- HEIC / HEIF conversion before OCR.
 
 ## 0.3.0
 
-- Document version upgraders (a provider reads files of its previous version).
-- `export --where` filters; diff download as JSON.
-- Hardening for providers that write on another connection (`transactional: false`).
+- **Azure Document Intelligence** and **Mindee** engines (free tiers that do not train on submitted data, EU region).
+- **Cost reporting**: a per-tenant view over the usage events (calls, pages, tokens, cost by engine and month), and
+  the real cost from providers that report it.
+- **More types**: payslip, travel expenses, tax forms.
+- StorageKit and DoctrineEncrypt bridges, if hosts ask for them instead of aliasing the ports.
 
-## 0.4.0 and later
+## Later
 
-- Public JSON API `<prefix>/seed/v1` and an operation layer for MCP tools (`seed_schema`, `seed_export`, `seed_diff`,
-  `seed_apply`) if the owner asks (Q-SK-9); immediate audit.
-- A scaffolding command that writes a provider skeleton calling host services (no generic entity provider, Q-SK-10).
+- Mistral OCR, Google Document AI, AWS Textract and other paid engines, on demand.
+- Identity documents, contracts and insurance policies, with a strong per-tenant opt-in.
 
-## Road to 1.0.0
+## Never
 
-1.0.0 is tagged after Beacon's pilot blocks run on 0.1 / 0.2, `bundle-req-audit` reaches 100 % of the applicable REQs
-and the REQ-SEC-004 audit passes. Owner decisions are recorded in [CONTRACT.md](CONTRACT.md#23-answers); the accepted
-0.1.0 deviations in [CONTRACT.md](CONTRACT.md#24-deviations-in-010).
+- Engines whose terms allow training on submitted documents.
+- Acting on what a document says: extracted data is a proposal for a person to review, never an instruction.
+- Auto-creating or auto-linking host records from the parties found in a document.

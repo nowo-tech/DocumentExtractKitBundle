@@ -237,6 +237,15 @@ final class BundleWiringTest extends KernelTestCase
     }
 
     #[Test]
+    public function aRequiredTenantNeedsAResolver(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('tenant.required needs tenant.resolver');
+
+        $this->boot(['tenant' => ['required' => true]], [], 'standard', false);
+    }
+
+    #[Test]
     public function runtimeSourcesReadTheRuntimeSettings(): void
     {
         $container = $this->boot(['runtime' => ['max_pages' => ['source' => 'db_then_env']]], ['runtime' => true]);

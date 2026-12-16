@@ -34,7 +34,7 @@ final class MaintenanceCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('stalled-minutes', null, InputOption::VALUE_REQUIRED, 'Minutes after which a waiting or processing document is re-queued', '30')
+            ->addOption('stalled-minutes', null, InputOption::VALUE_REQUIRED, 'Minutes after which a queued document is queued again (processing documents use routing.processing_lease)', '30')
             ->addOption('limit', null, InputOption::VALUE_REQUIRED, 'Most documents per step', '500');
     }
 

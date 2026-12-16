@@ -31,7 +31,7 @@ final class RuntimeSettingConfigProviderTest extends TestCase
 
     public function testServesTheRuntimeSettings(): void
     {
-        $key      = 'sk-' . 'ant-REDACTED-TEST';
+        $key      = 'sk-ant-REDACTED-TEST';
         $provider = $this->provider([
             'remote_daily_calls' => [RuntimeSettingType::Int, 11],
             'remote_daily_pages' => [RuntimeSettingType::Int, 22],

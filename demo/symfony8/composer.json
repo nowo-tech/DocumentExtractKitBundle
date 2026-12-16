@@ -10,7 +10,7 @@
         "doctrine/orm": "^3.7",
         "nowo-tech/form-kit-bundle": "^2.25.1",
         "nowo-tech/document-extract-kit-bundle": "@dev",
-        "nowo-tech/ui-kit-bundle": "^2.74",
+        "nowo-tech/ui-kit-bundle": "^2.82",
         "symfony/asset": "8.2.*",
         "symfony/console": "8.2.*",
         "symfony/dotenv": "8.2.*",

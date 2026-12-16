@@ -9,16 +9,18 @@
 
 ## Version plan
 
-Contract Q-SK-1: **0.1.0** core + console + contract test kit + demo, **0.2.0** import / export pages (UiKit +
-FormKit) and the Messenger apply, **1.0.0** after `bundle-req-audit` at 100 % and REQ-SEC-004. Both 0.x tags wait
-for an **immediate** security audit (an import is a write path with permissions and secrets). The package
-`nowo-tech/document-extract-kit-bundle` is already registered on Packagist by the owner; nothing to do there before the tag.
+Contract plan: **0.1.0** core pipeline, deterministic engines, Tesseract, the Claude engine, JSON and CSV export, the
+review UI, Messenger, demo; **0.2.0** the REST API, a local vision LLM and auto-approval; **0.3.0** more engines and
+cost reporting ([ROADMAP.md](ROADMAP.md)); **1.0.0** after `bundle-req-audit` at 100 % and REQ-SEC-004. Every 0.x tag
+waits for an **immediate** security audit (uploads of untrusted files, external programs, a remote AI provider and
+personal data). The package `nowo-tech/document-extract-kit-bundle` is already registered on Packagist by the owner;
+nothing to do there before the tag.
 
 ## Before each 0.x tag and 1.0.0
 
 1. The immediate security audit of the slice is recorded with a passing grade (REQ-SEC-004); every blocking finding
    is fixed and checked again. The tag never comes before the audit.
-2. The [release security checklist (12.4.1)](SECURITY.md#release-security-checklist-1241) is confirmed.
+2. The [release security checklist](SECURITY.md#release-security-checklist) is confirmed.
 3. No open pull request is left (`make check-open-prs`, REQ-REL-003).
 4. [CHANGELOG.md](CHANGELOG.md): `[Unreleased]` becomes `## [0.x.0] - YYYY-MM-DD` in the release commit.
 5. [UPGRADING.md](UPGRADING.md): the section for that version is current (schema changes, configuration).
