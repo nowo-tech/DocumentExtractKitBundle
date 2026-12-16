@@ -73,6 +73,34 @@ final class MaintenanceTest extends TestCase
         self::assertSame(0, $this->service()->purgeSources());
     }
 
+    /**
+     * ZLA-v-L-1: rows whose extracted data cannot be decrypted are read and written as metadata only, so they never
+     * stop a run: their source is purged, they are re-queued, and their data purge clears the sealed data unread.
+     */
+    public function testRowsThatCannotBeDecryptedNeverStopTheRun(): void
+    {
+        $at = new DateTimeImmutable('2026-03-01 11:00:00');
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::Approved, payload: ['total' => '1'], sourcePurgeAfter: $at));
+        $this->store->put(Extractions::make(2, status: ExtractionStatus::Approved, payload: ['total' => '2'], sourcePurgeAfter: $at));
+        $this->store->put(Extractions::make(3, status: ExtractionStatus::Queued, updatedAt: '2026-03-01 11:00:00', payload: ['total' => '3']));
+        $this->store->put(Extractions::make(4, status: ExtractionStatus::PendingReview, payload: ['total' => '4'], dataPurgeAfter: $at));
+        foreach ([1, 3, 4] as $n) {
+            $this->store->unreadable[SequentialIdGenerator::id($n)->value] = true;
+        }
+
+        self::assertSame(2, $this->service()->purgeSources());
+        self::assertSame(1, $this->service()->requeueStalled(30));
+        self::assertSame(1, $this->service()->purgeData());
+
+        self::assertSame(['total' => '1'], $this->get(1)->payload, 'a source purge leaves the data as stored');
+        self::assertNotNull($this->get(1)->sourcePurgedAt);
+        self::assertSame([ExtractionStatus::Queued, 2, ['total' => '3']], [$this->get(3)->status, $this->get(3)->version, $this->get(3)->payload]);
+        self::assertSame([ExtractionStatus::Failed, 'review_expired', []], [$this->get(4)->status, $this->get(4)->failure, $this->get(4)->payload]);
+        self::assertNotNull($this->store->find(SequentialIdGenerator::id(4)), 'every data column cleared: the row reads again');
+        self::assertSame([[], [], [], ['payload', 'issues', 'fieldConfidence', 'partyMatches']], array_column($this->store->metadataWrites, 2));
+        self::assertSame([], $this->logger->lines());
+    }
+
     public function testASourceThatCannotBeDeletedStaysDue(): void
     {
         $this->store->put(Extractions::make(1, sourcePurgeAfter: new DateTimeImmutable('2026-01-01')));

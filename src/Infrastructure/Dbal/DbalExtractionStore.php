@@ -25,6 +25,7 @@ use UnexpectedValueException;
 use function array_map;
 use function array_unique;
 use function array_values;
+use function in_array;
 use function is_array;
 use function is_int;
 use function is_numeric;
@@ -105,21 +106,77 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     {
         $row = $this->mapper->toRow($next);
         unset($row['id'], $row['tenant'], $row['created_at']);
-        $qb = $this->connection->createQueryBuilder()->update($this->tables->extraction());
-        foreach ($row as $column => $value) {
-            $qb->set($column, ':v_' . $column)->setParameter('v_' . $column, $value, $value === null ? ParameterType::NULL : (is_int($value) ? ParameterType::INTEGER : ParameterType::STRING));
-        }
-        $changed = $qb->where('id = :id')->andWhere('version = :expected')
-            ->setParameter('id', $next->id->value)
-            ->setParameter('expected', $expectedVersion, ParameterType::INTEGER)
-            ->executeStatement();
-        if ((int) $changed !== 1) {
+        if (!$this->conditionalUpdate($next->id, $expectedVersion, $row)) {
             return false;
         }
         $this->deleteChildren($next->id);
         $this->writeChildren($next);
 
         return true;
+    }
+
+    /**
+     * Writes the columns of `$row` when the stored version is still `$expectedVersion`.
+     *
+     * @param array<string, int|string|null> $row
+     */
+    private function conditionalUpdate(DocumentId $id, int $expectedVersion, array $row): bool
+    {
+        $qb = $this->connection->createQueryBuilder()->update($this->tables->extraction());
+        foreach ($row as $column => $value) {
+            $qb->set($column, ':v_' . $column)->setParameter('v_' . $column, $value, $value === null ? ParameterType::NULL : (is_int($value) ? ParameterType::INTEGER : ParameterType::STRING));
+        }
+        $changed = $qb->where('id = :id')->andWhere('version = :expected')
+            ->setParameter('id', $id->value)
+            ->setParameter('expected', $expectedVersion, ParameterType::INTEGER)
+            ->executeStatement();
+
+        return (int) $changed === 1;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function writeMetadata(Extraction $next, int $expectedVersion, array $clear = []): bool
+    {
+        $row = $this->mapper->toRow($next);
+        unset($row['id'], $row['tenant'], $row['created_at']);
+        foreach (ExtractionRowMapper::DATA_COLUMNS as $field => $column) {
+            if (in_array($field, $clear, true)) {
+                $row[$column] = null;
+            } else {
+                unset($row[$column]);
+            }
+        }
+        if (!$this->conditionalUpdate($next->id, $expectedVersion, $row)) {
+            return false;
+        }
+        $this->connection->delete($this->tables->subject(), ['extraction_id' => $next->id->value]);
+        $this->writeSubjects($next);
+        if (in_array('payload', $clear, true)) {
+            foreach ([$this->tables->partyKey(), $this->tables->line(), $this->tables->movement()] as $table) {
+                $this->connection->delete($table, ['extraction_id' => $next->id->value]);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function metadataOf(DocumentId $id): ?Extraction
+    {
+        return $this->many($this->select()->where('id = :id')->setParameter('id', $id->value), true)[0] ?? null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function linkedTo(TenantId $tenant, SubjectRef $subject, int $limit): array
+    {
+        return $this->many($this->filtered($this->select(), $tenant, [], null, $subject)
+            ->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
     /**
@@ -152,7 +209,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
         return $this->many($this->select()
             ->where('source_purged_at IS NULL')->andWhere('source_purge_after IS NOT NULL')->andWhere('source_purge_after < :now')
             ->setParameter('now', ExtractionRowMapper::date($now))
-            ->orderBy('source_purge_after', 'ASC')->setMaxResults(max(1, $limit)));
+            ->orderBy('source_purge_after', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
     /**
@@ -163,7 +220,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
         return $this->many($this->select()
             ->where('data_purged_at IS NULL')->andWhere('data_purge_after IS NOT NULL')->andWhere('data_purge_after < :now')
             ->setParameter('now', ExtractionRowMapper::date($now))
-            ->orderBy('data_purge_after', 'ASC')->setMaxResults(max(1, $limit)));
+            ->orderBy('data_purge_after', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
     /**
@@ -186,7 +243,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
             ->setParameter('waiting', ExtractionRowMapper::date($waitingBefore))
             ->setParameter('lease', ExtractionRowMapper::date($leaseBefore))
             ->setParameter('now', ExtractionRowMapper::date($now))
-            ->orderBy('updated_at', 'ASC')->setMaxResults(max(1, $limit)));
+            ->orderBy('updated_at', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
     /**
@@ -218,7 +275,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
             $qb->andWhere('tenant = :tenant')->setParameter('tenant', $tenant->value);
         }
 
-        return $this->many($qb->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)));
+        return $this->many($qb->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)), true);
     }
 
     /**
@@ -240,12 +297,14 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * {@inheritDoc}
      */
-    public function idsOfTenant(TenantId $tenant, int $limit): array
+    public function idsOfTenant(TenantId $tenant, int $limit, ?DocumentId $after = null): array
     {
-        $ids = $this->connection->createQueryBuilder()->select('id')->from($this->tables->extraction())
-            ->where('tenant = :tenant')->setParameter('tenant', $tenant->value)
-            ->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit))
-            ->executeQuery()->fetchFirstColumn();
+        $qb = $this->connection->createQueryBuilder()->select('id')->from($this->tables->extraction())
+            ->where('tenant = :tenant')->setParameter('tenant', $tenant->value);
+        if ($after instanceof DocumentId) {
+            $qb->andWhere('id > :after')->setParameter('after', $after->value);
+        }
+        $ids = $qb->orderBy('id', 'ASC')->setMaxResults(max(1, $limit))->executeQuery()->fetchFirstColumn();
 
         return array_map(static fn (mixed $id): DocumentId => new DocumentId(self::scalar($id)), $ids);
     }
@@ -278,9 +337,11 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * The extractions of a query, with their subjects (one extra query).
      *
+     * @param bool $metadataOnly leave the extracted data unread (see {@see ExtractionStoreInterface})
+     *
      * @return list<Extraction>
      */
-    private function many(QueryBuilder $qb): array
+    private function many(QueryBuilder $qb, bool $metadataOnly = false): array
     {
         $rows = $qb->executeQuery()->fetchAllAssociative();
         if ($rows === []) {
@@ -296,7 +357,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
             $subjects[self::scalar($link['extraction_id'] ?? null)][] = ['type' => $link['subject_type'], 'id' => $link['subject_id']];
         }
 
-        return array_map(fn (array $row): Extraction => $this->mapper->fromRow($row, SubjectRef::listFromArray($subjects[self::scalar($row['id'] ?? null)] ?? [])), $rows);
+        return array_map(fn (array $row): Extraction => $this->mapper->fromRow($row, SubjectRef::listFromArray($subjects[self::scalar($row['id'] ?? null)] ?? []), $metadataOnly), $rows);
     }
 
     /**
@@ -338,9 +399,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     {
         $id     = $extraction->id->value;
         $tenant = $extraction->tenant->value;
-        foreach ($extraction->subjects as $subject) {
-            $this->connection->insert($this->tables->subject(), ['extraction_id' => $id, 'subject_type' => $subject->type, 'subject_id' => $subject->id, 'tenant' => $tenant]);
-        }
+        $this->writeSubjects($extraction);
         foreach ($this->partyKeys($extraction->tenant, $extraction->payload) as $key) {
             $this->connection->insert($this->tables->partyKey(), ['extraction_id' => $id, 'party_key' => $key, 'key_id' => $this->partyKeys->keyId(), 'tenant' => $tenant]);
         }
@@ -375,6 +434,16 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
                 'reference'     => self::text($movement['reference'] ?? null, 64),
                 'balance'       => self::decimal($movement['balance'] ?? null),
             ], ['line_no' => ParameterType::INTEGER]);
+        }
+    }
+
+    /**
+     * Writes the subject links.
+     */
+    private function writeSubjects(Extraction $extraction): void
+    {
+        foreach ($extraction->subjects as $subject) {
+            $this->connection->insert($this->tables->subject(), ['extraction_id' => $extraction->id->value, 'subject_type' => $subject->type, 'subject_id' => $subject->id, 'tenant' => $extraction->tenant->value]);
         }
     }
 

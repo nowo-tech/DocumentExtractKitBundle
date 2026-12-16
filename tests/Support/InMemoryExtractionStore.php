@@ -12,13 +12,17 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\UnreadablePayloadException;
 use Throwable;
 
 use function array_filter;
 use function array_intersect;
+use function array_map;
 use function array_reverse;
 use function array_shift;
 use function array_slice;
@@ -56,6 +60,16 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
 
     /** @var list<array{DateTimeImmutable, DateTimeImmutable, DateTimeImmutable, int}> arguments of every stalled() call */
     public array $stalledQueries = [];
+
+    /**
+     * @var array<string, true> ids whose extracted data "cannot be decrypted": full reads throw (like the DBAL row
+     *                          mapper), metadata reads and writes work; find() throws for a listed id even once the
+     *                          row is gone (a row deleted between a failed read and the next step)
+     */
+    public array $unreadable = [];
+
+    /** @var list<array{string, int, list<string>, bool}> every writeMetadata() call: id, expected version, cleared fields, result */
+    public array $metadataWrites = [];
 
     /**
      * Stores a row as is (no version check), replacing any row with the same id.
@@ -140,6 +154,10 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
 
     public function find(DocumentId $id): ?Extraction
     {
+        if (isset($this->unreadable[$id->value])) {
+            throw new UnreadablePayloadException('The extracted data of an extraction cannot be read.');
+        }
+
         return $this->rows[$id->value] ?? null;
     }
 
@@ -147,7 +165,61 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
     {
         $row = $this->rows[$id->value] ?? null;
 
-        return $row instanceof Extraction && $row->tenant->equals($tenant) ? $row : null;
+        return $row instanceof Extraction && $row->tenant->equals($tenant) ? $this->read($row) : null;
+    }
+
+    public function writeMetadata(Extraction $next, int $expectedVersion, array $clear = []): bool
+    {
+        if ($this->beforeUpdate instanceof Closure) {
+            ($this->beforeUpdate)($next, $expectedVersion);
+        }
+        $current = $this->rows[$next->id->value] ?? null;
+        $ok      = $current instanceof Extraction && $current->version === $expectedVersion && $next->version === $expectedVersion + 1;
+        if ($this->updateOutcomes !== []) {
+            $forced = array_shift($this->updateOutcomes);
+            $ok     = $ok && $forced;
+        }
+        $stored = $next;
+        if ($ok && $current instanceof Extraction) {
+            $cleared = static fn (string $field): bool => in_array($field, $clear, true);
+            $stored  = self::withData(
+                $next,
+                $cleared('payload') ? [] : $current->payload,
+                $cleared('issues') ? [] : $current->issues,
+                $cleared('fieldConfidence') ? [] : $current->fieldConfidence,
+                $cleared('partyMatches') ? [] : $current->partyMatches,
+            );
+            $this->rows[$next->id->value] = $stored;
+            if ($cleared('payload')) {
+                unset($this->partyKeys[$next->id->value]);
+            }
+            if (count($clear) === count(ExtractionStoreInterface::DATA_FIELDS)) {
+                unset($this->unreadable[$next->id->value]);
+            }
+        }
+        $this->updates[]        = [$stored, $expectedVersion, $ok];
+        $this->metadataWrites[] = [$next->id->value, $expectedVersion, $clear, $ok];
+
+        return $ok;
+    }
+
+    public function metadataOf(DocumentId $id): ?Extraction
+    {
+        $row = $this->rows[$id->value] ?? null;
+
+        return $row instanceof Extraction ? self::metadata($row) : null;
+    }
+
+    public function linkedTo(TenantId $tenant, SubjectRef $subject, int $limit): array
+    {
+        $out = [];
+        foreach ($this->rows as $row) {
+            if ($row->tenant->equals($tenant) && $row->hasSubject($subject)) {
+                $out[] = self::metadata($row);
+            }
+        }
+
+        return array_slice($out, 0, $limit);
     }
 
     public function update(Extraction $next, int $expectedVersion): bool
@@ -171,7 +243,7 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
 
     public function search(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject, int $offset, int $limit): array
     {
-        return array_slice($this->matching($tenant, $statuses, $documentType, $subject), $offset, $limit);
+        return array_map(fn (Extraction $e): Extraction => $this->read($e) ?? $e, array_slice($this->matching($tenant, $statuses, $documentType, $subject), $offset, $limit));
     }
 
     public function count(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject): int
@@ -181,25 +253,25 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
 
     public function dueForSourcePurge(DateTimeImmutable $now, int $limit): array
     {
-        return array_slice(array_values(array_filter(
+        return array_map(self::metadata(...), array_slice(array_values(array_filter(
             $this->rows,
             static fn (Extraction $e): bool => $e->sourcePurgeAfter instanceof DateTimeImmutable && $e->sourcePurgeAfter <= $now && !$e->isSourcePurged(),
-        )), 0, $limit);
+        )), 0, $limit));
     }
 
     public function dueForDataPurge(DateTimeImmutable $now, int $limit): array
     {
-        return array_slice(array_values(array_filter(
+        return array_map(self::metadata(...), array_slice(array_values(array_filter(
             $this->rows,
             static fn (Extraction $e): bool => $e->dataPurgeAfter instanceof DateTimeImmutable && $e->dataPurgeAfter <= $now && !$e->isDataPurged(),
-        )), 0, $limit);
+        )), 0, $limit));
     }
 
     public function stalled(DateTimeImmutable $now, DateTimeImmutable $waitingBefore, DateTimeImmutable $leaseBefore, int $limit): array
     {
         $this->stalledQueries[] = [$now, $waitingBefore, $leaseBefore, $limit];
 
-        return array_slice(array_values(array_filter($this->rows, static function (Extraction $e) use ($now, $waitingBefore, $leaseBefore): bool {
+        return array_map(self::metadata(...), array_slice(array_values(array_filter($this->rows, static function (Extraction $e) use ($now, $waitingBefore, $leaseBefore): bool {
             return match ($e->status) {
                 ExtractionStatus::Queued   => $e->updatedAt < $waitingBefore,
                 ExtractionStatus::Deferred => $e->failure === 'budget'
@@ -208,7 +280,7 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
                 ExtractionStatus::Processing => $e->claimedAt instanceof DateTimeImmutable && $e->claimedAt < $leaseBefore,
                 default                      => false,
             };
-        })), 0, $limit);
+        })), 0, $limit));
     }
 
     public function clearIdempotencyKeys(DateTimeImmutable $before, int $limit): int
@@ -229,10 +301,10 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
 
     public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array
     {
-        return array_slice(array_values(array_filter(
+        return array_map(self::metadata(...), array_slice(array_values(array_filter(
             $this->rows,
             static fn (Extraction $e): bool => (!$tenant instanceof TenantId || $e->tenant->value === $tenant->value) && ($e->uploadedBy->value === $actor->value || $e->reviewedBy?->value === $actor->value),
-        )), 0, $limit);
+        )), 0, $limit));
     }
 
     public function byPartyKey(TenantId $tenant, array $keys, int $limit): array
@@ -240,21 +312,22 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         $out = [];
         foreach ($this->rows as $id => $row) {
             if ($row->tenant->equals($tenant) && array_intersect($keys, $this->partyKeys[$id] ?? []) !== []) {
-                $out[] = $row;
+                $out[] = $this->read($row) ?? $row;
             }
         }
 
         return array_slice($out, 0, $limit);
     }
 
-    public function idsOfTenant(TenantId $tenant, int $limit): array
+    public function idsOfTenant(TenantId $tenant, int $limit, ?DocumentId $after = null): array
     {
         $ids = [];
         foreach ($this->rows as $row) {
-            if ($row->tenant->equals($tenant)) {
+            if ($row->tenant->equals($tenant) && (!$after instanceof DocumentId || $row->id->value > $after->value)) {
                 $ids[] = $row->id;
             }
         }
+        usort($ids, static fn (DocumentId $a, DocumentId $b): int => $a->value <=> $b->value);
 
         return array_slice($ids, 0, $limit);
     }
@@ -262,7 +335,74 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
     public function delete(DocumentId $id): void
     {
         $this->deleted[] = $id->value;
-        unset($this->rows[$id->value], $this->partyKeys[$id->value]);
+        unset($this->rows[$id->value], $this->partyKeys[$id->value], $this->unreadable[$id->value]);
+    }
+
+    /**
+     * A full read: fails like the DBAL row mapper when the row's data "cannot be decrypted".
+     */
+    private function read(?Extraction $row): ?Extraction
+    {
+        if ($row instanceof Extraction && isset($this->unreadable[$row->id->value])) {
+            throw new UnreadablePayloadException('The extracted data of an extraction cannot be read.');
+        }
+
+        return $row;
+    }
+
+    /**
+     * A metadata read: the extracted data left out, as the DBAL store does.
+     */
+    private static function metadata(Extraction $e): Extraction
+    {
+        return self::withData($e, [], [], [], []);
+    }
+
+    /**
+     * The same extraction (same version and dates) with other extracted data.
+     *
+     * @param array<string, mixed> $payload
+     * @param list<Issue> $issues
+     * @param array<string, float> $fieldConfidence
+     * @param array<string, list<PartyMatch>> $partyMatches
+     */
+    private static function withData(Extraction $e, array $payload, array $issues, array $fieldConfidence, array $partyMatches): Extraction
+    {
+        return new Extraction(
+            $e->id,
+            $e->tenant,
+            $e->documentType,
+            $e->status,
+            $e->source,
+            $e->uploadedBy,
+            $e->createdAt,
+            $e->updatedAt,
+            $e->version,
+            $e->subjects,
+            $e->engine,
+            $e->model,
+            $e->confidence,
+            $payload,
+            $issues,
+            $fieldConfidence,
+            $partyMatches,
+            $e->reviewedBy,
+            $e->reviewedAt,
+            $e->failure,
+            $e->attempts,
+            $e->sourcePurgedAt,
+            $e->duplicateOf,
+            $e->idempotencyKey,
+            $e->claimedAt,
+            $e->retryAfter,
+            $e->sourcePurgeAfter,
+            $e->dataPurgeAfter,
+            $e->dataPurgedAt,
+            $e->region,
+            $e->retention,
+            $e->remoteSkipped,
+            $e->remoteRetryAfter,
+        );
     }
 
     /**

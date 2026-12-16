@@ -84,6 +84,9 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
             'dataPurgeAfter'   => self::at('2027-01-24 00:00:00'),
             'region'           => 'eu',
             'retention'        => '30d',
+            // ZLA-v-I-3: the longest host guard code fits (strict MySQL / PostgreSQL refuse an overflow).
+            'remoteSkipped'    => str_repeat('q', 64),
+            'remoteRetryAfter' => self::at('2026-11-25 06:00:00'),
         ]);
 
         self::assertSame($extraction, $this->store->insert($extraction));
@@ -100,6 +103,8 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertEquals(self::at('2026-11-24 09:30:00'), $found->reviewedAt);
         self::assertSame(['budget', 2, 'key-1', 'eu', '30d'], [$found->failure, $found->attempts, $found->idempotencyKey, $found->region, $found->retention]);
         self::assertSame(self::id(9)->value, $found->duplicateOf?->value);
+        self::assertSame(str_repeat('q', 64), $found->remoteSkipped);
+        self::assertEquals($extraction->remoteRetryAfter, $found->remoteRetryAfter);
         self::assertEquals($extraction->createdAt, $found->createdAt);
         self::assertEquals($extraction->retryAfter, $found->retryAfter);
         self::assertEquals($extraction->dataPurgeAfter, $found->dataPurgeAfter);
@@ -263,6 +268,7 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertSame([], $this->store->byPartyKey(new TenantId('default'), self::partyKeys()->lookup(new TenantId('default'), 'nobody@example.com'), 10));
         self::assertSame([], $this->store->byPartyKey(new TenantId('default'), [], 10));
         self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 2)));
+        self::assertSame([self::id(3)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 5, self::id(2))));
     }
 
     #[Test]
@@ -321,6 +327,73 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
             self::fail('Expected a refused row.');
         } catch (UnreadablePayloadException) {
         }
+    }
+
+    /**
+     * ZLA-v-L-1: maintenance and erasure read and write metadata only, so a row whose data cannot be decrypted (here:
+     * written with another cipher) is listed, re-queued, purged, unlinked and erased; its data stays as stored unless
+     * cleared.
+     */
+    #[Test]
+    public function metadataReadsAndWritesNeverTouchUndecryptableData(): void
+    {
+        $now       = $this->clock->now();
+        $encrypted = $this->storeOn($this->connection, new TestPayloadCipher());
+        $encrypted->insert(self::extraction(1, ExtractionStatus::PendingReview, extra: [
+            'payload'          => self::payload(),
+            'partyMatches'     => ['merchant' => [new PartyMatch(new SubjectRef('supplier', '3'), 0.9, PartyMatch::TAX_ID_EXACT)]],
+            'subjects'         => [new SubjectRef('customer', '7'), new SubjectRef('project', 'a')],
+            'reviewedBy'       => new ActorId('bob'),
+            'sourcePurgeAfter' => $now->modify('-1 day'),
+            'dataPurgeAfter'   => $now->modify('-1 day'),
+        ]));
+        $this->store->insert(self::extraction(2, extra: ['subjects' => [new SubjectRef('customer', '7')]]));
+        $stored = fn (string $column): mixed => $this->connection->fetchOne('SELECT ' . $column . ' FROM nowo_document_extraction WHERE id = ?', [self::id(1)->value]);
+        $sealed = $stored('payload');
+
+        // $this->store has no cipher: a full read refuses the row, every metadata read lists it with empty data.
+        foreach ([
+            $this->store->dueForSourcePurge($now, 10),
+            $this->store->dueForDataPurge($now, 10),
+            $this->store->byActor(null, new ActorId('bob'), 10),
+            $this->store->linkedTo(new TenantId('default'), new SubjectRef('customer', '7'), 1),
+            [$this->store->metadataOf(self::id(1))],
+        ] as $listed) {
+            $first = $listed[0] ?? null;
+            self::assertInstanceOf(Extraction::class, $first);
+            self::assertSame(self::id(1)->value, $first->id->value);
+            self::assertSame([], $first->payload);
+            self::assertSame([], $first->partyMatches);
+            self::assertCount(2, $first->subjects);
+        }
+        self::assertNull($this->store->metadataOf(self::id(9)));
+        $linked = fn (): array => array_map(static fn (Extraction $e): string => $e->id->value, $this->store->linkedTo(new TenantId('default'), new SubjectRef('customer', '7'), 10));
+        self::assertSame([self::id(1)->value, self::id(2)->value], $linked());
+        self::assertSame([self::id(2)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 10, self::id(1))));
+
+        // A metadata write keeps the sealed data and the party keys, and rewrites the links.
+        $meta = $this->store->metadataOf(self::id(1));
+        self::assertNotNull($meta);
+        $next = ExtractionChanges::apply($meta, ['subjects' => [new SubjectRef('project', 'a')], 'reviewedBy' => new ActorId('erased')], $now);
+        self::assertTrue($this->store->writeMetadata($next, $meta->version));
+        self::assertFalse($this->store->writeMetadata($next, $meta->version), 'the version moved on');
+        self::assertSame($sealed, $stored('payload'));
+        self::assertSame('erased', $stored('reviewed_by'));
+        self::assertSame(2, TestDatabase::int($this->connection->fetchOne('SELECT COUNT(*) FROM nowo_document_extraction_party_key')));
+        self::assertSame([self::id(2)->value], $linked());
+
+        // Clearing the candidates only: the payload stays sealed.
+        $next2 = ExtractionChanges::apply($next, [], $now);
+        self::assertTrue($this->store->writeMetadata($next2, $next->version, ['partyMatches']));
+        self::assertNull($stored('party_matches'));
+        self::assertSame($sealed, $stored('payload'));
+
+        // The data purge clears every data column and the rows derived from the payload: the row reads again.
+        $next3 = ExtractionChanges::apply($next2, ['dataPurgedAt' => $now], $now);
+        self::assertTrue($this->store->writeMetadata($next3, $next2->version, ['payload', 'issues', 'fieldConfidence', 'partyMatches']));
+        self::assertNull($stored('payload'));
+        self::assertSame(0, TestDatabase::int($this->connection->fetchOne('SELECT COUNT(*) FROM nowo_document_extraction_party_key')));
+        self::assertSame([], $this->store->find(self::id(1))?->payload);
     }
 
     #[Test]

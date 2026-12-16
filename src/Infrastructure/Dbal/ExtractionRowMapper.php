@@ -15,6 +15,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SourceFile;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Psr\Log\LoggerInterface;
@@ -22,6 +23,8 @@ use Psr\Log\NullLogger;
 use RuntimeException;
 use UnexpectedValueException;
 
+use function array_diff_key;
+use function array_flip;
 use function array_map;
 use function is_array;
 use function is_float;
@@ -49,7 +52,10 @@ final readonly class ExtractionRowMapper
     public const DATE = 'Y-m-d H:i:s';
 
     /** The encrypted JSON columns. */
-    private const SECRET_COLUMNS = ['payload', 'issues', 'field_confidence', 'party_matches'];
+    public const SECRET_COLUMNS = ['payload', 'issues', 'field_confidence', 'party_matches'];
+
+    /** The column of each extracted-data field ({@see ExtractionStoreInterface::DATA_FIELDS}). */
+    public const DATA_COLUMNS = ['payload' => 'payload', 'issues' => 'issues', 'fieldConfidence' => 'field_confidence', 'partyMatches' => 'party_matches'];
 
     /**
      * @param PayloadCipherInterface|null $cipher encryption at rest of the extracted data
@@ -130,11 +136,15 @@ final readonly class ExtractionRowMapper
      *
      * @param array<string, mixed> $row
      * @param list<SubjectRef> $subjects the linked records
+     * @param bool $metadataOnly leave the extracted data (the four JSON columns) unread and empty, never decrypted
      *
      * @throws UnexpectedValueException on a corrupt row
      */
-    public function fromRow(array $row, array $subjects = []): Extraction
+    public function fromRow(array $row, array $subjects = [], bool $metadataOnly = false): Extraction
     {
+        if ($metadataOnly) {
+            $row = array_diff_key($row, array_flip(self::SECRET_COLUMNS));
+        }
         $status = ExtractionStatus::tryFrom(self::str($row, 'status')) ?? throw new UnexpectedValueException('Corrupt extraction row.');
         $tenant = new TenantId(self::str($row, 'tenant'));
         $id     = new DocumentId(self::str($row, 'id'));

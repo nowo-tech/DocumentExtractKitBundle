@@ -27,6 +27,9 @@ use function max;
  *   `retryAfter` passed, and `processing` documents whose lease expired (the worker died) — never one still within
  *   its lease, so a slow paid call is not started twice;
  * - forget idempotency keys older than a day.
+ *
+ * Every step reads metadata only and writes metadata only ({@see ExtractionStoreInterface::writeMetadata()}): a row
+ * whose extracted data cannot be decrypted is purged, re-queued and erased like any other, and never stops a run.
  */
 final readonly class Maintenance
 {
@@ -59,7 +62,7 @@ final readonly class Maintenance
                 continue;
             }
             $next = ExtractionChanges::apply($extraction, ['sourcePurgedAt' => $now], $now);
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+            if ($this->writer->write(fn (): bool => $this->store->writeMetadata($next, $extraction->version))) {
                 ++$purged;
             }
         }
@@ -75,19 +78,13 @@ final readonly class Maintenance
         $now    = $this->clock->now();
         $purged = 0;
         foreach ($this->store->dueForDataPurge($now, max(1, $limit)) as $extraction) {
-            $changes = [
-                'payload'         => [],
-                'issues'          => [],
-                'fieldConfidence' => [],
-                'partyMatches'    => [],
-                'dataPurgedAt'    => $now,
-            ];
+            $changes = ['dataPurgedAt' => $now];
             if ($extraction->status === ExtractionStatus::PendingReview) {
                 // Never reviewed within the pending retention: it can no longer be decided.
                 $changes += ['status' => ExtractionStatus::Failed, 'failure' => 'review_expired'];
             }
             $next = ExtractionChanges::apply($extraction, $changes, $now);
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+            if ($this->writer->write(fn (): bool => $this->store->writeMetadata($next, $extraction->version, ExtractionStoreInterface::DATA_FIELDS))) {
                 ++$purged;
             }
         }
@@ -106,7 +103,7 @@ final readonly class Maintenance
         $count   = 0;
         foreach ($this->store->stalled($now, $waiting, $lease, max(1, $limit)) as $extraction) {
             $next = ExtractionChanges::apply($extraction, ['status' => ExtractionStatus::Queued, 'claimedAt' => null, 'retryAfter' => null], $now);
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $extraction->version))) {
+            if ($this->writer->write(fn (): bool => $this->store->writeMetadata($next, $extraction->version))) {
                 $this->queue->enqueue($extraction->id);
                 ++$count;
             }
