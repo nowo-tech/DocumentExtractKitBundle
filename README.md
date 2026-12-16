@@ -24,6 +24,28 @@ EntityManager.
 
 This bundle is **FrankenPHP worker mode friendly** (kernel kept alive and not reset).
 
+## Screenshots
+
+Captured from the demo (`make demo-screenshots`); dark variants and the overview page are in
+[`docs/images/demo/`](docs/images/demo/).
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/images/demo/documents-light.webp" alt="Document list in the demo: status filters, export buttons and a table with upload time, type, status, confidence, issues and engine" />
+      <br /><sub>Document list: status filters and exports</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/demo/review-light.webp" alt="Review page of a bank statement: summary, validation issues, source document, editable extracted fields with per-field confidence, linked records, approve and reject" />
+      <br /><sub>Review page: issues, fields with confidence, approve or reject</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/images/demo/upload-light.webp" alt="Upload page: document type, file and optional host record references" />
+      <br /><sub>Upload page</sub>
+    </td>
+  </tr>
+</table>
+
 ## Features
 
 - **Intake**: PDF, JPEG, PNG, WebP, GIF, TIFF, plain text, CSV and XML, sniffed from the bytes (never the file name);
