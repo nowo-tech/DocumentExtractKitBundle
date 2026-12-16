@@ -24,7 +24,7 @@ final readonly class SchemaMetadataListener
     private const ENTITY_NAMESPACE = 'Nowo\\DocumentExtractKitBundle\\Infrastructure\\Doctrine\\Entity\\';
 
     /** Exact-key columns (by field name). */
-    private const EXACT_FIELDS = ['id', 'tenant', 'documentType', 'status', 'sourceRef', 'mediaType', 'sha256', 'uploadedBy', 'reviewedBy', 'subjectType', 'subjectId', 'engine', 'model', 'failure', 'extractionId', 'duplicateOf', 'idempotencyKey', 'partyKey', 'region', 'retention', 'remoteSkipped'];
+    private const EXACT_FIELDS = ['id', 'tenant', 'documentType', 'status', 'sourceRef', 'mediaType', 'sha256', 'uploadedBy', 'reviewedBy', 'subjectType', 'subjectId', 'engine', 'model', 'failure', 'extractionId', 'duplicateOf', 'idempotencyKey', 'partyKey', 'keyId', 'region', 'retention', 'remoteSkipped'];
 
     /**
      * @param string $prefix the table prefix (`doctrine.table_prefix`)

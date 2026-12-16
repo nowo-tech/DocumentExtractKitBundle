@@ -29,7 +29,7 @@ IBANs, e-mail addresses and, in bank statements, a person's movements.
 | Source store (`storage.directory` or the host store) | The uploaded file, as uploaded | Everything printed on the document |
 | `document_extraction` | Ids, tenant, type, status, version, source reference, media type, size, SHA-256 of the file, pages, uploader and reviewer ids, engine, model, confidence, `payload` (the extracted fields), `issues` (codes and field paths), `field_confidence`, `party_matches` (host record references, confidence, reason), failure code, attempts, `duplicate_of`, idempotency key (24 h), provider region and retention, dates | Uploader / reviewer ids; the payload holds the parties' names, tax ids, IBANs, e-mails, addresses |
 | `document_extraction_subject` | Links to host records (type, id) | Pseudonymous references |
-| `document_extraction_party_key` | SHA-256 of each party's normalised tax id, IBAN and e-mail, for search | Pseudonymous (unsalted hashes of low-entropy values) |
+| `document_extraction_party_key` | Only with `party_keys.enabled`: HMAC-SHA256 (env-only secret, tenant-bound) of each party's normalised tax id, IBAN and e-mail, with the key id, for search | Pseudonymous (keyed; without the secret a reader cannot test guesses) |
 | `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
 | `document_extract_usage` | Tenant, UTC day, remote calls and pages | None |
 
@@ -85,8 +85,9 @@ run in bounded batches of 500 (one transaction per document write) until nothing
 lost a race to a concurrent change is retried up to 3 times, then the call returns an `ErasureResult` with the rows
 that remain (`isComplete()` false) and the command exits with a failure: run it again.
 
-Party search hashes the value the operator types with the same normalisation (upper-case alphanumerics for tax ids
-and IBANs, lower-case e-mail), so formatting differences do not matter.
+Party search (only with `party_keys.enabled`; refused otherwise) keys the value the operator types with the same
+normalisation (upper-case alphanumerics for tax ids and IBANs, lower-case e-mail) and the current and previous
+secrets, so formatting differences and a rotation do not matter.
 
 ## Remote processors
 
@@ -105,9 +106,14 @@ and IBANs, lower-case e-mail), so formatting differences do not matter.
 
 - Optional `PayloadCipherInterface` (`storage.payload_cipher`, off by default): `payload`, `issues`,
   `field_confidence` and `party_matches` are encrypted per tenant. The line and movement tables are then not written
-  (they would hold the same data in clear). Party keys stay as hashes, so party search keeps working.
+  (they would hold the same data in clear). Party keys stay keyed hashes, so party search keeps working.
+- The cipher receives the tenant and the extraction id and must bind both as authenticated associated data, so a
+  ciphertext copied to another row or tenant does not decrypt. A row that cannot be decrypted (wrong or rotated key,
+  tampering) is refused with an error and logged (id and exception class only); it is never read as empty, so no
+  later write can overwrite the stored data.
 - The bundle ships no cipher: alias one over your encryption service.
-- Source files are stored as uploaded; encrypt them through your own `SourceFileStoreInterface` or the storage layer.
+- Source files are **not** encrypted by the bundle: they are stored as uploaded. Encrypt them through your own
+  `SourceFileStoreInterface` (for example over your storage bundle) or an encrypted volume.
 
 ## Events and the audit trail
 

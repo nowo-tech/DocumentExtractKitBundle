@@ -209,7 +209,7 @@ and the unique idempotency key (`tenant, uploaded_by, idempotency_key`). Column 
 The tables live on the connection of `doctrine.entity_manager` and are written only through DBAL in
 transaction-doctrine write units (`DbalWriteRunner` + `ConnectionOnlyRegistry`), replayed on deadlocks and lock
 timeouts up to `doctrine.max_replays` times; a lasting conflict surfaces as `CONFLICT_001` / `CONFLICT_002`. They are
-mapped read-only (XML by default, attributes on request) so schema tools, migrations and a host's drift gate see them.
+mapped read-only with PHP attributes (REQ-ORM-001) so schema tools, migrations and a host's drift gate see them.
 `SchemaMetadataListener` adds the table prefix and, on MySQL / MariaDB, binary NO PAD collations on identifier columns.
 The `DocumentExtractUsage` entity has a date in its primary key, which the ORM cannot hydrate: read it with DBAL or DQL
 scalar queries. Concurrency details: [CONCURRENCY.md](CONCURRENCY.md).

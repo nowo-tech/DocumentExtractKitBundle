@@ -413,8 +413,9 @@ Rules:
 
 ## Budget guard
 
-The default guard caps calls and pages per tenant and UTC day. Replace it to enforce organisation budgets, per-user
-caps or money:
+The default guard caps calls and pages per tenant and UTC day, not spend: its `settle()` ignores the reported usage.
+Replace it to enforce organisation budgets, per-user caps or money (`settle()` receives the tokens and cost the engine
+reported):
 
 ```php
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
@@ -734,7 +735,7 @@ bin/console nowo:document-extract:maintain        # cron / Scheduler, e.g. every
 | --- | --- |
 | `export(?TenantId, ActorId)` / `eraseActor(?TenantId, ActorId, ActorId $by)` | Extractions an actor uploaded or reviewed in the tenant (`null`: every tenant, an explicit operator choice); erasure replaces the actor id with `erased` |
 | `exportSubject(TenantId, SubjectRef)` / `eraseSubject(TenantId, SubjectRef, ActorId $by)` | Documents linked to one of your records: erased when linked only to it, else unlinked |
-| `findByPartyKey(TenantId, string)` | Documents whose parties carry that tax id, IBAN or e-mail (matched by hash) |
+| `findByPartyKey(TenantId, string)` | Documents whose parties carry that tax id, IBAN or e-mail (matched by keyed hash; needs `party_keys.enabled`) |
 | `eraseDocument(TenantId, DocumentId, ActorId $by)` | One extraction and its source file |
 | `eraseTenant(TenantId, ActorId $by)` | Every extraction of a tenant (organisation deletion) |
 
@@ -786,7 +787,18 @@ Every exception extends `DocumentExtractKitException` with `errorCode()` and `me
 
 ## Review pages
 
-With `ui.enabled: true` and the routes imported ([INSTALLATION.md](INSTALLATION.md#review-pages)):
+The review pages are opt-in: set `ui.enabled: true` and import the routes through the bundle's route loader (a
+programmatic loader, so the import stays valid and adds nothing while the pages are off):
+
+```yaml
+# config/routes/nowo_document_extract_kit.yaml
+nowo_document_extract_kit:
+    resource: .
+    type: nowo_document_extract_kit
+```
+
+The pages live under `ui.path_prefix` (default `/document-extract`); see
+[INSTALLATION.md](INSTALLATION.md#review-pages) for the firewall. The pages and the actions they check:
 
 | Page | Path | Action checked |
 | --- | --- | --- |

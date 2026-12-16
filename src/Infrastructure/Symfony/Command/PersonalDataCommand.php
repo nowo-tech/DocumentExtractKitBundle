@@ -18,6 +18,7 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use UnexpectedValueException;
 
 use function explode;
 use function in_array;
@@ -94,6 +95,11 @@ final class PersonalDataCommand extends Command
             return Command::INVALID;
         } catch (ExtractionNotFoundException) {
             $output->writeln('<error>Not found.</error>');
+
+            return Command::FAILURE;
+        } catch (UnexpectedValueException $e) {
+            // Party keys off or unusable: a configuration message, never a value.
+            $output->writeln('<error>' . $e->getMessage() . '</error>');
 
             return Command::FAILURE;
         }

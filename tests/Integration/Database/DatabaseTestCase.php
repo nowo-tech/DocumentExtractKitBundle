@@ -9,6 +9,7 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManager;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
@@ -38,7 +39,7 @@ use function str_repeat;
 
 /**
  * A fresh database per test (SQLite, or MySQL 8.4 / MariaDB 11.4 / PostgreSQL 17 through `NOWO_TEST_DATABASE_URL`)
- * with the bundle's tables (XML mapping, prefix `nowo_`) and the DBAL store built by hand on a MockClock.
+ * with the bundle's tables (attribute mapping, prefix `nowo_`) and the DBAL store built by hand on a MockClock.
  */
 abstract class DatabaseTestCase extends TestCase
 {
@@ -72,7 +73,15 @@ abstract class DatabaseTestCase extends TestCase
      */
     protected function storeOn(Connection $connection, ?PayloadCipherInterface $cipher = null): DbalExtractionStore
     {
-        return new DbalExtractionStore($connection, $this->tables, new ExtractionRowMapper($cipher));
+        return new DbalExtractionStore($connection, $this->tables, new ExtractionRowMapper($cipher), self::partyKeys());
+    }
+
+    /**
+     * The party keys of the tests (a test-only secret built at runtime).
+     */
+    protected static function partyKeys(): PartyKeys
+    {
+        return new PartyKeys(str_repeat('test-party-key-', 3));
     }
 
     /**

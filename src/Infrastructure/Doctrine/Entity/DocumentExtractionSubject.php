@@ -7,8 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Read-only mapping of `<prefix>document_extraction_subject`: Links of an extraction to host records. Written through DBAL only; XML twin in
- * `Resources/config/doctrine`. The prefix and the binary collations are added by the schema listener.
+ * Read-only mapping of `<prefix>document_extraction_subject`: Links of an extraction to host records. Written through DBAL only. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'document_extraction_subject')]

@@ -231,9 +231,9 @@ final class BundleWiringTest extends KernelTestCase
     public function aLeaseShorterThanTheEngineTimeoutsFailsTheBuild(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('processing_lease (900 s) must cover the engine timeouts (1060 s)');
+        $this->expectExceptionMessage('processing_lease (800 s) must cover the engine timeouts (820 s)');
 
-        $this->boot(['routing' => ['processing_lease' => 900], 'engines' => ['anthropic' => ['enabled' => true]]], [], 'standard', false);
+        $this->boot(['routing' => ['processing_lease' => 800], 'engines' => ['anthropic' => ['enabled' => true]]], [], 'standard', false);
     }
 
     #[Test]
@@ -307,7 +307,7 @@ final class BundleWiringTest extends KernelTestCase
     public function theMappingGoesToTheEntityManagerOfEachHostKind(): void
     {
         foreach (['named' => 'doctrine.orm.main_entity_manager', 'first' => 'doctrine.orm.primary_entity_manager'] as $host => $manager) {
-            $this->boot(['doctrine' => ['mapping' => 'attribute']], [], $host);
+            $this->boot([], [], $host);
             $this->assertBundleMapped($manager);
         }
         $this->boot(['doctrine' => ['entity_manager' => 'docs']], [], 'second');

@@ -229,8 +229,15 @@ Without Messenger, engines run in the upload request: enable `messenger.enabled`
   malware scan.
 - A prompt injection that produces plausible, internally consistent values can pass validation; human review is the
   last line.
-- Party keys (tax id, IBAN, e-mail) are stored as unsalted SHA-256 hashes for search; they are pseudonymous, not
-  anonymous (see [PRIVACY.md](PRIVACY.md)).
+- Party keys (tax id, IBAN, e-mail) are off by default; when on they are HMAC-SHA256 keyed with an env-only secret and
+  bound to the tenant, so a database reader cannot test guesses without the secret. They are still pseudonymous, not
+  anonymous (see [PRIVACY.md](PRIVACY.md)). Rotating the secret: set a new `key_id` + `secret` and move the old pair
+  to `previous` until the documents keyed with it are erased or past retention.
+- The default budget guard caps remote **calls and pages** per tenant and day, not spend: `settle()` receives the
+  engine's reported usage (tokens, cost) but the default guard does not store it. Alias a token- or cost-aware guard
+  for money caps. The Claude SDK does not retry inside a call (`maxRetries` 0), so one reservation is one request.
+- Without Messenger (`messenger.enabled: false`, the default) extraction runs synchronously in the upload request
+  (OCR and remote calls can take minutes). Enable Messenger with an async transport in production.
 - A worker that dies during a paid call is re-queued after the lease; the call may then run again (it is reported by
   its own usage event, and the budget guard counts it).
 
@@ -248,7 +255,7 @@ the house checklist (REQ-SEC-002).
 | Input | [ ] Every new input is validated (media type sniffed, size and page caps, id format, idempotency key pattern, subject checks) before use, and refusals do not echo the input |
 | Output | [ ] Twig autoescaping on, extracted values rendered as text, CSV cells guarded against formula injection, source preview served with `nosniff` and the sandboxing CSP, no new raw HTML |
 | Logs and events | [ ] No document content, field value, file name or secret in any new log, exception, event, audit context or Messenger failure payload |
-| Cryptography | [ ] The bundle implements no cipher: payload encryption is the host's `PayloadCipherInterface` (the documented example uses authenticated encryption with a per-tenant key); party keys stay SHA-256 hashes documented as pseudonymous; ids come from `random_bytes`-based UUID v7; keys come from env or the encrypted runtime settings and are never logged |
+| Cryptography | [ ] The bundle implements no cipher: payload encryption is the host's `PayloadCipherInterface` (the documented example uses authenticated encryption with a per-tenant key); party keys are HMAC-SHA256 with an env-only secret (≥ 32 bytes, fail closed); the cipher binds tenant and extraction id; ids come from `random_bytes`-based UUID v7; keys come from env or the encrypted runtime settings and are never logged |
 | Permissions and exposure | [ ] Every new page or action calls the access checker with the document, answers 404 across tenants and 403 for a refused action, is CSRF-protected and is audited; routes are opt-in and the UI prefix is covered by `access_control` |
 | Limits and DoS | [ ] Upload size, pages, OCR pages, export size, process and HTTP timeouts, retry count and the processing lease are bounded and match the table in "Limits, DoS and timeouts"; no unbounded loop, query or response |
 | Quality gates | [ ] `make release-check` green (PHPStan max with FrankenPHP rulesets, Deptrac, Igor, 100 % coverage, demos); database suite green on MySQL 8.4, MariaDB 11.4 and PostgreSQL 17 (`make test-with-db`) |

@@ -26,7 +26,6 @@ final class ConfigurationTreeTest extends TestCase
 
         self::assertSame(['default' => 'default', 'resolver' => null, 'required' => null], $config['tenant']);
         self::assertSame('nowo_', self::at($config, 'doctrine', 'table_prefix'));
-        self::assertSame('xml', self::at($config, 'doctrine', 'mapping'));
         self::assertFalse(self::at($config, 'remote', 'enabled'));
         self::assertFalse(self::at($config, 'engines', 'anthropic', 'enabled'));
         self::assertFalse(self::at($config, 'ui', 'enabled'));

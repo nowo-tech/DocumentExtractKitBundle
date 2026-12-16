@@ -10,7 +10,7 @@ bank file (Norma 43, CAMT.053, OFX, CSV); the bundle reads it with deterministic
 ids, IBAN, balances); queues it for human review; and exports the approved data as versioned JSON or CSV.
 
 **Standard Symfony by default, DDD / hexagonal opt-in:** zero configuration in a standard project; the public ports are
-interfaces and value objects with no Symfony, Doctrine or HTTP types, the bundle tables are mapped in XML and written
+interfaces and value objects with no Symfony, Doctrine or HTTP types, the bundle tables are mapped with PHP attributes and written
 through DBAL, documents are linked to your records by reference (`SubjectRef`), and the bundle never flushes your
 EntityManager.
 
@@ -73,10 +73,10 @@ Captured from the demo (`make demo-screenshots`); dark variants and the overview
 - **Exports**: JSON (versioned envelope) and CSV (`header`, `lines`, `taxes`, `movements` tables; delimiter, decimal
   separator and BOM per tenant), or your own formatter.
 - **Asynchronous processing**: Symfony Messenger (`ProcessExtraction`, id only, `DelayStamp` for retries), or
-  synchronous in the uploading request.
+  synchronous in the uploading request (the default; enable Messenger with an async transport in production).
 - **Maintenance**: purge source files and extracted data past retention (a tombstone row stays), re-queue stalled or
   expired-lease documents and due budget deferrals, forget day-old idempotency keys.
-- **GDPR**: export and erase by actor, host record, party (tax id, IBAN or e-mail, stored as hashes), document or
+- **GDPR**: export and erase by actor, host record, party (tax id, IBAN or e-mail, stored as keyed hashes when `party_keys` is on), document or
   tenant; `DocumentErased` event.
 - **Audit**: every upload, source view, correction, decision, link, export, erasure, remote call and refusal goes to a
   PSR-3 log channel, to the AuditKit action log when installed, or to your own sink.

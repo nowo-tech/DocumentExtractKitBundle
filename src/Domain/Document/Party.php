@@ -7,7 +7,6 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Document;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 
 use function filter_var;
-use function hash;
 use function is_array;
 use function is_string;
 use function mb_strtolower;
@@ -75,32 +74,31 @@ final readonly class Party
     }
 
     /**
-     * Search keys of the party (hashes of the normalised tax id, IBAN and e-mail), for data-subject requests. Only
-     * hashes are stored, never the values.
+     * The normalised tax id, IBAN and e-mail of the party (inputs of its keyed search keys, see {@see PartyKeys};
+     * never stored in clear outside the payload).
      *
      * @return list<string>
      */
-    public function keys(): array
+    public function searchValues(): array
     {
-        $keys = [];
+        $values = [];
         foreach ([$this->taxId, $this->iban, $this->email] as $value) {
             if ($value !== null) {
-                $keys[] = self::key($value);
+                $values[] = self::normalise($value);
             }
         }
 
-        return $keys;
+        return $values;
     }
 
     /**
-     * The search key of a tax id, IBAN or e-mail as typed by an operator.
+     * A tax id, IBAN or e-mail as typed by an operator, normalised: lower-case e-mail, else upper-case alphanumerics.
      */
-    public static function key(string $value): string
+    public static function normalise(string $value): string
     {
         $value = trim($value);
-        $value = preg_match('/@/', $value) === 1 ? mb_strtolower($value) : strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $value));
 
-        return hash('sha256', $value);
+        return preg_match('/@/', $value) === 1 ? mb_strtolower($value) : strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $value));
     }
 
     /**

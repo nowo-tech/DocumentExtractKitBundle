@@ -39,4 +39,15 @@ final class PersonalDataCommandTest extends TestCase
         self::assertStringContainsString('1 document(s) kept changing concurrently and were not erased; run the command again.', $tester->getDisplay());
         $sources->cleanUp();
     }
+
+    public function testPartySearchWithoutPartyKeysFailsWithTheReason(): void
+    {
+        $sources = new TempDirSourceFileStore();
+        $command = new PersonalDataCommand(new PersonalData(new InMemoryExtractionStore(), $sources, new SequentialIdGenerator(), new ImmediateWriteRunner(), new RecordingEventDispatcher(), new Auditor(new RecordingAuditSink()), new MockClock(Extractions::NOW)), 'acme');
+        $tester  = new CommandTester($command);
+
+        self::assertSame(Command::FAILURE, $tester->execute(['scope' => 'party', 'value' => 'B12345678']));
+        self::assertStringContainsString('Party keys are off', $tester->getDisplay());
+        $sources->cleanUp();
+    }
 }

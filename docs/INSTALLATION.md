@@ -50,7 +50,7 @@ return [
 ```
 
 DoctrineBundle must be registered: the bundle prepends a read-only mapping of its tables (named
-`NowoDocumentExtractKitBundle`, XML by default) to the entity manager named in `doctrine.entity_manager` (the default
+`NowoDocumentExtractKitBundle`, PHP attributes) to the entity manager named in `doctrine.entity_manager` (the default
 one when unset), so your schema tool and your migrations see the tables. No configuration file is required: every key
 is optional ([CONFIGURATION.md](CONFIGURATION.md)).
 

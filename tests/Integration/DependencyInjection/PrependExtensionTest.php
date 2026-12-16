@@ -18,28 +18,28 @@ use function is_array;
 use function sys_get_temp_dir;
 
 /**
- * The bundle's prepend: Doctrine mapping (XML by default, attributes on request) on the configured or default entity
+ * The bundle's prepend: Doctrine attribute mapping on the configured or default entity
  * manager, the Twig namespace (host overrides first) and the FormKit profile unless the host declares it.
  */
 #[CoversClass(NowoDocumentExtractKitBundle::class)]
 final class PrependExtensionTest extends TestCase
 {
     #[Test]
-    public function theXmlMappingGoesToTheDefaultEntityManager(): void
+    public function theAttributeMappingGoesToTheDefaultEntityManager(): void
     {
         $builder = $this->prepend(['doctrine' => []]);
 
         $mapping = $this->mapping($builder, 'default');
-        self::assertSame('xml', $mapping['type']);
-        self::assertSame(dirname(__DIR__, 3) . '/src/Resources/config/doctrine', $mapping['dir']);
+        self::assertSame('attribute', $mapping['type']);
+        self::assertSame(dirname(__DIR__, 3) . '/src/Infrastructure/Doctrine/Entity', $mapping['dir']);
         self::assertSame('Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity', $mapping['prefix']);
         self::assertFalse($mapping['is_bundle']);
     }
 
     #[Test]
-    public function theAttributeMappingGoesToTheConfiguredEntityManager(): void
+    public function theMappingGoesToTheConfiguredEntityManager(): void
     {
-        $builder = $this->prepend(['doctrine' => []], [['doctrine' => ['entity_manager' => 'docs', 'mapping' => 'attribute']]]);
+        $builder = $this->prepend(['doctrine' => []], [['doctrine' => ['entity_manager' => 'docs']]]);
 
         $mapping = $this->mapping($builder, 'docs');
         self::assertSame('attribute', $mapping['type']);
@@ -51,7 +51,7 @@ final class PrependExtensionTest extends TestCase
     {
         $builder = $this->prepend(['doctrine' => [['orm' => ['default_entity_manager' => 'main']]]], [['doctrine' => ['entity_manager' => 'docs']], ['doctrine' => ['entity_manager' => '']], ['doctrine' => 'none']]);
 
-        self::assertSame('xml', $this->mapping($builder, 'main')['type']);
+        self::assertSame('attribute', $this->mapping($builder, 'main')['type']);
     }
 
     #[Test]
@@ -59,7 +59,7 @@ final class PrependExtensionTest extends TestCase
     {
         $builder = $this->prepend(['doctrine' => [['dbal' => []], ['orm' => ['entity_managers' => ['primary' => [], 'secondary' => []]]], ['orm' => ['entity_managers' => ['third' => []]]]]]);
 
-        self::assertSame('xml', $this->mapping($builder, 'primary')['type']);
+        self::assertSame('attribute', $this->mapping($builder, 'primary')['type']);
     }
 
     #[Test]

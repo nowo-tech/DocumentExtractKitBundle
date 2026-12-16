@@ -18,6 +18,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Throwable;
 
 use function array_filter;
+use function array_intersect;
 use function array_reverse;
 use function array_shift;
 use function array_slice;
@@ -234,11 +235,11 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         )), 0, $limit);
     }
 
-    public function byPartyKey(TenantId $tenant, string $key, int $limit): array
+    public function byPartyKey(TenantId $tenant, array $keys, int $limit): array
     {
         $out = [];
         foreach ($this->rows as $id => $row) {
-            if ($row->tenant->equals($tenant) && in_array($key, $this->partyKeys[$id] ?? [], true)) {
+            if ($row->tenant->equals($tenant) && array_intersect($keys, $this->partyKeys[$id] ?? []) !== []) {
                 $out[] = $row;
             }
         }

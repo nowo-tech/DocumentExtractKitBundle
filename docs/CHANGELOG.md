@@ -11,6 +11,14 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
 
 ### Added
 
+- **Security hardening before the first tag**: party search keys are HMAC-SHA256 with an env-only secret
+  (`party_keys`, off by default, tenant-bound, `key_id` column and `previous` secrets for rotation); a row whose
+  extracted data cannot be decrypted or decoded is refused (never read as empty); `PayloadCipherInterface` receives
+  the extraction id to bind as associated data; CAMT.053 files with a document type declaration are declined after
+  parsing too; the Claude SDK does not retry inside one budget reservation (`anthropic.max_retries` removed).
+- **Doctrine mapping**: read-only PHP attribute mapping of the bundle tables (no XML mapping, no `doctrine.mapping`
+  option), written through DBAL.
+
 - **Pipeline.** Intake → engine cascade → normalisation → deterministic validation → human review → export, for three
   built-in document types: `receipt`, `invoice` (lines, tax breakdown, issuer and recipient) and `bank_statement`
   (account, period, balances, movements). Statuses `queued`, `deferred`, `processing`, `pending_review`, `approved`,

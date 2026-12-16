@@ -8,8 +8,6 @@ use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-use function strlen;
-
 /**
  * Party hydration, emptiness and matching keys.
  */
@@ -53,24 +51,19 @@ final class PartyTest extends TestCase
         self::assertFalse((new Party(email: 'x@y.test'))->isEmpty());
     }
 
-    public function testKeysHashNormalisedIdentifiers(): void
+    public function testSearchValuesAreTheNormalisedIdentifiers(): void
     {
         $p = new Party(taxId: 'B12345678', iban: 'ES9121000418450200051332', email: 'info@acme.test');
-        self::assertSame([
-            hash('sha256', 'B12345678'),
-            hash('sha256', 'ES9121000418450200051332'),
-            hash('sha256', 'info@acme.test'),
-        ], $p->keys());
-        self::assertSame([], (new Party(name: 'only name'))->keys());
-        self::assertCount(1, (new Party(iban: 'ES9121000418450200051332'))->keys());
+        self::assertSame(['B12345678', 'ES9121000418450200051332', 'info@acme.test'], $p->searchValues());
+        self::assertSame([], (new Party(name: 'only name'))->searchValues());
+        self::assertCount(1, (new Party(iban: 'ES9121000418450200051332'))->searchValues());
     }
 
-    public function testKeyNormalisesCaseAndPunctuation(): void
+    public function testNormaliseFoldsCaseAndPunctuation(): void
     {
-        self::assertSame(Party::key('b-12.345.678'), Party::key(' B12345678 '));
-        self::assertSame(Party::key('es91 2100'), Party::key('ES912100'));
-        self::assertSame(Party::key('Info@Acme.TEST'), Party::key('info@acme.test'));
-        self::assertNotSame(Party::key('a@b.test'), Party::key('ab.test'));
-        self::assertSame(64, strlen(Party::key('x')));
+        self::assertSame('B12345678', Party::normalise('b-12.345.678'));
+        self::assertSame(Party::normalise('es91 2100'), Party::normalise('ES912100'));
+        self::assertSame('info@acme.test', Party::normalise(' Info@Acme.TEST '));
+        self::assertNotSame(Party::normalise('a@b.test'), Party::normalise('ab.test'));
     }
 }

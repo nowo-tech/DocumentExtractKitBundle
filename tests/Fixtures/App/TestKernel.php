@@ -202,7 +202,9 @@ final class TestKernel extends Kernel
             'storage' => ['directory' => self::storageDir()],
             'scanner' => ['service' => 'test.scanner'],
             'audit'   => ['sink' => 'test.audit'],
-            'engines' => ['work_dir' => sys_get_temp_dir() . '/nowo-document-extract-work'],
+            // A test-only key, built at runtime (never a real secret).
+            'party_keys' => ['enabled' => true, 'secret' => str_repeat('test-party-key-', 3)],
+            'engines'    => ['work_dir' => sys_get_temp_dir() . '/nowo-document-extract-work'],
         ];
         $container->extension('nowo_document_extract_kit', array_replace_recursive($defaults, $this->bundleConfig));
     }

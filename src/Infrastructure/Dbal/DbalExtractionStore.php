@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Query\QueryBuilder;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
@@ -42,7 +43,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * Collaborators.
      */
-    public function __construct(private Connection $connection, private TableNames $tables, private ExtractionRowMapper $mapper = new ExtractionRowMapper())
+    public function __construct(private Connection $connection, private TableNames $tables, private ExtractionRowMapper $mapper = new ExtractionRowMapper(), private PartyKeys $partyKeys = new PartyKeys())
     {
     }
 
@@ -223,12 +224,16 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * {@inheritDoc}
      */
-    public function byPartyKey(TenantId $tenant, string $key, int $limit): array
+    public function byPartyKey(TenantId $tenant, array $keys, int $limit): array
     {
+        if ($keys === []) {
+            return [];
+        }
+
         return $this->many($this->select()
             ->where('tenant = :tenant')
-            ->andWhere('id IN (SELECT k.extraction_id FROM ' . $this->tables->partyKey() . ' k WHERE k.tenant = :tenant AND k.party_key = :key)')
-            ->setParameter('tenant', $tenant->value)->setParameter('key', $key)
+            ->andWhere('id IN (SELECT k.extraction_id FROM ' . $this->tables->partyKey() . ' k WHERE k.tenant = :tenant AND k.party_key IN (:keys))')
+            ->setParameter('tenant', $tenant->value)->setParameter('keys', array_values($keys), ArrayParameterType::STRING)
             ->orderBy('created_at', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults(max(1, $limit)));
     }
 
@@ -336,8 +341,8 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
         foreach ($extraction->subjects as $subject) {
             $this->connection->insert($this->tables->subject(), ['extraction_id' => $id, 'subject_type' => $subject->type, 'subject_id' => $subject->id, 'tenant' => $tenant]);
         }
-        foreach (self::partyKeys($extraction->payload) as $key) {
-            $this->connection->insert($this->tables->partyKey(), ['extraction_id' => $id, 'party_key' => $key, 'tenant' => $tenant]);
+        foreach ($this->partyKeys($extraction->tenant, $extraction->payload) as $key) {
+            $this->connection->insert($this->tables->partyKey(), ['extraction_id' => $id, 'party_key' => $key, 'key_id' => $this->partyKeys->keyId(), 'tenant' => $tenant]);
         }
         if ($this->mapper->encrypts()) {
             return;
@@ -374,18 +379,19 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     }
 
     /**
-     * Search keys of the party objects of a payload (top-level objects with a tax id, IBAN or e-mail).
+     * Keyed search keys of the party objects of a payload (top-level objects with a tax id, IBAN or e-mail); none
+     * when party keys are off.
      *
      * @param array<string, mixed> $payload
      *
      * @return list<string>
      */
-    private static function partyKeys(array $payload): array
+    private function partyKeys(TenantId $tenant, array $payload): array
     {
         $keys = [];
         foreach ($payload as $value) {
             if (is_array($value) && (isset($value['tax_id']) || isset($value['iban']) || isset($value['email']))) {
-                $keys = [...$keys, ...Party::fromArray($value)->keys()];
+                $keys = [...$keys, ...$this->partyKeys->ofParty($tenant, Party::fromArray($value))];
             }
         }
 

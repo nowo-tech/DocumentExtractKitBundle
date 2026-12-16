@@ -17,6 +17,8 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use UnexpectedValueException;
 
@@ -52,7 +54,7 @@ final readonly class ExtractionRowMapper
     /**
      * @param PayloadCipherInterface|null $cipher encryption at rest of the extracted data
      */
-    public function __construct(private ?PayloadCipherInterface $cipher = null)
+    public function __construct(private ?PayloadCipherInterface $cipher = null, private LoggerInterface $logger = new NullLogger())
     {
     }
 
@@ -116,7 +118,7 @@ final readonly class ExtractionRowMapper
         if ($this->cipher instanceof PayloadCipherInterface) {
             foreach (self::SECRET_COLUMNS as $column) {
                 $value        = $row[$column];
-                $row[$column] = is_string($value) ? $this->cipher->encrypt($e->tenant, $value) : null;
+                $row[$column] = is_string($value) ? $this->cipher->encrypt($e->tenant, $e->id, $value) : null;
             }
         }
 
@@ -135,15 +137,16 @@ final readonly class ExtractionRowMapper
     {
         $status = ExtractionStatus::tryFrom(self::str($row, 'status')) ?? throw new UnexpectedValueException('Corrupt extraction row.');
         $tenant = new TenantId(self::str($row, 'tenant'));
+        $id     = new DocumentId(self::str($row, 'id'));
         $issues = [];
-        foreach ($this->decode($tenant, $row['issues'] ?? null) as $data) {
+        foreach ($this->decode($tenant, $id, $row['issues'] ?? null) as $data) {
             $issue = is_array($data) ? Issue::fromArray($data) : null;
             if ($issue instanceof Issue) {
                 $issues[] = $issue;
             }
         }
         $matches = [];
-        foreach ($this->decode($tenant, $row['party_matches'] ?? null) as $role => $candidates) {
+        foreach ($this->decode($tenant, $id, $row['party_matches'] ?? null) as $role => $candidates) {
             $list = [];
             foreach (is_array($candidates) ? $candidates : [] as $data) {
                 $match = is_array($data) ? PartyMatch::fromArray($data) : null;
@@ -156,18 +159,18 @@ final readonly class ExtractionRowMapper
             }
         }
         $confidence = [];
-        foreach ($this->decode($tenant, $row['field_confidence'] ?? null) as $field => $value) {
+        foreach ($this->decode($tenant, $id, $row['field_confidence'] ?? null) as $field => $value) {
             if (is_string($field) && (is_float($value) || is_int($value))) {
                 $confidence[$field] = (float) $value;
             }
         }
         $payload = [];
-        foreach ($this->decode($tenant, $row['payload'] ?? null) as $key => $value) {
+        foreach ($this->decode($tenant, $id, $row['payload'] ?? null) as $key => $value) {
             $payload[(string) $key] = $value;
         }
 
         return new Extraction(
-            new DocumentId(self::str($row, 'id')),
+            $id,
             $tenant,
             self::str($row, 'document_type'),
             $status,
@@ -252,23 +255,32 @@ final readonly class ExtractionRowMapper
     }
 
     /**
-     * Decoded JSON object or list (empty when null or corrupt), decrypted first with a cipher.
+     * Decoded JSON object or list (empty when null), decrypted first with a cipher (bound to the tenant and the
+     * extraction id). Fails closed: data that cannot be decrypted or decoded is never read as empty.
+     *
+     * @throws UnreadablePayloadException
      *
      * @return array<array-key, mixed>
      */
-    private function decode(TenantId $tenant, mixed $json): array
+    private function decode(TenantId $tenant, DocumentId $id, mixed $json): array
     {
         if (!is_string($json) || $json === '') {
             return [];
         }
         try {
-            $plain = $this->cipher instanceof PayloadCipherInterface ? $this->cipher->decrypt($tenant, $json) : $json;
+            $plain = $this->cipher instanceof PayloadCipherInterface ? $this->cipher->decrypt($tenant, $id, $json) : $json;
             $data  = json_decode($plain, true, 64, JSON_THROW_ON_ERROR);
-        } catch (JsonException|RuntimeException) {
-            return [];
+        } catch (JsonException|RuntimeException $e) {
+            // Never the content: the id and the exception class only.
+            $this->logger->error('Document extract: the extracted data of a row cannot be read; the row is refused.', ['document_id' => $id->value, 'exception_class' => $e::class]);
+
+            throw new UnreadablePayloadException('The extracted data of an extraction cannot be read.', $e->getCode(), $e);
+        }
+        if (!is_array($data)) {
+            throw new UnreadablePayloadException('The extracted data of an extraction cannot be read.');
         }
 
-        return is_array($data) ? $data : [];
+        return $data;
     }
 
     /**

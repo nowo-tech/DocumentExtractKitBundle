@@ -45,7 +45,6 @@ nowo_document_extract_kit:
     doctrine:
         entity_manager: null            # EM whose connection holds the tables (null: the default EM)
         table_prefix: nowo_             # ^[a-z][a-z0-9_]{0,15}$ or ''
-        mapping: xml                    # xml | attribute
         max_replays: 3                  # attempts of a write unit after a lock conflict, 1..10
     intake:
         max_bytes: 20971520             # 20 MiB; runtime setting max_bytes (1 KiB..100 MiB)
@@ -56,6 +55,11 @@ nowo_document_extract_kit:
         directory: '%kernel.project_dir%/var/document-extract'   # env-only; outside the web root
         service: null                   # SourceFileStoreInterface service id instead of the directory
         payload_cipher: null            # PayloadCipherInterface service id (extracted data encrypted at rest)
+    party_keys:                         # keyed search keys of party tax ids, IBANs, e-mails (data-subject search)
+        enabled: false                  # off: no keys stored, party search refused
+        secret: null                    # env-only, >= 32 bytes, e.g. '%env(DOCUMENT_EXTRACT_PARTY_KEY_SECRET)%'; required when enabled
+        key_id: k1                      # stored with each key; change it with the secret when rotating
+        previous: {}                    # key id => earlier env-only secret, searched (never written) after a rotation
     scanner:
         service: null                   # MalwareScannerInterface service id instead of clamd
         clamd:
@@ -120,7 +124,6 @@ nowo_document_extract_kit:
             max_tokens: 16000           # 1024..64000
             timeout: 120.0              # seconds of one API request, 5..600
             connect_timeout: 10.0       # seconds, 1..60
-            max_retries: 2              # SDK retries, 0..5
             region: null                # data region stated to administrators (per your provider agreement)
             retention: null             # data retention stated to administrators
     remote:
@@ -419,7 +422,7 @@ override, clear the Twig cache and diff against the file under `vendor/nowo-tech
 ## Doctrine
 
 `doctrine.entity_manager` selects the connection of the tables (a DDD host may give the bundle its own entity manager
-and connection); `mapping: attribute` maps the same entities with attributes instead of XML (same schema).
+and connection); the tables are mapped read-only with PHP attributes on the entities in `Infrastructure/Doctrine/Entity`.
 `max_replays` is the number of attempts of a write unit after a deadlock or lock timeout.
 
 ## Page count, pixel and memory limits
@@ -446,8 +449,9 @@ and connection); `mapping: attribute` maps the same entities with attributes ins
 ## Timeouts
 
 `routing.processing_lease` must cover the built-in engines' worst case: `pdf_text.timeout + pdf_info.timeout +
-tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout × (anthropic.max_retries
-+ 1)`. With the defaults: 30 + 10 + 60 × 11 + 120 × 3 = 1060 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout` (the SDK does not
+retry: one budget reservation is one call; a transient failure is a new pipeline attempt). With the defaults: 30 + 10 +
+60 × 11 + 120 = 820 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
 

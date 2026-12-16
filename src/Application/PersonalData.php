@@ -6,7 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Application;
 
 use Closure;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
-use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
@@ -23,6 +23,7 @@ use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
+use UnexpectedValueException;
 
 use function array_filter;
 use function array_map;
@@ -68,6 +69,7 @@ final readonly class PersonalData
         private EventDispatcherInterface $events,
         private Auditor $audit,
         private ClockInterface $clock,
+        private PartyKeys $partyKeys = new PartyKeys(),
         private LoggerInterface $logger = new NullLogger(),
     ) {
     }
@@ -151,13 +153,16 @@ final readonly class PersonalData
     }
 
     /**
-     * The documents whose parties carry that tax id, IBAN or e-mail (a person who is not a host record).
+     * The documents whose parties carry that tax id, IBAN or e-mail (a person who is not a host record), found by
+     * keyed hash (current and previous party-key secrets).
+     *
+     * @throws UnexpectedValueException when party keys are off (no secret configured)
      *
      * @return list<array<string, mixed>>
      */
     public function findByPartyKey(TenantId $tenant, string $taxIdIbanOrEmail): array
     {
-        return array_map(self::describe(...), $this->store->byPartyKey($tenant, Party::key($taxIdIbanOrEmail), self::BATCH * 20));
+        return array_map(self::describe(...), $this->store->byPartyKey($tenant, $this->partyKeys->lookup($tenant, $taxIdIbanOrEmail), self::BATCH * 20));
     }
 
     /**

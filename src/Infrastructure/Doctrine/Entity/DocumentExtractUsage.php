@@ -8,8 +8,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Read-only mapping of `<prefix>document_extract_usage`: Per-tenant daily counters of remote engine calls. Written through DBAL only; XML twin in
- * `Resources/config/doctrine`. The prefix and the binary collations are added by the schema listener.
+ * Read-only mapping of `<prefix>document_extract_usage`: Per-tenant daily counters of remote engine calls. Written through DBAL only. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'document_extract_usage')]

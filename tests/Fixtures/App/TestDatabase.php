@@ -15,7 +15,6 @@ use Doctrine\ORM\Configuration;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\Events;
 use Doctrine\ORM\Mapping\Driver\AttributeDriver;
-use Doctrine\ORM\Mapping\Driver\SimplifiedXmlDriver;
 use Doctrine\ORM\Tools\SchemaTool;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\SchemaMetadataListener;
 
@@ -31,7 +30,7 @@ use const PHP_VERSION_ID;
 
 /**
  * The test database: `NOWO_TEST_DATABASE_URL` (MySQL 8.4, MariaDB 11.4, PostgreSQL 17) or a SQLite file. Builds
- * connections and an entity manager with the bundle's mapping (XML or attributes) and the schema listener.
+ * connections and an entity manager with the bundle's attribute mapping and the schema listener.
  */
 final class TestDatabase
 {
@@ -78,13 +77,11 @@ final class TestDatabase
     /**
      * An entity manager on the connection with the bundle's mapping.
      */
-    public static function entityManager(Connection $connection, string $mapping = 'xml', string $prefix = 'nowo_'): EntityManager
+    public static function entityManager(Connection $connection, string $prefix = 'nowo_'): EntityManager
     {
         $root   = dirname(__DIR__, 3);
         $config = new Configuration();
-        $config->setMetadataDriverImpl($mapping === 'xml'
-            ? new SimplifiedXmlDriver([$root . '/src/Resources/config/doctrine' => self::ENTITIES])
-            : new AttributeDriver([$root . '/src/Infrastructure/Doctrine/Entity']));
+        $config->setMetadataDriverImpl(new AttributeDriver([$root . '/src/Infrastructure/Doctrine/Entity']));
         $config->setProxyDir(sys_get_temp_dir() . '/nowo-document-extract-proxies');
         $config->setProxyNamespace('NowoDocumentExtractProxies');
         $config->setAutoGenerateProxyClasses(true);
@@ -113,10 +110,10 @@ final class TestDatabase
      *
      * @return array{0: Connection, 1: EntityManager}
      */
-    public static function fresh(string $mapping = 'xml', string $prefix = 'nowo_'): array
+    public static function fresh(string $prefix = 'nowo_'): array
     {
         $connection = self::connection();
-        $manager    = self::entityManager($connection, $mapping, $prefix);
+        $manager    = self::entityManager($connection, $prefix);
         self::reset($manager);
 
         return [$connection, $manager];

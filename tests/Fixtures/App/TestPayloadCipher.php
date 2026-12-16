@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Fixtures\App;
 
+use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
 use RuntimeException;
@@ -15,19 +16,19 @@ use function strlen;
 use function substr;
 
 /**
- * Reversible test cipher bound to the tenant: `enc:<tenant>:<base64>`. Decrypting with another tenant or a value
- * without the prefix fails.
+ * Reversible test cipher bound to the tenant and the extraction id: `enc:<tenant>:<id>:<base64>`. Decrypting with
+ * another tenant or id, or a value without the prefix, fails.
  */
 final class TestPayloadCipher implements PayloadCipherInterface
 {
-    public function encrypt(TenantId $tenant, string $plaintext): string
+    public function encrypt(TenantId $tenant, DocumentId $id, string $plaintext): string
     {
-        return 'enc:' . $tenant->value . ':' . base64_encode($plaintext);
+        return 'enc:' . $tenant->value . ':' . $id->value . ':' . base64_encode($plaintext);
     }
 
-    public function decrypt(TenantId $tenant, string $ciphertext): string
+    public function decrypt(TenantId $tenant, DocumentId $id, string $ciphertext): string
     {
-        $prefix = 'enc:' . $tenant->value . ':';
+        $prefix = 'enc:' . $tenant->value . ':' . $id->value . ':';
         if (!str_starts_with($ciphertext, $prefix)) {
             throw new RuntimeException('Not encrypted for this tenant.');
         }

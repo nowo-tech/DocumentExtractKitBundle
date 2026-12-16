@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Domain\Port;
 
 use DateTimeImmutable;
-use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
@@ -106,11 +106,13 @@ interface ExtractionStoreInterface
     public function byActor(?TenantId $tenant, ActorId $actor, int $limit): array;
 
     /**
-     * Extractions whose parties carry that search key ({@see Party::key()}).
+     * Extractions whose parties carry one of those keyed search keys ({@see PartyKeys::lookup()}).
+     *
+     * @param list<string> $keys
      *
      * @return list<Extraction>
      */
-    public function byPartyKey(TenantId $tenant, string $key, int $limit): array;
+    public function byPartyKey(TenantId $tenant, array $keys, int $limit): array;
 
     /**
      * Ids of extractions of the tenant, oldest first (tenant erasure, batched).

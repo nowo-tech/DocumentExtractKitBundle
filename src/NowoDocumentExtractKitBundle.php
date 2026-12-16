@@ -76,7 +76,7 @@ final class NowoDocumentExtractKitBundle extends AbstractBundle
     }
 
     /**
-     * Registers the read-only mapping of the bundle tables (XML by default, attributes on request) on the configured
+     * Registers the read-only attribute mapping of the bundle tables on the configured
      * entity manager, so schema tools, migrations and a host's drift gate see them; the Twig namespace and the
      * FormKit profile.
      */
@@ -87,20 +87,16 @@ final class NowoDocumentExtractKitBundle extends AbstractBundle
             return;
         }
         $manager = null;
-        $mapping = 'xml';
         foreach ($builder->getExtensionConfig(self::ALIAS) as $config) {
             $doctrine = is_array($config) && is_array($config['doctrine'] ?? null) ? $config['doctrine'] : [];
             if (array_key_exists('entity_manager', $doctrine)) {
                 $manager = is_string($doctrine['entity_manager']) && $doctrine['entity_manager'] !== '' ? $doctrine['entity_manager'] : null;
             }
-            if (($doctrine['mapping'] ?? null) === 'attribute') {
-                $mapping = 'attribute';
-            }
         }
         $manager ??= $this->defaultEntityManager($builder);
         $builder->prependExtensionConfig('doctrine', ['orm' => ['entity_managers' => [$manager => ['mappings' => [self::MAPPING_NAME => [
-            'type'      => $mapping,
-            'dir'       => $mapping === 'xml' ? __DIR__ . '/Resources/config/doctrine' : __DIR__ . '/Infrastructure/Doctrine/Entity',
+            'type'      => 'attribute',
+            'dir'       => __DIR__ . '/Infrastructure/Doctrine/Entity',
             'prefix'    => 'Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity',
             'is_bundle' => false,
         ]]]]]]);

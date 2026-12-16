@@ -18,6 +18,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalSql;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\UnreadablePayloadException;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestDatabase;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestPayloadCipher;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -129,7 +130,8 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertSame('-25.5000', self::decimal($movement['amount']));
         self::assertSame(64, mb_strlen(self::text($movement['reference'])));
         $keys = $this->connection->fetchFirstColumn('SELECT party_key FROM nowo_document_extraction_party_key ORDER BY party_key');
-        self::assertEqualsCanonicalizing([Party::key('B12345674'), Party::key('shop@example.com')], $keys);
+        self::assertEqualsCanonicalizing([...self::partyKeys()->lookup(new TenantId('default'), 'B12345674'), ...self::partyKeys()->lookup(new TenantId('default'), 'shop@example.com')], $keys);
+        self::assertSame(['k1'], $this->connection->fetchFirstColumn('SELECT DISTINCT key_id FROM nowo_document_extraction_party_key'));
         self::assertSame(1, TestDatabase::int($this->connection->fetchOne('SELECT COUNT(*) FROM nowo_document_extraction_subject')));
     }
 
@@ -257,8 +259,9 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byActor(new TenantId('default'), new ActorId('alice'), 10)));
         self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byActor(null, new ActorId('alice'), 10)));
         self::assertSame([], $this->store->byActor(new TenantId('acme'), new ActorId('alice'), 10));
-        self::assertSame([self::id(1)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byPartyKey(new TenantId('default'), Party::key('b-12345674'), 10)));
-        self::assertSame([], $this->store->byPartyKey(new TenantId('default'), Party::key('nobody@example.com'), 10));
+        self::assertSame([self::id(1)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->byPartyKey(new TenantId('default'), self::partyKeys()->lookup(new TenantId('default'), 'b-12345674'), 10)));
+        self::assertSame([], $this->store->byPartyKey(new TenantId('default'), self::partyKeys()->lookup(new TenantId('default'), 'nobody@example.com'), 10));
+        self::assertSame([], $this->store->byPartyKey(new TenantId('default'), [], 10));
         self::assertSame([self::id(1)->value, self::id(2)->value], array_map(static fn (object $id): string => $id->value, $this->store->idsOfTenant(new TenantId('default'), 2)));
     }
 
@@ -275,6 +278,16 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         foreach (['subject' => 0, 'party_key' => 2, 'line' => 3, 'movement' => 1] as $table => $count) {
             self::assertSame($count, TestDatabase::int($this->connection->fetchOne('SELECT COUNT(*) FROM nowo_document_extraction_' . $table)), $table);
         }
+    }
+
+    #[Test]
+    public function aPayloadThatIsNotAnObjectOrListIsRefused(): void
+    {
+        $this->store->insert(self::extraction(1, extra: ['payload' => self::payload()]));
+        $this->connection->update('nowo_document_extraction', ['payload' => '5'], ['id' => self::id(1)->value]);
+
+        $this->expectException(UnreadablePayloadException::class);
+        $this->store->find(self::id(1));
     }
 
     #[Test]
@@ -302,14 +315,18 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertEquals(self::payload(), $found->payload);
         self::assertCount(1, $found->issues);
         self::assertCount(1, $found->partyMatches['merchant'] ?? []);
-        // Without the cipher the data reads as empty, never as ciphertext.
-        self::assertSame([], $this->store->find(self::id(1))?->payload);
+        // Without the right cipher the row is refused (never read as empty, so never overwritten with nothing).
+        try {
+            $this->store->find(self::id(1));
+            self::fail('Expected a refused row.');
+        } catch (UnreadablePayloadException) {
+        }
     }
 
     #[Test]
     public function aPrefixedSchemaIsUsedThroughTheTableNames(): void
     {
-        [$connection] = TestDatabase::fresh('attribute', 'acme_');
+        [$connection] = TestDatabase::fresh('acme_');
         $store        = new DbalExtractionStore($connection, new TableNames('acme_'));
         $store->insert(self::extraction(1, extra: ['payload' => self::payload(), 'subjects' => [new SubjectRef('customer', '7')]]));
 

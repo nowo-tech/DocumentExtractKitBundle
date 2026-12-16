@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Application\Auditor;
 use Nowo\DocumentExtractKitBundle\Application\ErasureResult;
 use Nowo\DocumentExtractKitBundle\Application\PersonalData;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
+use UnexpectedValueException;
 
 use function array_column;
 use function array_keys;
@@ -176,13 +178,25 @@ final class PersonalDataTest extends TestCase
     public function testFindsDocumentsByAPartyKey(): void
     {
         $doc = $this->store->put(Extractions::make(1, payload: ['vendor' => ['tax_id' => 'B12345678']]));
-        $this->store->setPartyKeys($doc->id, [Party::key('B12345678')]);
+        $this->store->setPartyKeys($doc->id, $this->keys()->ofParty($this->tenant, new Party(taxId: 'B12345678')));
         $this->store->put(Extractions::make(2));
 
         $rows = $this->service()->findByPartyKey($this->tenant, ' b-1234 5678 ');
 
         self::assertSame([SequentialIdGenerator::id(1)->value], array_column($rows, 'document_id'));
         self::assertSame([], $this->service()->findByPartyKey(new TenantId('other'), 'B12345678'));
+    }
+
+    public function testPartySearchIsRefusedWhenPartyKeysAreOff(): void
+    {
+        $this->expectException(UnexpectedValueException::class);
+
+        (new PersonalData($this->store, $this->sources, new SequentialIdGenerator(), new ImmediateWriteRunner(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW)))->findByPartyKey($this->tenant, 'B12345678');
+    }
+
+    private function keys(): PartyKeys
+    {
+        return new PartyKeys(str_repeat('test-party-key-', 3));
     }
 
     public function testErasesOneDocument(): void
@@ -240,6 +254,6 @@ final class PersonalDataTest extends TestCase
 
     private function service(): PersonalData
     {
-        return new PersonalData($this->store, $this->sources, new SequentialIdGenerator(), new ImmediateWriteRunner(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), $this->logger);
+        return new PersonalData($this->store, $this->sources, new SequentialIdGenerator(), new ImmediateWriteRunner(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), $this->keys(), $this->logger);
     }
 }

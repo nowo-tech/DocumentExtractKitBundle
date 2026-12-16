@@ -48,14 +48,11 @@ use function str_repeat;
 final class SchemaTest extends DatabaseTestCase
 {
     #[Test]
-    public function xmlAndAttributeMappingsDescribeTheSameTables(): void
+    public function theAttributeMappingDescribesThePrefixedTables(): void
     {
-        foreach (['nowo_', 'acme_', ''] as $prefix) {
-            $xml       = $this->schema('xml', $prefix);
-            $attribute = $this->schema('attribute', $prefix);
-            self::assertSame($this->describe($xml), $this->describe($attribute), 'prefix "' . $prefix . '"');
-        }
-        $tables = $this->describe($this->schema('xml', 'nowo_'));
+        self::assertSame(['document_extract_usage', 'document_extraction', 'document_extraction_line', 'document_extraction_movement', 'document_extraction_party_key', 'document_extraction_subject'], array_keys($this->describe($this->schema(''))));
+        self::assertSame('acme_document_extraction', array_keys($this->describe($this->schema('acme_')))[1]);
+        $tables = $this->describe($this->schema('nowo_'));
         self::assertSame(['nowo_document_extract_usage', 'nowo_document_extraction', 'nowo_document_extraction_line', 'nowo_document_extraction_movement', 'nowo_document_extraction_party_key', 'nowo_document_extraction_subject'], array_keys($tables));
         self::assertContains('unique nowo_document_extraction_retry_key(tenant,uploaded_by,idempotency_key)', $tables['nowo_document_extraction']);
         self::assertContains('index nowo_document_extraction_list(tenant,status,created_at)', $tables['nowo_document_extraction']);
@@ -98,7 +95,7 @@ final class SchemaTest extends DatabaseTestCase
         self::assertSame('alice', $extraction->uploadedBy);
         self::assertSame(2, (new DocumentExtractionLine('id', 2, 't', null, null, null, null, '1.0000'))->lineNo);
         self::assertSame($at, (new DocumentExtractionMovement('id', 1, 't', $at, null, null, null, null, null))->bookingDate);
-        self::assertSame('k', (new DocumentExtractionPartyKey('id', 'k', 't'))->partyKey);
+        self::assertSame('k', (new DocumentExtractionPartyKey('id', 'k', 'k1', 't'))->partyKey);
         self::assertSame('7', (new DocumentExtractionSubject('id', 'customer', '7', 't'))->subjectId);
         self::assertSame(3, (new DocumentExtractUsage('t', $at, 3, 4))->calls);
     }
@@ -156,9 +153,9 @@ final class SchemaTest extends DatabaseTestCase
         return $metadata;
     }
 
-    private function schema(string $mapping, string $prefix): Schema
+    private function schema(string $prefix): Schema
     {
-        $em = TestDatabase::entityManager($this->connection, $mapping, $prefix);
+        $em = TestDatabase::entityManager($this->connection, $prefix);
 
         return (new SchemaTool($em))->getSchemaFromMetadata($em->getMetadataFactory()->getAllMetadata());
     }

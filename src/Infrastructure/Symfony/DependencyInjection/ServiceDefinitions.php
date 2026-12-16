@@ -26,6 +26,7 @@ use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtractionHandler;
 use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractAuditSinkInterface;
@@ -147,7 +148,7 @@ use function sys_get_temp_dir;
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
- *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, max_retries: int, region: string|null, retention: string|null}
+ *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, region: string|null, retention: string|null}
  * }
  * @phpstan-type Config array{
  *     tenant: array{default: string, resolver: string|null, required: bool|null},
@@ -155,9 +156,10 @@ use function sys_get_temp_dir;
  *     subject_access: string|null,
  *     actor_resolver: string|null,
  *     party_resolver: string|null,
- *     doctrine: array{entity_manager: string|null, table_prefix: string, mapping: string, max_replays: int},
+ *     doctrine: array{entity_manager: string|null, table_prefix: string, max_replays: int},
  *     intake: array{max_bytes: int|string, max_pages: int|string, max_subjects: int, reuse_duplicates: bool},
  *     storage: array{directory: string, service: string|null, payload_cipher: string|null},
+ *     party_keys: array{enabled: bool, secret: string|null, key_id: string, previous: array<string, string>},
  *     scanner: array{service: string|null, clamd: array{dsn: string|null, connect_timeout: float, read_timeout: int}},
  *     retention: array{days: int|string, pending_days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
  *     routing: array{prefer: string, accept_confidence: float, max_attempts: int, retry_delay: int, processing_lease: int},
@@ -302,6 +304,7 @@ final class ServiceDefinitions
             $events,
             $audit,
             $clock,
+            new Reference(PartyKeys::class),
             $logger,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionReader::class, new Definition(ExtractionReader::class, [new Reference(ExtractionStoreInterface::class), new Reference(DocumentTypeRegistry::class)]));
@@ -339,8 +342,10 @@ final class ServiceDefinitions
         $container->setDefinition($p . 'connection', (new Definition('Doctrine\DBAL\Connection'))->setFactory([new Reference($p . 'entity_manager'), 'getConnection']));
         $container->setDefinition(TableNames::class, new Definition(TableNames::class, [$doctrine['table_prefix']]));
         $cipher = $config['storage']['payload_cipher'];
-        $container->setDefinition(ExtractionRowMapper::class, new Definition(ExtractionRowMapper::class, [$cipher === null ? null : new Reference($cipher)]));
-        $container->setDefinition(DbalExtractionStore::class, new Definition(DbalExtractionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(ExtractionRowMapper::class)]));
+        $container->setDefinition(ExtractionRowMapper::class, new Definition(ExtractionRowMapper::class, [$cipher === null ? null : new Reference($cipher), new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)]));
+        $keys = $config['party_keys'];
+        $container->setDefinition(PartyKeys::class, new Definition(PartyKeys::class, [$keys['enabled'] ? $keys['secret'] : null, $keys['key_id'], $keys['enabled'] ? $keys['previous'] : []]));
+        $container->setDefinition(DbalExtractionStore::class, new Definition(DbalExtractionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(ExtractionRowMapper::class), new Reference(PartyKeys::class)]));
         $container->setAlias(ExtractionStoreInterface::class, DbalExtractionStore::class)->setPublic(true);
         $container->setDefinition($p . 'write_unit', (new Definition(WriteUnit::class, [
             new Definition(ConnectionOnlyRegistry::class, [new Reference($p . 'connection')]),
@@ -452,7 +457,7 @@ final class ServiceDefinitions
         Requirement::check(class_exists(AnthropicClient::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs anthropic-ai/sdk.');
         Requirement::check(class_exists(Psr18Client::class) && interface_exists(RequestFactoryInterface::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs symfony/http-client and a PSR-17 implementation (nyholm/psr7).');
         $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['connect_timeout'], 'max_duration' => $anthropic['timeout']]]);
-        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url'], $anthropic['max_retries']]));
+        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url']]));
         $container->setDefinition(AnthropicExtractor::class, (new Definition(AnthropicExtractor::class, [new Reference(AnthropicClientFactory::class), new Reference(Settings::class), $anthropic['max_tokens'], $anthropic['region'], $anthropic['retention']]))->addTag(self::ENGINE_TAG, ['priority' => 20]));
     }
 
@@ -620,7 +625,7 @@ final class ServiceDefinitions
         $tesseract = $engines['tesseract'];
         $anthropic = $engines['anthropic'];
         $needed    = $engines['pdf_text']['timeout'] + $engines['pdf_info']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
-            + ($anthropic['enabled'] ? $anthropic['timeout'] * ($anthropic['max_retries'] + 1) : 0);
+            + ($anthropic['enabled'] ? $anthropic['timeout'] : 0);
         if ($config['routing']['processing_lease'] < $needed) {
             throw new InvalidArgumentException(sprintf('nowo_document_extract_kit.routing.processing_lease (%d s) must cover the engine timeouts (%d s).', $config['routing']['processing_lease'], (int) ceil($needed)));
         }
