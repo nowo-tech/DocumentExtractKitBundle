@@ -166,6 +166,8 @@ document_extract:
       type: Dieser Dateityp wird nicht akzeptiert.
       size: Die Datei ist zu groß.
       pages: Das Dokument hat zu viele Seiten.
+      pdf_unreadable: 'Das PDF konnte nicht gelesen werden (beschädigt, verschlüsselt oder mehrdeutig).'
+      pdf_inspector_missing: 'PDFs können derzeit nicht geprüft werden; wenden Sie sich an den Administrator.'
       empty: Die Datei ist leer.
       infected: Die Datei wurde vom Virenscanner abgelehnt.
       scan_failed: Die Datei konnte nicht geprüft werden; bitte später erneut versuchen.
@@ -211,7 +213,6 @@ document_extract:
       uploaded: Hochgeladen
       duplicate: Duplikat
       duplicate_of: Dieselbe Datei wurde bereits hochgeladen; öffnen Sie das frühere Dokument.
-      duplicate_hidden: 'Dieselbe Datei wurde bereits hochgeladen.'
       remote: 'Externe Engine'
       remote_skipped: 'Eine externe Engine wurde übersprungen (%reason%); dieses Ergebnis stammt von einer lokalen Engine.'
       remote_skipped_until: 'Externe Engine übersprungen (%reason%) bis %date%; dieses Ergebnis stammt von einer lokalen Engine.'

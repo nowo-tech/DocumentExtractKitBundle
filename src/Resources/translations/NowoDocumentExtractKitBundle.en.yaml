@@ -119,6 +119,8 @@ document_extract:
       type: This file type is not accepted.
       size: The file is too large.
       pages: The document has too many pages.
+      pdf_unreadable: 'The PDF could not be read (damaged, encrypted or ambiguous).'
+      pdf_inspector_missing: 'PDFs cannot be checked right now; contact the administrator.'
       empty: The file is empty.
       infected: The file was rejected by the malware scanner.
       scan_failed: The file could not be scanned; try again later.
@@ -164,7 +166,6 @@ document_extract:
       uploaded: Uploaded
       duplicate: Duplicate
       duplicate_of: The same file was uploaded before; open the earlier document.
-      duplicate_hidden: 'The same file was uploaded before.'
       remote: 'Remote engine'
       remote_skipped: 'A remote engine was skipped (%reason%); this result comes from a local engine.'
       remote_skipped_until: 'Remote engine skipped (%reason%) until %date%; this result comes from a local engine.'

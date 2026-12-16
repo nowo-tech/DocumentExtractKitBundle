@@ -166,6 +166,8 @@ document_extract:
       type: Aquest tipus de fitxer no s'admet.
       size: El fitxer és massa gran.
       pages: El document té massa pàgines.
+      pdf_unreadable: 'No s''ha pogut llegir el PDF (malmès, xifrat o ambigu).'
+      pdf_inspector_missing: 'Ara no es poden comprovar els PDF; contacta amb l''administrador.'
       empty: El fitxer és buit.
       infected: L'antivirus ha rebutjat el fitxer.
       scan_failed: No s'ha pogut analitzar el fitxer; es pot reintentar més tard.
@@ -211,7 +213,6 @@ document_extract:
       uploaded: Pujat
       duplicate: Duplicat
       duplicate_of: El mateix fitxer es va pujar abans; obre el document anterior.
-      duplicate_hidden: 'El mateix fitxer es va pujar abans.'
       remote: 'Motor remot'
       remote_skipped: 'S''ha omès un motor remot (%reason%); aquest resultat ve d''un motor local.'
       remote_skipped_until: 'Motor remot omès (%reason%) fins a %date%; aquest resultat ve d''un motor local.'

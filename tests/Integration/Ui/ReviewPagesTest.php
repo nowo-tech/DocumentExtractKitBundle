@@ -184,7 +184,7 @@ final class ReviewPagesTest extends UiTestCase
     }
 
     #[Test]
-    public function anEarlierUploadTheViewerMayNotSeeIsANoticeWithoutLink(): void
+    public function anEarlierUploadTheViewerMayNotSeeIsNotRevealed(): void
     {
         $this->ui(['security' => ['access_checker' => 'test.access_checker']]);
         $this->seed(9, uploader: 'private');
@@ -195,10 +195,9 @@ final class ReviewPagesTest extends UiTestCase
         foreach ([1, 2] as $n) {
             $crawler = $this->get('/document-extract/' . self::docId($n)->value);
             self::assertSame(200, $this->code());
-            $notice = $crawler->filter('[data-testid="document-extract-duplicate"]');
-            self::assertCount(1, $notice);
-            self::assertCount(0, $notice->filter('a'));
-            self::assertStringContainsString('The same file was uploaded before.', $notice->text());
+            // ZLA-v-I-5: no notice at all, so the page does not tell that someone else uploaded the same file.
+            self::assertCount(0, $crawler->filter('[data-testid="document-extract-duplicate"]'));
+            self::assertStringNotContainsString('uploaded before', $this->body());
             self::assertStringNotContainsString(self::docId(9)->value, $this->body());
             self::assertStringNotContainsString(self::docId(8)->value, $this->body());
         }

@@ -166,6 +166,8 @@ document_extract:
       type: Dit bestandstype wordt niet geaccepteerd.
       size: Het bestand is te groot.
       pages: Het document heeft te veel pagina's.
+      pdf_unreadable: 'De pdf kon niet worden gelezen (beschadigd, versleuteld of dubbelzinnig).'
+      pdf_inspector_missing: 'Pdf''s kunnen nu niet worden gecontroleerd; neem contact op met de beheerder.'
       empty: Het bestand is leeg.
       infected: Het bestand is geweigerd door de virusscanner.
       scan_failed: Het bestand kon niet worden gescand; probeer het later opnieuw.
@@ -211,7 +213,6 @@ document_extract:
       uploaded: Geüpload
       duplicate: Duplicaat
       duplicate_of: Hetzelfde bestand is eerder geüpload; open het eerdere document.
-      duplicate_hidden: 'Hetzelfde bestand is eerder geüpload.'
       remote: 'Externe engine'
       remote_skipped: 'Een externe engine is overgeslagen (%reason%); dit resultaat komt van een lokale engine.'
       remote_skipped_until: 'Externe engine overgeslagen (%reason%) tot %date%; dit resultaat komt van een lokale engine.'

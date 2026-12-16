@@ -451,11 +451,12 @@ final readonly class DocumentExtractController
             new DetailItem($this->label('document_extract.ui.show.uploaded'), $extraction->createdAt->format('Y-m-d H:i')),
         ];
         if ($extraction->duplicateOf instanceof DocumentId) {
-            // Link the earlier upload only when the viewer may see it; else a neutral notice without its id.
+            // Only a viewer who may see the earlier upload learns that it exists (with a link); for anyone else the
+            // document reads as a first upload, so the notice never reveals someone else's file.
             $earlier = $this->queries->find($tenant, $extraction->duplicateOf);
-            $items[] = $earlier instanceof Extraction && $this->guard->may($actor, $tenant, DocumentAction::View, $earlier)
-                ? new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_of'), $this->url('show', ['id' => $earlier->id->value]), 'warning', ['data-testid' => 'document-extract-duplicate'])
-                : new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_hidden'), badge: 'neutral', attributes: ['data-testid' => 'document-extract-duplicate']);
+            if ($earlier instanceof Extraction && $this->guard->may($actor, $tenant, DocumentAction::View, $earlier)) {
+                $items[] = new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_of'), $this->url('show', ['id' => $earlier->id->value]), 'warning', ['data-testid' => 'document-extract-duplicate']);
+            }
         }
         foreach ($extraction->partyMatches as $role => $candidates) {
             $labels = [];

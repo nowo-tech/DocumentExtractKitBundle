@@ -166,6 +166,8 @@ document_extract:
       type: Este tipo de ficheiro non se admite.
       size: O ficheiro é demasiado grande.
       pages: O documento ten demasiadas páxinas.
+      pdf_unreadable: 'Non se puido ler o PDF (danado, cifrado ou ambiguo).'
+      pdf_inspector_missing: 'Agora non se poden comprobar os PDF; contacta co administrador.'
       empty: O ficheiro está baleiro.
       infected: O antivirus rexeitou o ficheiro.
       scan_failed: Non se puido analizar o ficheiro; pódese reintentar máis tarde.
@@ -211,7 +213,6 @@ document_extract:
       uploaded: Subido
       duplicate: Duplicado
       duplicate_of: O mesmo ficheiro subiuse antes; abre o documento anterior.
-      duplicate_hidden: 'O mesmo ficheiro subiuse antes.'
       remote: 'Motor remoto'
       remote_skipped: 'Omitiuse un motor remoto (%reason%); este resultado vén dun motor local.'
       remote_skipped_until: 'Motor remoto omitido (%reason%) ata %date%; este resultado vén dun motor local.'

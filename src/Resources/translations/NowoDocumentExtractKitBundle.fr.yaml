@@ -166,6 +166,8 @@ document_extract:
       type: Ce type de fichier n'est pas accepté.
       size: Le fichier est trop volumineux.
       pages: Le document comporte trop de pages.
+      pdf_unreadable: 'Le PDF n''a pas pu être lu (endommagé, chiffré ou ambigu).'
+      pdf_inspector_missing: 'Les PDF ne peuvent pas être vérifiés pour le moment ; contactez l''administrateur.'
       empty: Le fichier est vide.
       infected: Le fichier a été rejeté par l'antivirus.
       scan_failed: Le fichier n'a pas pu être analysé ; réessayez plus tard.
@@ -211,7 +213,6 @@ document_extract:
       uploaded: Envoyé
       duplicate: Doublon
       duplicate_of: Le même fichier a déjà été envoyé ; ouvrez le document précédent.
-      duplicate_hidden: 'Le même fichier a déjà été envoyé.'
       remote: 'Moteur distant'
       remote_skipped: 'Un moteur distant a été ignoré (%reason%) ; ce résultat vient d''un moteur local.'
       remote_skipped_until: 'Moteur distant ignoré (%reason%) jusqu''au %date% ; ce résultat vient d''un moteur local.'
