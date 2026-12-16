@@ -78,7 +78,7 @@ runs once as a nested level (savepoint). After the last attempt:
 
 - A claim stamps `claimed_at`. The document belongs to that worker for `routing.processing_lease` seconds (default
   1 800, 60..86 400). The container build refuses a lease shorter than the built-in engines can run:
-  `pdf_text.timeout + tesseract.timeout × (tesseract.max_pages + 1)` plus, when the Claude engine is on,
+  `pdf_text.timeout + pdf_info.timeout + tesseract.timeout × (tesseract.max_pages + 1)` plus, when the Claude engine is on,
   `anthropic.timeout × (anthropic.max_retries + 1)`. Host engines must fit their own timeouts in.
 - `nowo:document-extract:maintain` re-queues `processing` rows only after the lease expired (the worker died), and
   `queued` / transient `deferred` rows untouched for `--stalled-minutes` (default 30). A document still inside its

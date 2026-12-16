@@ -158,9 +158,18 @@ then has to notice. Reviewers should compare totals and identifiers with the pre
 
 ### Local engines and external programs
 
-`pdftotext`, `pdftoppm` and `tesseract` run through Symfony Process with an argument list (no shell), fixed binary
-paths (env-only), total and idle timeouts and a private working directory (`engines.work_dir`). Tesseract renders at
-most `engines.tesseract.max_pages` pages. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` or an
+`pdfinfo`, `pdftotext`, `pdftoppm` and `tesseract` run through Symfony Process with an argument list (no shell),
+fixed binary paths (env-only), total and idle timeouts, an address-space cap (`prlimit --as`, `engines.memory_limit`,
+when `prlimit` is installed) and a fresh private (0700) directory per call; scratch files are created exclusively with
+mode 0600 before they are written. A configured `engines.work_dir` must belong to the PHP process user and be closed to
+group and others, or the engines refuse to use it. Tesseract renders at most `engines.tesseract.max_pages` pages.
+
+PDF page counts come from `pdfinfo`, not from a byte pattern (pages in compressed object streams are counted), and a
+PDF whose pages cannot be counted is refused at intake (`pages`): the intake page limit, the remote page cap and the
+daily page budget cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
+dimensions are read from the header and refused above `engines.tesseract.max_megapixels`, PDF pages are rendered at a
+resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), and every program runs under the
+memory cap. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` or an
 `ENTITY` declaration is refused and the rest is parsed with `LIBXML_NONET` (no network access, no entity expansion).
 
 ### Exports
@@ -198,6 +207,9 @@ with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are a
 | Pages per document | 20 | `intake.max_pages` (per tenant) |
 | Pages per remote call | 20 | `remote.max_pages` |
 | OCR pages | 10 | `engines.tesseract.max_pages` |
+| OCR pixels per image or page | 40 MP; render ≤ 300 dpi, refused below 72 dpi | `engines.tesseract.max_megapixels`, `engines.tesseract.dpi` |
+| Memory per external program | 1 GiB address space (with `prlimit`) | `engines.memory_limit`, `engines.prlimit` |
+| `pdfinfo` | 10 s total / 10 s idle | `engines.pdf_info.*` |
 | `pdftotext` | 30 s total / 15 s idle | `engines.pdf_text.*` |
 | `tesseract` per page | 60 s total / 30 s idle | `engines.tesseract.*` |
 | Claude request | 120 s total, 10 s connect, 2 retries, 16 000 output tokens | `engines.anthropic.*` |

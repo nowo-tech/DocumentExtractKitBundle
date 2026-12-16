@@ -27,7 +27,7 @@ src/Domain/Extraction/      engine SPI values: ExtractionInput, EngineCandidate,
                             AbstractDocumentExtractor (optional base for engines)
 src/Domain/Validation/      ValidationReport, Issue, Severity, TaxIdValidator, IbanValidator
 src/Domain/Port/            ports (below) and their value types: BudgetRequest, BudgetDecision, DocumentAction,
-                            EngineKind, ExportOptions, ScanVerdict
+                            EngineKind, ExportOptions, ScanVerdict, PdfFacts
 src/Domain/Event/           after-commit events (ids, codes and figures only)
 src/Domain/Exception/       DocumentExtractKitException and the coded exceptions (DOCX_001..009)
 src/Domain/Audit/           AuditEntry
@@ -36,7 +36,8 @@ src/Application/            IntakeService, ExtractionPipeline, ReviewService, Ex
                             ExportService, Maintenance, PersonalData, EngineRegistry, DocumentTypeRegistry,
                             PartyMatcher, Settings, SettingsCatalog, Auditor, MediaTypes, IntakeRequest
 src/Infrastructure/Engine/  Norma43Parser, Camt053Parser, OfxParser, CsvStatementParser (+ CsvMapping),
-                            PdfTextEngine (pdftotext), TesseractEngine (pdftoppm + tesseract)
+                            PdfTextEngine (pdftotext), TesseractEngine (pdftoppm + tesseract),
+                            PdfInfoInspector (pdfinfo: page count and sizes)
 src/Infrastructure/Dbal/    DbalExtractionStore, DbalBudgetGuard, DbalWriteRunner, ConnectionOnlyRegistry,
                             ExtractionRowMapper, TableNames, DbalSql
 src/Infrastructure/Doctrine/ read-only entities and SchemaMetadataListener (prefix, collations)
@@ -71,6 +72,7 @@ on who is asking takes the `TenantId` (and the `ActorId` where it matters).
 | `SourceFileStoreInterface` | Source files (tenant-bound references, read as a stream) | `FilesystemSourceStore` |
 | `ScratchFilesInterface` | Private temporary copies for the engines | `TempFiles` |
 | `MalwareScannerInterface` | Verdict on every upload | `ClamdScanner` |
+| `PdfInspectorInterface` | Page count and page sizes of a PDF (`PdfFacts`; null: refuse) | `PdfInfoInspector` |
 | `ExtractionBudgetGuardInterface` | Reserve / settle / release metered remote calls | `DbalBudgetGuard` |
 | `TenantPolicyInterface` | Tenant opt-in of remote engines | `ConfiguredTenantPolicy` |
 | `PartyResolverInterface` | Host records for document parties | `NullPartyResolver` |

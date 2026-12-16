@@ -19,6 +19,8 @@ Full option reference: [CONFIGURATION.md](CONFIGURATION.md); installation steps:
 ### Requirements
 
 - PHP `>=8.2 <8.7`, Symfony `^7.4 || ^8.0`, Doctrine ORM 3 and DBAL 3.8+ or 4.
+- `pdfinfo` (poppler-utils) to take PDFs in (page count; without it PDF uploads are refused), and `prlimit`
+  (util-linux) for the memory cap of the external programs (skipped without it).
 - For local engines: `pdftotext` and `pdftoppm` (poppler-utils) and `tesseract` with the language packs you set in
   `engines.tesseract.languages` (default `spa+eng`). `nowo:document-extract:engines` shows which engines are
   available.

@@ -77,7 +77,8 @@ Then create the tables and install the OCR tools you need. See [docs/INSTALLATIO
 - `nowo-tech/transaction-contract` ^1.1, `nowo-tech/transaction-doctrine` ^1.10.1,
   `nowo-tech/runtime-setting-contract` ^1.1 (installed with the bundle)
 - A clamd daemon (or your own `MalwareScannerInterface`)
-- Optional: `poppler-utils` (`pdftotext`, `pdftoppm`) and `tesseract` with its language packs; `anthropic-ai/sdk` ^1.21
+- `poppler-utils` `pdfinfo` to take PDFs in (page count). Optional: `pdftotext`, `pdftoppm` and `tesseract` with its
+  language packs, `prlimit` (util-linux, memory cap of the programs); `anthropic-ai/sdk` ^1.21
   with `symfony/http-client` and `nyholm/psr7` (Claude engine); `symfony/messenger`; `nowo-tech/ui-kit-bundle` ^2.82,
   `nowo-tech/form-kit-bundle` ^2.25.1, `symfony/security-bundle`, `symfony/form`, `symfony/validator`,
   `symfony/security-csrf` (review pages); `nowo-tech/audit-kit-bundle` ^2.1

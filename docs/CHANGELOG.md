@@ -25,7 +25,8 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   `AbstractDocumentExtractor` base class):
   - deterministic bank-file parsers: Norma 43 (AEB), CAMT.053, OFX and CSV with named column mappings;
   - PDF text layer through `pdftotext`;
-  - local OCR through `pdftoppm` + `tesseract`;
+  - local OCR through `pdftoppm` + `tesseract` (TSV output: the text is rebuilt from the words and the mean word
+    confidence is published as the text confidence);
   - Claude (remote, opt-in) through the official `anthropic-ai/sdk` (^1.21), default model `claude-haiku-5-5`,
     structured output (`output_config.format` = the document type's JSON schema), stop reason checked before any
     content is read;
@@ -107,6 +108,15 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
 - Mandatory malware scan before storage; source files outside the web root; preview served with a restrictive
   Content-Security-Policy, `nosniff`, `no-store` and `no-referrer`; CSRF on every form (checked at build time).
 - Logs, exceptions, events and audit entries carry ids, codes and counts only, never document content.
+- PDF pages are counted by `pdfinfo` (`engines.pdf_info`), pages inside compressed object streams included; a PDF
+  whose pages cannot be counted is refused at intake (`pages`). The count drives `intake.max_pages`,
+  `remote.max_pages`, the daily page cap and the token estimate.
+- OCR pixel limits: images above `engines.tesseract.max_megapixels` (default 40) are refused from their header, PDF
+  pages render at `engines.tesseract.dpi` (default 300) lowered to that pixel budget (refused below 72 dpi), and every
+  external program runs under `prlimit --as=engines.memory_limit` (default 1 GiB) when `prlimit` is installed.
+- Scratch files: a fresh 0700 directory per engine call and per source copy (by default directly in the system
+  temporary directory, no shared predictable path), files created exclusively with mode 0600 before writing; a
+  configured `engines.work_dir` must be owned by the process user and closed to group and others.
 - Per-document access checks on every page, download, export row and duplicate reuse; another tenant's document
   answers 404.
 

@@ -88,8 +88,14 @@ nowo_document_extract_kit:
         sink: null                      # DocumentExtractAuditSinkInterface service id instead
         log_level: notice               # debug | info | notice | warning
     engines:
-        work_dir: null                  # private temp directory of the OCR programs (null: system temp)
+        work_dir: null                  # private work directory (null: a fresh 0700 directory per call in the system temp)
+        memory_limit: 1073741824        # address-space cap of every external program, bytes (0: none; else >= 64 MiB)
+        prlimit: /usr/bin/prlimit       # env-only; applies memory_limit when executable (util-linux)
         disabled: []                    # engine names switched off, e.g. [tesseract]
+        pdf_info:
+            binary: /usr/bin/pdfinfo    # env-only; counts PDF pages at intake (PDFs are refused without it)
+            timeout: 10.0               # seconds, 1..600
+            idle_timeout: 10.0          # seconds, 1..600
         pdf_text:
             binary: /usr/bin/pdftotext  # env-only
             timeout: 30.0               # seconds, 1..600
@@ -101,6 +107,8 @@ nowo_document_extract_kit:
             timeout: 60.0               # seconds per page, 1..600
             idle_timeout: 30.0          # seconds, 1..600
             max_pages: 10               # pages OCR'd per document, 1..100
+            dpi: 300                    # highest render resolution of PDF pages, 72..600 (lowered to fit max_megapixels)
+            max_megapixels: 40          # largest image or rendered page OCR reads, 1..200 (millions of pixels)
         csv:
             mappings: {}                # bank CSV exports by name (see below)
         anthropic:
@@ -387,11 +395,32 @@ the bundle when the host does not declare it.
 and connection); `mapping: attribute` maps the same entities with attributes instead of XML (same schema).
 `max_replays` is the number of attempts of a write unit after a deadlock or lock timeout.
 
+## Page count, pixel and memory limits
+
+- **Page count.** Intake counts the pages of a PDF with `pdfinfo` (poppler-utils, `engines.pdf_info`), after the
+  malware scan. Pages inside compressed object streams count like any other; the `/Type /Page` objects visible in the
+  raw bytes only act as a lower bound. A PDF whose pages cannot be counted (`pdfinfo` missing, too slow, a broken or
+  password-protected file) is refused with `DOCX_001` reason `pages`. That count drives `intake.max_pages`,
+  `remote.max_pages`, the daily page cap and the remote token estimate.
+- **Pixels.** OCR reads an image only when its header (nothing decoded) says at most `tesseract.max_megapixels`
+  million pixels. PDF pages are rendered at `tesseract.dpi`, lowered until the largest page (size and MediaBox read by
+  `pdfinfo`) fits in `tesseract.max_megapixels`; below 72 dpi the document is refused, and `pdftoppm` is told to render
+  at most that many pixels per page whatever the file claims. These refusals are engine failures (`too_large`,
+  `unreadable`), never retried.
+- **Memory.** With `prlimit` (util-linux) installed, every external program (`pdfinfo`, `pdftotext`, `pdftoppm`,
+  `tesseract`) runs under `prlimit --as=<engines.memory_limit>` (default 1 GiB of address space). Without it the limit
+  is skipped: cap the worker's memory instead (`ulimit -v` in the service script, a container memory limit or a
+  systemd `MemoryMax=`).
+- **Work directory.** Without `engines.work_dir`, every engine call and every source copy gets a fresh directory with a
+  random name and mode 0700 directly in the system temporary directory (which must be sticky or closed to others).
+  A configured `work_dir` is created 0700 when missing and refused when it is not owned by the PHP process user or
+  gives any right to group or others. Scratch files are created exclusively with mode 0600 before a byte is written.
+
 ## Timeouts
 
-`routing.processing_lease` must cover the built-in engines' worst case: `pdf_text.timeout + tesseract.timeout ×
-(tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout × (anthropic.max_retries + 1)`. With the
-defaults: 30 + 60 × 11 + 120 × 3 = 1050 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+`routing.processing_lease` must cover the built-in engines' worst case: `pdf_text.timeout + pdf_info.timeout +
+tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout × (anthropic.max_retries
++ 1)`. With the defaults: 30 + 10 + 60 × 11 + 120 × 3 = 1060 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
 

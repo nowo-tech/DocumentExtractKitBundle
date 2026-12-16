@@ -49,7 +49,9 @@ Application layer, so the same calls work in a controller, a command handler, a 
 against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF, scans the file (mandatory),
 asks your subject access whether the uploader may link it to the given records, stores it, inserts the extraction and
 queues it after the commit. It returns the `Extraction` or throws `IntakeRefusedException` (`DOCX_001`, with a
-`reason`). The file at `path` is copied by the store: delete your temporary file afterwards.
+`reason`). The file at `path` is copied by the store: delete your temporary file afterwards. PDF pages are counted by
+`pdfinfo` (`PdfInspectorInterface`, poppler-utils) after the scan; a PDF whose pages cannot be counted is refused with
+reason `pages`, so install poppler-utils wherever uploads are taken in.
 
 ### Standard Symfony host
 

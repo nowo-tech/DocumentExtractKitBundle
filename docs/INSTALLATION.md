@@ -72,15 +72,21 @@ To use another scanner (an antivirus service, your object storage's own verdict)
 
 ### OCR and PDF text
 
-The local engines run external programs. Each engine is skipped (not an error) while its binary is missing:
+The local engines run external programs. Each engine is skipped (not an error) while its binary is missing. Intake
+needs `pdfinfo` (poppler-utils) to count PDF pages: without it every PDF upload is refused (`DOCX_001` reason
+`pages`). `prlimit` (util-linux) applies the memory cap of the programs (`engines.memory_limit`); without it the cap
+is skipped.
 
 | Engine | Programs | Debian / Ubuntu | Alpine |
 | --- | --- | --- | --- |
+| intake of PDFs (page count), OCR page sizes | `pdfinfo` | `apt-get install poppler-utils` | `apk add poppler-utils` |
+| memory cap of every program | `prlimit` | `apt-get install util-linux` | `apk add util-linux-misc` |
 | `pdf_text` (PDF text layer) | `pdftotext` | `apt-get install poppler-utils` | `apk add poppler-utils` |
 | `tesseract` (OCR of images and scanned PDFs) | `tesseract`, `pdftoppm` | `apt-get install tesseract-ocr tesseract-ocr-spa poppler-utils` | `apk add tesseract-ocr tesseract-ocr-data-spa poppler-utils` |
 
 The OCR languages default to `spa+eng` (`engines.tesseract.languages`); install the matching language packs. Binary
-paths are env-only settings (`engines.pdf_text.binary`, `engines.tesseract.binary`, `engines.tesseract.pdftoppm`).
+paths are env-only settings (`engines.pdf_info.binary`, `engines.pdf_text.binary`, `engines.tesseract.binary`,
+`engines.tesseract.pdftoppm`, `engines.prlimit`).
 The bank-file parsers (Norma 43, CAMT.053, OFX, CSV mappings) need nothing outside PHP.
 
 ## Supported databases
