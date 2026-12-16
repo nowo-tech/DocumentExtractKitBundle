@@ -1,8 +1,9 @@
 # FrankenPHP + PHP 8.5 for the Document Extract Kit Bundle demo (Symfony 8)
 FROM dunglas/frankenphp:1-php8.5-alpine
 
-# poppler-utils: pdftotext + pdftoppm (PDF text and page images); tesseract-ocr + Spanish and English data: local OCR.
-RUN apk add --no-cache git unzip bash poppler-utils tesseract-ocr tesseract-ocr-data-spa tesseract-ocr-data-eng
+# poppler-utils: pdfinfo + pdftotext + pdftoppm (PDF page count, text and page images); tesseract-ocr + Spanish and
+# English data: local OCR; util-linux-misc: prlimit (memory cap of those programs, engines.memory_limit).
+RUN apk add --no-cache git unzip bash poppler-utils tesseract-ocr tesseract-ocr-data-spa tesseract-ocr-data-eng util-linux-misc
 
 RUN install-php-extensions zip intl sodium pdo_mysql
 

@@ -8,16 +8,22 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Exception\RuntimeException;
 use Symfony\Component\Process\Process;
 
+use function is_executable;
+
 /**
  * {@see CommandRunnerInterface} on symfony/process: argument list (no shell), the PHP process environment plus
  * `OMP_THREAD_LIMIT=1` (one OCR thread per call) and `LC_ALL=C.UTF-8`, total and idle timeouts (REQ-RUNTIME-001).
+ * With a memory limit and an executable `prlimit` (util-linux), every program runs under `prlimit --as=<bytes>`: an
+ * address-space cap, so a decompression bomb ends the program instead of the host's memory.
  */
 final readonly class SymfonyCommandRunner implements CommandRunnerInterface
 {
     /**
      * @param string $workDir working directory of the programs (the bundle's temporary directory)
+     * @param string $prlimit path of `prlimit` (env-only); the limit is skipped when it is not executable
+     * @param int $memoryLimit address-space limit of each program in bytes (0: none)
      */
-    public function __construct(private string $workDir)
+    public function __construct(private string $workDir, private string $prlimit = '/usr/bin/prlimit', private int $memoryLimit = 0)
     {
     }
 
@@ -26,6 +32,9 @@ final readonly class SymfonyCommandRunner implements CommandRunnerInterface
      */
     public function run(array $command, float $timeout, float $idleTimeout): CommandResult
     {
+        if ($this->memoryLimit > 0 && is_executable($this->prlimit)) {
+            $command = [$this->prlimit, '--as=' . $this->memoryLimit, '--', ...$command];
+        }
         $process = new Process($command, $this->workDir, ['OMP_THREAD_LIMIT' => '1', 'LC_ALL' => 'C.UTF-8'], null, $timeout);
         $process->setIdleTimeout($idleTimeout);
         try {

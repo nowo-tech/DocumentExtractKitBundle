@@ -85,4 +85,38 @@ final class SymfonyCommandRunnerTest extends TestCase
         self::assertFalse((new CommandResult(0, '', true))->succeeded());
         self::assertFalse((new CommandResult(null, ''))->succeeded());
     }
+
+    public function testWrapsProgramsInPrlimitWithTheMemoryLimit(): void
+    {
+        $prlimit = sys_get_temp_dir() . '/dx-prlimit-' . bin2hex(random_bytes(6));
+        file_put_contents($prlimit, "#!/bin/sh\necho \"$@\"\n");
+        chmod($prlimit, 0700);
+        try {
+            $wrapped = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 268435456))->run(['/bin/echo', 'a b'], 5.0, 5.0);
+            $off     = (new SymfonyCommandRunner(sys_get_temp_dir(), $prlimit, 0))->run(['/bin/echo', 'plain'], 5.0, 5.0);
+        } finally {
+            unlink($prlimit);
+        }
+
+        self::assertSame("--as=268435456 -- /bin/echo a b\n", $wrapped->output);
+        self::assertSame("plain\n", $off->output);
+    }
+
+    public function testRunsWithoutTheLimitWhenPrlimitIsMissing(): void
+    {
+        $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 268435456))->run(['/bin/echo', 'free'], 5.0, 5.0);
+
+        self::assertSame("free\n", $result->output);
+    }
+
+    public function testTheRealPrlimitCapsTheAddressSpace(): void
+    {
+        if (!is_executable('/usr/bin/prlimit')) {
+            self::markTestSkipped('prlimit (util-linux) is not installed.');
+        }
+
+        $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/usr/bin/prlimit', 268435456))->run(['/bin/sh', '-c', 'ulimit -v'], 5.0, 5.0);
+
+        self::assertSame("262144\n", $result->output);
+    }
 }

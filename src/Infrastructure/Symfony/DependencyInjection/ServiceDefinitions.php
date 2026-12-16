@@ -140,6 +140,8 @@ use function sys_get_temp_dir;
  * @phpstan-type RuntimeEntry array{source: string, key: string, on_error: string, provider?: string|null}
  * @phpstan-type Engines array{
  *     work_dir: string|null,
+ *     memory_limit: int,
+ *     prlimit: string,
  *     disabled: list<string>,
  *     pdf_info: array{binary: string, timeout: float, idle_timeout: float},
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
@@ -424,7 +426,7 @@ final class ServiceDefinitions
         $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : null;
         $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
-        $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/')]));
+        $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/'), $engines['prlimit'], $engines['memory_limit']]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);
         $info = $engines['pdf_info'];
         $container->setDefinition(PdfInfoInspector::class, new Definition(PdfInfoInspector::class, [new Reference(CommandRunnerInterface::class), $info['binary'], $info['timeout'], $info['idle_timeout']]));
