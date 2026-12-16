@@ -35,9 +35,12 @@ final class ScratchJanitor
     {
         if (!self::$registered) {
             // A dying worker (fatal error) still runs it: that is the only case it has anything left to remove.
+            // @igor-ignore - one handler per process on purpose: it only removes the directories still tracked when the process dies
             register_shutdown_function(self::cleanup(...)); // @phpstan-ignore frankenphp.worker.noRegisterShutdownFunction
+            // @igor-ignore - set once per process, the handler above is never registered twice
             self::$registered = true; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
         }
+        // @igor-ignore - a live temporary directory, removed from the list by purge() when its run ends (no request data kept)
         self::$live[$dir] = true; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
     }
 
