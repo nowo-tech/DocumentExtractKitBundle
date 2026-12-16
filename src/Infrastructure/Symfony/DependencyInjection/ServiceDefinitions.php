@@ -230,7 +230,7 @@ final class ServiceDefinitions
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
-        self::engines($container, $config['engines']);
+        self::engines($container, $config['engines'], $logger);
         $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
 
         $container->setDefinition(JsonExportFormatter::class, (new Definition(JsonExportFormatter::class))->addTag(self::FORMATTER_TAG));
@@ -324,7 +324,7 @@ final class ServiceDefinitions
             new Reference(DocumentTypeRegistry::class),
         ]))->setPublic(true));
 
-        self::commands($container, $tenant);
+        self::commands($container, $tenant, $config['engines']);
         self::ui($container, $config);
     }
 
@@ -426,12 +426,12 @@ final class ServiceDefinitions
      *
      * @param Engines $engines
      */
-    private static function engines(ContainerBuilder $container, array $engines): void
+    private static function engines(ContainerBuilder $container, array $engines, Reference $logger): void
     {
         $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : null;
         $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
-        $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/'), $engines['prlimit'], $engines['memory_limit']]));
+        $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/'), $engines['prlimit'], $engines['memory_limit'], $logger]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);
         $info = $engines['pdf_info'];
         $container->setDefinition(PdfInfoInspector::class, new Definition(PdfInfoInspector::class, [new Reference(CommandRunnerInterface::class), $info['binary'], $info['timeout'], $info['idle_timeout']]));
@@ -520,14 +520,23 @@ final class ServiceDefinitions
 
     /**
      * Console commands.
+     *
+     * @param Engines $engines
      */
-    private static function commands(ContainerBuilder $container, ?string $tenant): void
+    private static function commands(ContainerBuilder $container, ?string $tenant, array $engines): void
     {
+        $tools = [
+            'pdfinfo'   => $engines['pdf_info']['binary'],
+            'pdftotext' => $engines['pdf_text']['binary'],
+            'pdftoppm'  => $engines['tesseract']['pdftoppm'],
+            'tesseract' => $engines['tesseract']['binary'],
+            'prlimit'   => $engines['prlimit'],
+        ];
         $commands = [
             IntakeCommand::class       => [new Reference(IntakeService::class), $tenant],
             ProcessCommand::class      => [new Reference(ExtractionPipeline::class)],
             MaintenanceCommand::class  => [new Reference(Maintenance::class)],
-            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant],
+            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant, $tools, $engines['memory_limit']],
             SettingsCommand::class     => [new Reference(Settings::class), $tenant],
             ExportCommand::class       => [new Reference(ExportService::class), $tenant],
             PersonalDataCommand::class => [new Reference(PersonalData::class), $tenant],

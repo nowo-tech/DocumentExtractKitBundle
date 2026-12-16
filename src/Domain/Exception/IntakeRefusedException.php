@@ -18,6 +18,12 @@ final class IntakeRefusedException extends DocumentExtractKitException
     /** More pages than `max_pages`. */
     public const PAGES = 'pages';
 
+    /** A PDF whose structure cannot be read (broken, encrypted, too slow, or an ambiguous page count). */
+    public const PDF_UNREADABLE = 'pdf_unreadable';
+
+    /** The PDF parser (pdfinfo) is not installed: an operator problem, never the document's fault. */
+    public const PDF_INSPECTOR_MISSING = 'pdf_inspector_missing';
+
     /** Empty or unreadable file. */
     public const EMPTY = 'empty';
 

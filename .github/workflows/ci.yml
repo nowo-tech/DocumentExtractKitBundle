@@ -88,6 +88,16 @@ jobs:
           coverage: pcov
           tools: composer:v2
 
+      # The real-pdfinfo tests (object-stream page count, forged Pages line in the Title: ZLA-v-M-1) and the prlimit
+      # test run instead of skipping.
+      - name: Install pdfinfo (poppler-utils) and prlimit (util-linux)
+        if: env.HEAVY == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends poppler-utils util-linux
+          pdfinfo -v
+          prlimit --version
+
       - name: Validate composer.json
         if: env.HEAVY == 'true'
         run: composer validate --strict

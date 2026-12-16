@@ -10,6 +10,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandRunnerInterface;
 
 use function abs;
 use function array_values;
+use function is_executable;
+use function is_file;
 use function ksort;
 use function max;
 use function preg_match;
@@ -52,11 +54,28 @@ final readonly class PdfInfoInspector implements PdfInspectorInterface
     }
 
     /**
-     * Reads pdfinfo's answer: `Pages:` (required, at least 1) and every `size:` / `MediaBox:` line, single-page
-     * (`Page size:`) or numbered (`Page    2 size:`); each page keeps the largest width and height found.
+     * Whether the configured `pdfinfo` is an executable file (diagnostics and the intake refusal reason).
+     */
+    public function available(): bool
+    {
+        return is_file($this->binary) && is_executable($this->binary);
+    }
+
+    /**
+     * Reads pdfinfo's answer: `Pages:` (required, exactly one such line, at least 1) and every `size:` / `MediaBox:`
+     * line, single-page (`Page size:`) or numbered (`Page    2 size:`); each page keeps the largest width and height
+     * found.
+     *
+     * pdfinfo prints the document's Info strings (Title, Subject, Author…) verbatim and BEFORE the real `Pages:`
+     * line, so a string holding a newline can forge any line. A second line starting with `Pages:` (whatever
+     * follows) therefore makes the count unknown (null, the caller refuses) instead of trusting the first or the last
+     * one. A forged size line can only make a page larger (each page keeps the largest size), never smaller.
      */
     public static function parse(string $output): ?PdfFacts
     {
+        if (preg_match_all('/^Pages:/m', $output) !== 1) {
+            return null;
+        }
         if (preg_match('/^Pages:[ \t]+([0-9]{1,9})[ \t]*$/m', $output, $match) !== 1 || (int) $match[1] < 1) {
             return null;
         }

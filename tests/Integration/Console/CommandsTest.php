@@ -172,6 +172,32 @@ final class CommandsTest extends KernelTestCase
     }
 
     #[Test]
+    public function enginesListsTheExternalProgramsAndChecksThem(): void
+    {
+        $this->boot(['engines' => ['memory_limit' => 0, 'prlimit' => '/nonexistent/prlimit', 'pdf_info' => ['binary' => '/nonexistent/pdfinfo'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/']]]);
+
+        $listed = $this->command('nowo:document-extract:engines');
+        self::assertSame(0, $listed->getStatusCode(), 'listing alone never fails');
+        $display = $listed->getDisplay();
+        self::assertMatchesRegularExpression('#pdfinfo\s+\|\s+/nonexistent/pdfinfo\s+\|\s+NO\s+\|\s+PDF page count at intake#', $display);
+        self::assertMatchesRegularExpression('#pdftotext\s+\|\s+/bin/sh\s+\|\s+yes\s+\|#', $display);
+        self::assertMatchesRegularExpression('#pdftoppm\s+\|\s+/\s+\|\s+NO\s+\|#', $display, 'a directory is not a program');
+        self::assertMatchesRegularExpression('#prlimit\s+\|\s+/nonexistent/prlimit\s+\|\s+no \(not needed\)\s+\|#', $display);
+        self::assertStringContainsString('External programs missing: pdfinfo, pdftoppm.', $display);
+        self::assertSame(1, $this->command('nowo:document-extract:engines', ['--check' => true])->getStatusCode());
+
+        $this->boot(['engines' => ['memory_limit' => 268435456, 'prlimit' => '/nonexistent/prlimit', 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh']]]);
+        $limited = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(1, $limited->getStatusCode(), 'prlimit is needed while memory_limit is set');
+        self::assertStringContainsString('External programs missing: prlimit.', $limited->getDisplay());
+
+        $this->boot(['engines' => ['memory_limit' => 0, 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh']]]);
+        $healthy = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(0, $healthy->getStatusCode());
+        self::assertStringContainsString('External programs: all found.', $healthy->getDisplay());
+    }
+
+    #[Test]
     public function exportWritesApprovedDocumentsToAFile(): void
     {
         $this->boot();

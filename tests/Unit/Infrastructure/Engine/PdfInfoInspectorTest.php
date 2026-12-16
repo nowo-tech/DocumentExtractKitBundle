@@ -66,6 +66,27 @@ final class PdfInfoInspectorTest extends TestCase
         yield 'zero pages' => [new CommandResult(0, "Pages: 0\n")];
         yield 'garbled count' => [new CommandResult(0, "Pages: many\n")];
         yield 'absurd count' => [new CommandResult(0, "Pages: 99999999999\n")];
+        // ZLA-v-M-1: Info strings are printed verbatim before the real line; a Title with a newline forges `Pages: 1`.
+        yield 'forged line in the Title (before the real one)' => [new CommandResult(0, "Title:           x\nPages:           1\nTagged:          no\nPages:           50\n")];
+        yield 'forged line after the real one' => [new CommandResult(0, "Pages:           50\nSubject:         y\nPages:           1\n")];
+        yield 'forged garbled line next to a valid one' => [new CommandResult(0, "Title:           x\nPages: one\nPages:           50\n")];
+        yield 'two equal lines' => [new CommandResult(0, "Pages: 50\nPages: 50\n")];
+    }
+
+    public function testAnIndentedOrCarriageReturnForgeryIsNotAPagesLine(): void
+    {
+        // A bare CR or leading blanks do not start a `Pages:` line; the one real line counts.
+        self::assertSame(50, PdfInfoInspector::parse("Title:           x\rPages: 1\nSubject:          Pages: 2\nAuthor:\n  Pages: 3\nPages:           50\n")?->pages);
+    }
+
+    public function testAvailableWhenTheBinaryIsAnExecutableFile(): void
+    {
+        $runner = new FakeCommandRunner([]);
+
+        self::assertTrue((new PdfInfoInspector($runner, '/bin/sh'))->available());
+        self::assertFalse((new PdfInfoInspector($runner, '/nonexistent/pdfinfo'))->available());
+        self::assertFalse((new PdfInfoInspector($runner, '/'))->available());
+        self::assertSame([], $runner->calls);
     }
 
     #[DataProvider('failures')]

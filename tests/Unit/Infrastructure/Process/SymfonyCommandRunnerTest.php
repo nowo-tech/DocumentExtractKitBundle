@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Process;
 
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\SymfonyCommandRunner;
+use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -104,9 +105,12 @@ final class SymfonyCommandRunnerTest extends TestCase
 
     public function testRunsWithoutTheLimitWhenPrlimitIsMissing(): void
     {
-        $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 268435456))->run(['/bin/echo', 'free'], 5.0, 5.0);
+        $logger = new RecordingLogger();
+        $result = (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 268435456, $logger))->run(['/bin/echo', 'free'], 5.0, 5.0);
+        (new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 0, $logger))->run(['/bin/echo', 'no limit asked'], 5.0, 5.0);
 
         self::assertSame("free\n", $result->output);
+        self::assertSame(['warning: Document extract: prlimit is not installed, an external program runs without engines.memory_limit; see nowo:document-extract:engines.'], $logger->lines());
     }
 
     public function testTheRealPrlimitCapsTheAddressSpace(): void

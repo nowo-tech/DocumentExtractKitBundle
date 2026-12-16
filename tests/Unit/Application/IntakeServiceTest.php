@@ -235,9 +235,19 @@ final class IntakeServiceTest extends TestCase
     {
         $this->pdfs = new FakePdfInspector(null);
 
-        $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf()));
+        $this->assertRefused(IntakeRefusedException::PDF_UNREADABLE, $this->request($this->files->pdf()));
         self::assertSame([], $this->store->all());
         self::assertContains('warning: Document extract: upload refused, the PDF pages cannot be counted.', $this->logger->lines());
+    }
+
+    public function testAMissingPdfInspectorIsItsOwnReasonNotTooManyPages(): void
+    {
+        $this->pdfs = new FakePdfInspector(null, available: false);
+
+        $this->assertRefused(IntakeRefusedException::PDF_INSPECTOR_MISSING, $this->request($this->files->pdf()));
+        self::assertSame([], $this->store->all());
+        self::assertContains('error: Document extract: upload refused, the PDF inspector (pdfinfo) is not installed; see nowo:document-extract:engines.', $this->logger->lines());
+        self::assertSame('document_extract.error.intake.pdf_inspector_missing', (new IntakeRefusedException(IntakeRefusedException::PDF_INSPECTOR_MISSING))->messageKey());
     }
 
     public function testDoesNotInspectImages(): void

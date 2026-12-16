@@ -257,7 +257,8 @@ final readonly class IntakeService
     }
 
     /**
-     * Pages of the file: a PDF is counted by the PDF inspector (a real parser) and refused when it cannot be counted;
+     * Pages of the file: a PDF is counted by the PDF inspector (a real parser) and refused when it cannot be counted
+     * (`pdf_unreadable`, or `pdf_inspector_missing` when the parser is not installed);
      * page objects visible in the bytes act as a lower bound. Anything else is one page.
      *
      * @throws IntakeRefusedException
@@ -269,9 +270,14 @@ final readonly class IntakeService
         }
         $facts = $this->pdfs->inspect($path);
         if (!$facts instanceof PdfFacts) {
+            if (!$this->pdfs->available()) {
+                $this->logger->error('Document extract: upload refused, the PDF inspector (pdfinfo) is not installed; see nowo:document-extract:engines.');
+
+                throw new IntakeRefusedException(IntakeRefusedException::PDF_INSPECTOR_MISSING);
+            }
             $this->logger->warning('Document extract: upload refused, the PDF pages cannot be counted.');
 
-            throw new IntakeRefusedException(IntakeRefusedException::PAGES);
+            throw new IntakeRefusedException(IntakeRefusedException::PDF_UNREADABLE);
         }
 
         return max($facts->pages, MediaTypes::pageObjects((string) @file_get_contents($path)));

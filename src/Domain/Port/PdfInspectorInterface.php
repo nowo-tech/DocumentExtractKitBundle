@@ -15,4 +15,10 @@ interface PdfInspectorInterface
      * file cannot be read (broken, encrypted, parser missing or too slow). Never throws.
      */
     public function inspect(string $path, int $sizes = 1): ?PdfFacts;
+
+    /**
+     * Whether the parser can run at all (its program is installed): tells a missing tool apart from an unreadable
+     * file when {@see self::inspect()} answers null, and feeds the diagnostics. Never throws.
+     */
+    public function available(): bool;
 }

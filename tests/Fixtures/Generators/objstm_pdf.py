@@ -2,13 +2,19 @@
 """Writes tests/Fixtures/Files/objstm-50-pages.pdf: a PDF 1.5 whose catalog, page tree and 50 pages all live in one
 FlateDecode object stream (/ObjStm) behind a compressed cross-reference stream, so no `/Type /Page` is visible in the
 raw bytes. Deterministic output (no dates, no ids); run from the bundle root: python3 tests/Fixtures/Generators/objstm_pdf.py
+
+With --spoof-title it writes tests/Fixtures/Files/objstm-50-pages-spoofed-title.pdf instead: the same 50 pages plus an
+Info dictionary whose Title holds a newline and a forged `Pages: 1` line, which pdfinfo prints before the real
+`Pages: 50` line (audit ZLA-v-M-1).
 """
 import struct
 import sys
 import zlib
 
 PAGES = 50
-OUT = sys.argv[1] if len(sys.argv) > 1 else 'tests/Fixtures/Files/objstm-50-pages.pdf'
+SPOOF = '--spoof-title' in sys.argv[1:]
+paths = [a for a in sys.argv[1:] if not a.startswith('--')]
+OUT = paths[0] if paths else ('tests/Fixtures/Files/objstm-50-pages-spoofed-title.pdf' if SPOOF else 'tests/Fixtures/Files/objstm-50-pages.pdf')
 
 first_page = 3
 objects = {
@@ -18,6 +24,10 @@ objects = {
 }
 for n in range(first_page, first_page + PAGES):
     objects[n] = b'<< /Type /Page /Parent 2 0 R >>'
+info = None
+if SPOOF:
+    info = first_page + PAGES
+    objects[info] = b'<< /Title (x\\nPages:           1) >>'
 
 in_stream = sorted(objects)
 header_parts, body, offset = [], b'', 0
@@ -46,8 +56,9 @@ for n in range(1, xref_number + 1):
     else:
         rows.append(struct.pack('>BIH', 1, xref_offset, 0))
 xref = zlib.compress(b''.join(rows), 9)
-out += (b'%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R /Filter /FlateDecode /Length %d >>\nstream\n'
-        % (xref_number, xref_number + 1, len(xref))) + xref + b'\nendstream\nendobj\n'
+info_ref = (b' /Info %d 0 R' % info) if info else b''
+out += (b'%d 0 obj\n<< /Type /XRef /Size %d /W [1 4 2] /Root 1 0 R%s /Filter /FlateDecode /Length %d >>\nstream\n'
+        % (xref_number, xref_number + 1, info_ref, len(xref))) + xref + b'\nendstream\nendobj\n'
 out += b'startxref\n%d\n%%%%EOF\n' % xref_offset
 
 with open(OUT, 'wb') as handle:

@@ -22,9 +22,15 @@ final class FakePdfInspector implements PdfInspectorInterface
 
     /**
      * @param false|PdfFacts|null $answer fixed answer (null: unreadable); false counts the page objects
+     * @param bool $available what {@see self::available()} answers
      */
-    public function __construct(public PdfFacts|false|null $answer = false)
+    public function __construct(public PdfFacts|false|null $answer = false, public bool $available = true)
     {
+    }
+
+    public function available(): bool
+    {
+        return $this->available;
     }
 
     public function inspect(string $path, int $sizes = 1): ?PdfFacts
