@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+### Changed
+
+- **Upload form opens in a deferred modal** (REQ-UI-001 modals rule 8). The list page's *Upload a document* action is
+  still a plain link to the upload page (no-JavaScript path and deep link) and now opens the form in UiKit's remote form
+  dialog. The upload URL answers the full page or, for a dialog request (`X-Nowo-Dialog`), the form fragment
+  (`_upload_fragment.html.twig`) through `RemoteDialogResponder`; both vary on the header. A refused submit re-renders in
+  the dialog with `422`; a stored upload answers `204` + `X-Nowo-Redirect` to the review page (`303` on the full page).
+  CSRF, access checks, upload validation and intake limits are unchanged. Needs UiKit 2.28 or later (the bundle already
+  asked for 2.82). Demo: Playwright spec `modal.spec.ts`.
+
 ## [0.1.0] - 2026-12-16
 
 First release (0.1.0, not tagged yet). Everything below ships together; there is no earlier version to upgrade from.

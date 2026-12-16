@@ -32,9 +32,12 @@ test.describe('Document Extract Kit screenshots', () => {
         await page.screenshot({ path: resolve(outDir, `${name}-${scheme}.png`), fullPage: true });
       };
 
-      await page.goto('/documents/upload');
-      await expect(page.getByTestId('document-extract-upload')).toBeVisible();
+      // The upload form opens in the deferred dialog of the list page (REQ-UI-001 modals rule 8).
+      await page.goto('/documents');
+      await page.getByTestId('document-extract-upload-open').click();
+      await expect(page.getByTestId('document-extract-upload-dialog').getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
       await shot('upload');
+      await page.keyboard.press('Escape');
 
       await upload(page, 'camt053.xml', await sample(page, 'camt053.xml'), 'application/xml');
       await expect(page.getByTestId('document-extract-show')).toHaveAttribute('data-status', 'pending_review');

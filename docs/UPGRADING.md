@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
   - [Database schema](#database-schema)
@@ -10,6 +11,19 @@
   - [Scheduling and Messenger](#scheduling-and-messenger)
   - [Enabling remote engines safely](#enabling-remote-engines-safely)
   - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.1.1
+
+No configuration, schema or public API change. With `ui.enabled`, the list page now opens the upload form in a deferred
+modal ([USAGE](USAGE.md#upload-in-a-deferred-modal-011)); the upload page itself, its URL, route name and full-page
+answer stay (it is the no-JavaScript path and the deep link). Check, if you override templates or test the pages:
+
+- A host override of `@NowoDocumentExtractKitBundle/index.html.twig` must keep printing the `remote_form_dialog` shell
+  for the `upload_dialog` variable (see the bundle's `nowo_ui_list_after` block), or the action falls back to the plain
+  link and opens the full page.
+- The upload URL varies on `X-Nowo-Dialog` (`Vary` header) and answers `204` + `X-Nowo-Redirect` instead of `303` to a
+  request that sends it; a cache in front of the app must honour `Vary`.
+- The page script `js/nowo-ui-dialog.js` of UiKit must be loaded (it is in UiKit's default `scripts` list).
 
 ## To 0.1.0 (first install)
 

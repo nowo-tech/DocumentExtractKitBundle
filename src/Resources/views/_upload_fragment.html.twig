@@ -1,0 +1,27 @@
+{#-
+  Document extract upload form as the body of the deferred upload dialog (REQ-UI-001 modals rule 8; UiKit remote form
+  dialog, >= 2.28). The same URL answers the full page (upload.html.twig) and, for a dialog request (X-Nowo-Dialog),
+  this fragment: only the `body` block is printed, inside the dialog's content region. The actions row moves into the
+  dialog footer (UiKit 2.29), Cancel closes the dialog (data-nowo-ui-dialog-close). A refused submit answers 422 and this
+  fragment is rendered again, root errors (intake refusals, CSRF) first as role="alert". Variable: page (View\FormPage).
+-#}
+{% extends '@NowoUiKit/layout/fragment.html.twig' %}
+
+{% block body %}
+    {%- set _b = page.bundle -%}
+    {%- set form = page.form -%}
+    {% if page.formThemes is not empty %}{% form_theme form with page.formThemes %}{% endif %}
+    <div class="nowo-ui-form-page" data-nowo-ui-page="form"{{ nowo_ui_html_attrs(nowo_ui_attrs_without_class(page.attributes)) }}>
+        {% if page.header.intro is not null %}<p>{{ page.header.intro|nowo_ui_trans }}</p>{% endif %}
+        {{ form_start(form, {attr: {class: nowo_ui_class('form', _b), 'data-nowo-ui-region': 'form'}|merge(form.vars.errors|length > 0 ? {'aria-describedby': form.vars.id ~ '_root_errors'} : {})}) }}
+            {{ include('@NowoUiKitBundle/partials/_form_root_errors.html.twig', {form: form, bundle: _b}, false) }}
+            {% for child in form %}
+                {% if not child.rendered %}{{ form_row(child) }}{% endif %}
+            {% endfor %}
+            <div class="{{ nowo_ui_class('form_actions', _b) }}" data-nowo-ui-dialog-actions>
+                <button type="submit" class="{{ nowo_ui_class('btn_primary', _b) }}">{{ page.submitLabel|nowo_ui_trans }}</button>
+                <button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-nowo-ui-dialog-close>{{ 'action.cancel'|trans({}, 'NowoUiKitBundle') }}</button>
+            </div>
+        {{ form_end(form) }}
+    </div>
+{% endblock %}

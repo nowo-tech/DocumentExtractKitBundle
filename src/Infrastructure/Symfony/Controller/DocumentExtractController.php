@@ -39,6 +39,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\UploadType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
 use Nowo\TransactionContract\ConcurrencyConflict;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
+use Nowo\UiKitBundle\Twig\ThemeExtension;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Column;
 use Nowo\UiKitBundle\View\Crumb;
@@ -97,6 +99,9 @@ use function trim;
 final readonly class DocumentExtractController
 {
     /** Media types previewed inline; anything else is a download. */
+    /** Id of the deferred upload dialog of the list page. */
+    public const UPLOAD_DIALOG = 'document-extract-upload-dialog';
+
     public const INLINE = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
     /**
@@ -115,6 +120,7 @@ final readonly class DocumentExtractController
         private UiOptions $options,
         private SubjectAccessInterface $subjectAccess,
         private Auditor $audit,
+        private RemoteDialogResponder $dialog,
         private ?TranslatorInterface $translator = null,
     ) {
     }
@@ -143,9 +149,12 @@ final readonly class DocumentExtractController
                 'issues'       => $e->errorCount(),
                 'engine'       => $e->engine ?? '—',
             ], $items);
-            $actions = [];
+            $actions   = [];
+            $uploadUrl = null;
             if ($this->guard->may($actor, $tenant, DocumentAction::Upload)) {
-                $actions[] = new Action('create', $this->label('document_extract.ui.upload.title'), $this->url('upload', [], $subject instanceof SubjectRef ? ['subject_type' => $subject->type, 'subject_id' => $subject->id] : []), attributes: ['data-testid' => 'document-extract-upload-open']);
+                $uploadUrl = $this->url('upload', [], $subject instanceof SubjectRef ? ['subject_type' => $subject->type, 'subject_id' => $subject->id] : []);
+                // REQ-UI-001 modals rule 8: a plain link (no-JS path and deep link) that opens the upload form in the deferred modal.
+                $actions[] = new Action('create', $this->label('document_extract.ui.upload.title'), $uploadUrl, attributes: ['data-testid' => 'document-extract-upload-open'] + ThemeExtension::remoteFormOpener(self::UPLOAD_DIALOG, $this->trans('document_extract.ui.upload.title'), false, $uploadUrl));
             }
             if ($this->guard->may($actor, $tenant, DocumentAction::Export)) {
                 foreach ($this->queries->typeNames() as $type) {
@@ -171,11 +180,12 @@ final readonly class DocumentExtractController
             );
 
             return $this->render('@NowoDocumentExtractKitBundle/index.html.twig', [
-                'page'      => $listPage,
-                'statuses'  => array_map(fn (ExtractionStatus $s): array => ['value' => $s->value, 'label' => $this->trans('document_extract.status.' . $s->value), 'href' => $this->url('index', [], ['status' => $s->value]), 'current' => $s === $status], ExtractionStatus::cases()),
-                'all_href'  => $this->url('index'),
-                'prev_href' => $page > 1 ? $this->url('index', [], ['page' => $page - 1] + ($status === null ? [] : ['status' => $status->value])) : null,
-                'next_href' => $page < (int) ceil($total / $this->options->perPage) ? $this->url('index', [], ['page' => $page + 1] + ($status === null ? [] : ['status' => $status->value])) : null,
+                'page'          => $listPage,
+                'upload_dialog' => $uploadUrl === null ? null : self::UPLOAD_DIALOG,
+                'statuses'      => array_map(fn (ExtractionStatus $s): array => ['value' => $s->value, 'label' => $this->trans('document_extract.status.' . $s->value), 'href' => $this->url('index', [], ['status' => $s->value]), 'current' => $s === $status], ExtractionStatus::cases()),
+                'all_href'      => $this->url('index'),
+                'prev_href'     => $page > 1 ? $this->url('index', [], ['page' => $page - 1] + ($status === null ? [] : ['status' => $status->value])) : null,
+                'next_href'     => $page < (int) ceil($total / $this->options->perPage) ? $this->url('index', [], ['page' => $page + 1] + ($status === null ? [] : ['status' => $status->value])) : null,
             ]);
         });
     }
@@ -204,7 +214,8 @@ final readonly class DocumentExtractController
                     try {
                         $extraction = $this->intake->intake(new IntakeRequest($tenant, $actor, self::scalar($data['document_type'] ?? null), $file->getPathname(), $posted instanceof SubjectRef ? [$posted] : [], self::nullableString($data['idempotency_key'] ?? null)));
 
-                        return new Response('', Response::HTTP_SEE_OTHER, ['Location' => $this->url('show', ['id' => $extraction->id->value])]);
+                        // 303 for the full page, 204 + X-Nowo-Redirect inside the dialog (to the review page).
+                        return $this->dialog->redirect($this->url('show', ['id' => $extraction->id->value]), request: $request);
                     } catch (IntakeRefusedException $e) {
                         $form->addError(new FormError($this->trans($e->messageKey())));
                     }
@@ -220,7 +231,10 @@ final readonly class DocumentExtractController
                 attributes: ['data-testid' => 'document-extract-upload'],
             );
 
-            return $this->render('@NowoDocumentExtractKitBundle/upload.html.twig', ['page' => $page], $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK);
+            // One URL, two modes: the dialog request gets the form fragment, anything else the full page; both vary on the header.
+            $template = $this->dialog->template('@NowoDocumentExtractKitBundle/upload.html.twig', '@NowoDocumentExtractKitBundle/_upload_fragment.html.twig', $request);
+
+            return $this->dialog->fragment($this->render($template, ['page' => $page], $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
         });
     }
 
