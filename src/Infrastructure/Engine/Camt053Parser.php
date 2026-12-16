@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Engine;
 
 use DOMDocument;
+use DOMDocumentType;
 use DOMElement;
 use DOMNode;
 use DOMXPath;
@@ -65,7 +66,9 @@ final class Camt053Parser extends AbstractBankFileParser
         $loaded   = $document->loadXML($input->bytes(), LIBXML_NONET);
         libxml_clear_errors();
         libxml_use_internal_errors($previous);
-        if (!$loaded) {
+        // The byte check above is encoding-blind (a UTF-16 file hides its declaration): refuse any document type after
+        // parsing too. Entities are never substituted (no LIBXML_NOENT / DTDLOAD) and the network is off.
+        if (!$loaded || $document->doctype instanceof DOMDocumentType) {
             throw new EngineDeclinedException();
         }
         $xpath     = new DOMXPath($document);

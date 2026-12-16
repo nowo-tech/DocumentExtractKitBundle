@@ -10,6 +10,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Camt053Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function file_get_contents;
+
 /**
  * ISO 20022 CAMT.053 statements, including the hostile-XML refusals.
  */
@@ -68,6 +70,14 @@ final class Camt053ParserTest extends TestCase
         $this->expectException(EngineDeclinedException::class);
 
         (new Camt053Parser())->extract(Fixture::input('camt053-doctype.xml', 'application/xml'), new BankStatementType());
+    }
+
+    public function testRefusesADocumentTypeTheByteCheckCannotSee(): void
+    {
+        self::assertStringNotContainsString('<!DOCTYPE', (string) file_get_contents(Fixture::path('camt053-doctype-utf16.xml')));
+        $this->expectException(EngineDeclinedException::class);
+
+        (new Camt053Parser())->extract(Fixture::input('camt053-doctype-utf16.xml', 'application/xml'), new BankStatementType());
     }
 
     public function testDeclinesMalformedXml(): void
