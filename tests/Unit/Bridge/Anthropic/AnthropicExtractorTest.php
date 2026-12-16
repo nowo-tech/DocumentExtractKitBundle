@@ -310,17 +310,18 @@ final class AnthropicExtractorTest extends TestCase
         self::assertSame([$reason, $transient, true], [$e->reason, $e->transient, $e->reachedProvider]);
         self::assertNull($e->getPrevious());
         self::assertStringNotContainsString('Echo', $e->getMessage());
-        self::assertCount(1, $this->http->requests, 'no SDK retry with max_retries 0');
+        self::assertCount(1, $this->http->requests, 'no SDK retry');
     }
 
-    public function testTheFactoryHonoursTheRetryBudget(): void
+    public function testTheSdkNeverRetriesInsideOneReservation(): void
     {
-        $this->http->answers[] = RecordingHttpClient::json(500, ['type' => 'error', 'error' => ['type' => 'api_error', 'message' => 'x']], ['retry-after-ms' => '1']);
+        $this->http->answers[] = RecordingHttpClient::json(500, ['type' => 'error', 'error' => ['type' => 'api_error', 'message' => 'x']], ['retry-after-ms' => '1', 'x-should-retry' => 'true']);
         $this->http->answers[] = RecordingHttpClient::json(200, self::message('{"total":"1"}'));
-        $engine                = new AnthropicExtractor(new AnthropicClientFactory($this->http, 'https://api.test.invalid', 1), new Settings($this->config));
 
-        self::assertSame(['total' => '1'], $engine->extract($this->input('application/pdf'), $this->type)->fields);
-        self::assertCount(2, $this->http->requests);
+        $e = $this->failure($this->input('application/pdf'));
+
+        self::assertTrue($e->transient, 'the pipeline retries it with a new attempt');
+        self::assertCount(1, $this->http->requests);
     }
 
     private function failure(ExtractionInput $input): EngineFailedException
@@ -335,7 +336,7 @@ final class AnthropicExtractorTest extends TestCase
 
     private function engine(): AnthropicExtractor
     {
-        return new AnthropicExtractor(new AnthropicClientFactory($this->http, 'https://api.test.invalid', 0), new Settings($this->config));
+        return new AnthropicExtractor(new AnthropicClientFactory($this->http, 'https://api.test.invalid'), new Settings($this->config));
     }
 
     private function input(string $mediaType, int $pages = 1, string $tenant = 'acme'): ExtractionInput
