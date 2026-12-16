@@ -28,7 +28,7 @@ From the repository root: `make -C demo up-symfony8` does the same, `make demo-s
 
 ## What the demo shows
 
-`demo/symfony8` is a small Symfony 8.2 application with the review pages enabled:
+`demo/symfony8` is a small Symfony 8.1 application with the review pages enabled:
 
 - **Local engines only**: the bank-file parsers (Norma 43, CAMT.053, OFX, CSV mappings), the PDF text layer
   (`pdftotext`) and OCR (`tesseract`). The Claude engine is **disabled** (`engines.anthropic.enabled: false`,
@@ -65,7 +65,7 @@ Uploaded files are stored under the demo's private `var/` directory; never expos
 
 | Service | Image | Notes |
 | --- | --- | --- |
-| `php` | `dunglas/frankenphp:1-php8.5-alpine` | Symfony 8.2; the bundle mounted from the repository root through a Composer path repository; public DNS servers pinned for Composer |
+| `php` | `dunglas/frankenphp:1-php8.5-alpine` | Symfony 8.1; the bundle mounted from the repository root through a Composer path repository; public DNS servers pinned for Composer |
 | `db` | `mysql:8.4` (no host port, REQ-DEMO-006) | Demo credentials on the private Compose network (nothing secret in the repository) |
 
 The OCR programs and the malware scan of the demo are set up by `demo/symfony8/Dockerfile` and the demo's
@@ -74,7 +74,7 @@ The OCR programs and the malware scan of the demo are set up by `demo/symfony8/D
 ## PHP version policy
 
 Symfony 8 demos run on the **newest PHP minor published in the official FrankenPHP images** that the demo's
-`require.php` allows: today PHP **8.5**. The demo pins Symfony `8.2.*` (`extra.symfony.require`, REQ-DEMO-012). When
+`require.php` allows: today PHP **8.5**. The demo pins its direct Symfony requirements to `8.1.*` like the rest of the family (REQ-DEMO-012; without Flex, components pulled in only indirectly, such as `symfony/http-foundation`, may resolve to the latest patched 8.2.x); CI forward jobs keep testing the bundle on 8.2. When
 FrankenPHP ships a newer PHP and the constraint allows it, the image moves in a follow-up change (REQ-DEMO-010).
 
 ## Worker and classic mode
