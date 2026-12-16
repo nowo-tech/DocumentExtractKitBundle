@@ -39,6 +39,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfInspectorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
@@ -62,6 +63,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvStatementParser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Norma43Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\OfxParser;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfInfoInspector;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfTextEngine;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\TesseractEngine;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Export\CsvExportFormatter;
@@ -139,6 +141,7 @@ use function sys_get_temp_dir;
  * @phpstan-type Engines array{
  *     work_dir: string|null,
  *     disabled: list<string>,
+ *     pdf_info: array{binary: string, timeout: float, idle_timeout: float},
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
@@ -248,6 +251,7 @@ final class ServiceDefinitions
             $queue,
             $audit,
             $clock,
+            new Reference(PdfInspectorInterface::class),
             $logger,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
@@ -422,6 +426,9 @@ final class ServiceDefinitions
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
         $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/')]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);
+        $info = $engines['pdf_info'];
+        $container->setDefinition(PdfInfoInspector::class, new Definition(PdfInfoInspector::class, [new Reference(CommandRunnerInterface::class), $info['binary'], $info['timeout'], $info['idle_timeout']]));
+        $container->setAlias(PdfInspectorInterface::class, PdfInfoInspector::class);
 
         $mappings = [];
         foreach ($engines['csv']['mappings'] as $name => $mapping) {
@@ -610,7 +617,7 @@ final class ServiceDefinitions
         $engines   = $config['engines'];
         $tesseract = $engines['tesseract'];
         $anthropic = $engines['anthropic'];
-        $needed    = $engines['pdf_text']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
+        $needed    = $engines['pdf_text']['timeout'] + $engines['pdf_info']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
             + ($anthropic['enabled'] ? $anthropic['timeout'] * ($anthropic['max_retries'] + 1) : 0);
         if ($config['routing']['processing_lease'] < $needed) {
             throw new InvalidArgumentException(sprintf('nowo_document_extract_kit.routing.processing_lease (%d s) must cover the engine timeouts (%d s).', $config['routing']['processing_lease'], (int) ceil($needed)));

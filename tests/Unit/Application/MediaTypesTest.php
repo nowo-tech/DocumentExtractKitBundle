@@ -8,13 +8,8 @@ use Nowo\DocumentExtractKitBundle\Application\MediaTypes;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-use function file_put_contents;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
-
 /**
- * Accepted sniffed types, canonical forms and the cheap page count.
+ * Accepted sniffed types, canonical forms and the lower bound of PDF page objects.
  */
 #[CoversClass(MediaTypes::class)]
 final class MediaTypesTest extends TestCase
@@ -32,27 +27,13 @@ final class MediaTypesTest extends TestCase
         self::assertFalse(MediaTypes::needsConversion('image/jpeg'));
     }
 
-    public function testCountsPdfPages(): void
+    public function testCountsVisiblePageObjectsOnly(): void
     {
         $pdf = "%PDF-1.4\n1 0 obj << /Type /Pages /Count 3 >>\n2 0 obj << /Type /Page >>\n3 0 obj << /Type/Page >>\n4 0 obj <</Type /Page/Parent 1 0 R>>";
 
-        self::assertSame(3, MediaTypes::pages('application/pdf', $pdf));
-        self::assertSame(1, MediaTypes::pages('application/pdf', '%PDF-1.4 nothing'));
-        self::assertSame(1, MediaTypes::pages('image/png', $pdf));
+        self::assertSame(3, MediaTypes::pageObjects($pdf));
+        self::assertSame(0, MediaTypes::pageObjects('%PDF-1.5 pages in an object stream'));
         self::assertTrue(MediaTypes::looksLikePdf($pdf));
         self::assertFalse(MediaTypes::looksLikePdf('PK zip'));
-    }
-
-    public function testCountsPagesOfAFile(): void
-    {
-        $path = (string) tempnam(sys_get_temp_dir(), 'docx-pages-');
-        file_put_contents($path, "%PDF-1.4\n<< /Type /Page >> << /Type /Page >>");
-        try {
-            self::assertSame(2, MediaTypes::pagesOfFile('application/pdf', $path));
-            self::assertSame(1, MediaTypes::pagesOfFile('image/png', $path));
-            self::assertSame(1, MediaTypes::pagesOfFile('application/pdf', $path . '.missing'));
-        } finally {
-            unlink($path);
-        }
     }
 }

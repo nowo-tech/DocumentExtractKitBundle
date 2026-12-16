@@ -231,7 +231,7 @@ final class BundleWiringTest extends KernelTestCase
     public function aLeaseShorterThanTheEngineTimeoutsFailsTheBuild(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('processing_lease (900 s) must cover the engine timeouts (1050 s)');
+        $this->expectExceptionMessage('processing_lease (900 s) must cover the engine timeouts (1060 s)');
 
         $this->boot(['routing' => ['processing_lease' => 900], 'engines' => ['anthropic' => ['enabled' => true]]], [], 'standard', false);
     }

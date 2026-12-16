@@ -11,7 +11,7 @@ use function substr;
 
 /**
  * The media types intake accepts, sniffed from the content (never from the file name or the client's type), and a
- * cheap page count.
+ * lower bound of a PDF's pages.
  */
 final class MediaTypes
 {
@@ -61,16 +61,12 @@ final class MediaTypes
     }
 
     /**
-     * Pages of a document: the page objects of a PDF (at least 1), 1 for anything else. An estimate used for limits.
+     * Page objects (`/Type /Page`) visible in the raw bytes of a PDF: a lower bound only, since pages inside compressed
+     * object streams are invisible to it. The page count itself comes from a real parser.
      */
-    public static function pages(string $mediaType, string $bytes): int
+    public static function pageObjects(string $bytes): int
     {
-        if ($mediaType !== 'application/pdf') {
-            return 1;
-        }
-        $count = preg_match_all('#/Type\s*/Page(?![a-zA-Z])#', $bytes);
-
-        return $count > 0 ? $count : 1;
+        return (int) preg_match_all('#/Type\s*/Page(?![a-zA-Z])#', $bytes);
     }
 
     /**
@@ -79,13 +75,5 @@ final class MediaTypes
     public static function looksLikePdf(string $bytes): bool
     {
         return str_starts_with(substr($bytes, 0, 1024), '%PDF-');
-    }
-
-    /**
-     * Pages of a stored file (reads PDFs only).
-     */
-    public static function pagesOfFile(string $mediaType, string $path): int
-    {
-        return $mediaType === 'application/pdf' ? self::pages($mediaType, (string) @file_get_contents($path)) : 1;
     }
 }

@@ -14,6 +14,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\BudgetRequest;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentAction;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExportOptions;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfFacts;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(DocumentAction::class)]
 #[CoversClass(EngineKind::class)]
 #[CoversClass(ExportOptions::class)]
+#[CoversClass(PdfFacts::class)]
 #[CoversClass(ScanVerdict::class)]
 final class PortValueObjectsTest extends TestCase
 {
@@ -113,5 +115,21 @@ final class PortValueObjectsTest extends TestCase
         yield 'unknown delimiter' => ['#', '.'];
         yield 'unknown decimal' => [';', '-'];
         yield 'same char' => [',', ','];
+    }
+
+    public function testPdfFactsKeepThePagesAndTheLargestSide(): void
+    {
+        $facts = new PdfFacts(3, [[595.0, 842.0], [2000.0, 100.0]]);
+
+        self::assertSame(3, $facts->pages);
+        self::assertSame(2000.0, $facts->largestSide());
+        self::assertSame(0.0, (new PdfFacts(1))->largestSide());
+    }
+
+    public function testPdfFactsNeedAPage(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new PdfFacts(0);
     }
 }

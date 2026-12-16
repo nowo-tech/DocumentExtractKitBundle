@@ -2,6 +2,7 @@
 * text=auto eol=lf
 *.webp binary
 *.png binary
+*.pdf binary
 # Sample bank files keep their exact bytes (CRLF, Latin-1).
 /tests/Fixtures/Files/** -text
 /demo/*/public/samples/** -text

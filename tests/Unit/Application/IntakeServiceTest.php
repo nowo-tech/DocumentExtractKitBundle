@@ -16,11 +16,13 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfFacts;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
 use Nowo\DocumentExtractKitBundle\Tests\Support\ConfigurableSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeConfigProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeDocumentType;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakePdfInspector;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeScanner;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Files;
 use Nowo\DocumentExtractKitBundle\Tests\Support\ImmediateWriteRunner;
@@ -70,6 +72,8 @@ final class IntakeServiceTest extends TestCase
 
     private SequentialIdGenerator $ids;
 
+    private FakePdfInspector $pdfs;
+
     protected function setUp(): void
     {
         $this->ids     = new SequentialIdGenerator();
@@ -83,6 +87,7 @@ final class IntakeServiceTest extends TestCase
         $this->logger  = new RecordingLogger();
         $this->clock   = new MockClock(Extractions::NOW);
         $this->files   = new Files();
+        $this->pdfs    = new FakePdfInspector();
     }
 
     protected function tearDown(): void
@@ -199,6 +204,48 @@ final class IntakeServiceTest extends TestCase
     public function testRefusesTooManyPages(): void
     {
         $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf(4)));
+    }
+
+    public function testCountsThePagesWithTheInspectorAfterTheScan(): void
+    {
+        // Pages hidden in a compressed object stream: no page object in the bytes, the parser counts 50.
+        $path                   = $this->files->pdf(0);
+        $this->pdfs             = new FakePdfInspector(new PdfFacts(50));
+        $this->config->maxPages = 60;
+
+        $extraction = $this->service()->intake($this->request($path));
+
+        self::assertSame(50, $extraction->source->pages);
+        self::assertSame([[$path, 1]], $this->pdfs->inspected);
+        self::assertSame([$path], $this->scanner->scanned);
+
+        $this->config->maxPages = 49;
+        $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf(0, 'other')));
+    }
+
+    public function testVisiblePageObjectsAreALowerBound(): void
+    {
+        $this->pdfs = new FakePdfInspector(new PdfFacts(1));
+
+        self::assertSame(3, $this->service()->intake($this->request($this->files->pdf(3)))->source->pages);
+        $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf(4)));
+    }
+
+    public function testRefusesAPdfWhosePagesCannotBeCounted(): void
+    {
+        $this->pdfs = new FakePdfInspector(null);
+
+        $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf()));
+        self::assertSame([], $this->store->all());
+        self::assertContains('warning: Document extract: upload refused, the PDF pages cannot be counted.', $this->logger->lines());
+    }
+
+    public function testDoesNotInspectImages(): void
+    {
+        $this->pdfs = new FakePdfInspector(null);
+
+        self::assertSame(1, $this->service()->intake($this->request($this->files->png()))->source->pages);
+        self::assertSame([], $this->pdfs->inspected);
     }
 
     public function testRefusesAnInfectedFileBeforeStoringIt(): void
@@ -413,6 +460,7 @@ final class IntakeServiceTest extends TestCase
             $this->queue,
             new Auditor($this->audit),
             $this->clock,
+            $this->pdfs,
             $this->logger,
         );
     }

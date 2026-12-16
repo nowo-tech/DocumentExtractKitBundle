@@ -16,6 +16,8 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfFacts;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfInspectorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
@@ -27,17 +29,20 @@ use Psr\Log\NullLogger;
 use Throwable;
 
 use function count;
+use function file_get_contents;
 use function filesize;
 use function hash_file;
 use function is_file;
 use function is_readable;
+use function max;
 use function preg_match;
 
 use const FILEINFO_MIME_TYPE;
 
 /**
- * Takes a document in: checks type, size and pages against the tenant's limits, sniffs the media type, scans it
- * (mandatory, fail closed), checks the uploader may link it to the given host records, stores it and queues it
+ * Takes a document in: checks type and size against the tenant's limits, sniffs the media type, scans it
+ * (mandatory, fail closed), counts the pages of a scanned PDF with {@see PdfInspectorInterface} (refused when they
+ * cannot be counted or exceed the limit), checks the uploader may link it to the given host records, stores it and queues it
  * after the commit. Every outcome is audited.
  *
  * A retried upload with the same idempotency key (same tenant and uploader, within a day) returns the first
@@ -63,6 +68,7 @@ final readonly class IntakeService
         private ExtractionQueueInterface $queue,
         private Auditor $audit,
         private ClockInterface $clock,
+        private PdfInspectorInterface $pdfs,
         private LoggerInterface $logger = new NullLogger(),
     ) {
     }
@@ -125,10 +131,6 @@ final readonly class IntakeService
             // HEIC / HEIF: no engine reads them; the uploader converts to JPEG or PDF first.
             throw new IntakeRefusedException(IntakeRefusedException::CONVERTER);
         }
-        $pages = MediaTypes::pagesOfFile($mediaType, $request->path);
-        if ($pages > $this->settings->maxPages($tenant)) {
-            throw new IntakeRefusedException(IntakeRefusedException::PAGES);
-        }
         $sha256 = (string) hash_file('sha256', $request->path);
 
         $earlier = $this->retried($request) ?? $this->reusable($request, $sha256, $subjects);
@@ -141,6 +143,10 @@ final readonly class IntakeService
             $this->logger->warning('Document extract: upload refused by the malware scan.', ['verdict' => $verdict->value]);
 
             throw new IntakeRefusedException($verdict === ScanVerdict::Infected ? IntakeRefusedException::INFECTED : IntakeRefusedException::SCAN_FAILED);
+        }
+        $pages = $this->pages($mediaType, $request->path);
+        if ($pages > $this->settings->maxPages($tenant)) {
+            throw new IntakeRefusedException(IntakeRefusedException::PAGES);
         }
 
         $id = $this->ids->next();
@@ -248,5 +254,26 @@ final readonly class IntakeService
         } catch (Throwable $e) {
             $this->logger->warning('Document extract: an unused source copy could not be deleted.', ['exception_class' => $e::class]);
         }
+    }
+
+    /**
+     * Pages of the file: a PDF is counted by the PDF inspector (a real parser) and refused when it cannot be counted;
+     * page objects visible in the bytes act as a lower bound. Anything else is one page.
+     *
+     * @throws IntakeRefusedException
+     */
+    private function pages(string $mediaType, string $path): int
+    {
+        if ($mediaType !== 'application/pdf') {
+            return 1;
+        }
+        $facts = $this->pdfs->inspect($path);
+        if (!$facts instanceof PdfFacts) {
+            $this->logger->warning('Document extract: upload refused, the PDF pages cannot be counted.');
+
+            throw new IntakeRefusedException(IntakeRefusedException::PAGES);
+        }
+
+        return max($facts->pages, MediaTypes::pageObjects((string) @file_get_contents($path)));
     }
 }
