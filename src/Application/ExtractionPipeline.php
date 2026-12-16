@@ -395,7 +395,7 @@ final readonly class ExtractionPipeline
                 'region'           => $best->region,
                 'retention'        => $best->retention,
                 'failure'          => null,
-                'remoteSkipped'    => $denial?->reason ?? $skipped,
+                'remoteSkipped'    => $denial instanceof BudgetDecision ? $denial->reason : $skipped,
                 'remoteRetryAfter' => $denial?->retryAfter,
             ];
         }

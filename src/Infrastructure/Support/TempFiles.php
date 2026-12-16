@@ -24,7 +24,6 @@ use function is_string;
 use function mkdir;
 use function preg_match;
 use function random_bytes;
-use function rmdir;
 use function rtrim;
 use function str_starts_with;
 use function stream_copy_to_stream;

@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Support\ScratchJanitor;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use RuntimeException;
 
 use function basename;
@@ -244,6 +245,8 @@ final class TempFilesTest extends TestCase
 
     public function testTheJanitorTracksLiveDirectoriesUntilTheyAreRemoved(): void
     {
+        // Registered once per process: start as a fresh process would (a second registration is harmless).
+        (new ReflectionProperty(ScratchJanitor::class, 'registered'))->setValue(null, false);
         $temp   = new TempFiles($this->base);
         $stream = fopen('php://memory', 'r+');
         self::assertIsResource($stream);

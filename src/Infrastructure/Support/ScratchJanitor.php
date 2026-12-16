@@ -34,10 +34,11 @@ final class ScratchJanitor
     public static function track(string $dir): void
     {
         if (!self::$registered) {
-            register_shutdown_function(self::cleanup(...));
-            self::$registered = true;
+            // A dying worker (fatal error) still runs it: that is the only case it has anything left to remove.
+            register_shutdown_function(self::cleanup(...)); // @phpstan-ignore frankenphp.worker.noRegisterShutdownFunction
+            self::$registered = true; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
         }
-        self::$live[$dir] = true;
+        self::$live[$dir] = true; // @phpstan-ignore frankenphp.worker.noMutableStaticProperty
     }
 
     /**

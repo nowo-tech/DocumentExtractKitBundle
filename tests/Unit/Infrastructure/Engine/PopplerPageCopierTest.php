@@ -20,6 +20,7 @@ use function count;
 use function dirname;
 use function file_get_contents;
 use function file_put_contents;
+use function hrtime;
 use function is_dir;
 use function is_file;
 use function is_string;
@@ -28,7 +29,6 @@ use function rmdir;
 use function str_repeat;
 use function sys_get_temp_dir;
 use function unlink;
-use function usleep;
 
 /**
  * pdfseparate page by page + pdfunite through a scripted runner: arguments and file size caps, the running total,
@@ -36,6 +36,7 @@ use function usleep;
  * of the call is removed.
  */
 #[CoversClass(PopplerPageCopier::class)]
+#[CoversClass(PdfCopyFailure::class)]
 final class PopplerPageCopierTest extends TestCase
 {
     private string $work;
@@ -173,7 +174,10 @@ final class PopplerPageCopierTest extends TestCase
     public function testThePagesShareOneDeadline(): void
     {
         $slow = static function (array $command): CommandResult {
-            usleep(20000);
+            $until = hrtime(true) + 20000000;
+            while (hrtime(true) < $until) {
+                // Busy wait: the first page uses up the shared deadline.
+            }
             file_put_contents(self::arg($command, 6), 'p');
 
             return new CommandResult(0, '');

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Engine;
 
 use Nowo\DocumentExtractKitBundle\Application\MediaTypes;
-use Nowo\DocumentExtractKitBundle\Domain\Port\PdfFacts;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfFacts;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfInfoInspector;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageCopier;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\SymfonyCommandRunner;
