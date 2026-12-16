@@ -1,0 +1,244 @@
+# NowoDocumentExtractKitBundle translations (de): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Aufrufe externer Engines pro Mandant und Tag
+  remote_daily_pages: An externe Engines gesendete Seiten pro Mandant und Tag
+  max_pages: Maximale Seitenzahl eines Dokuments
+  max_bytes: Größter Upload in Bytes
+  retention_days: Tage, die eine Quelldatei nach der Entscheidung aufbewahrt wird
+  anthropic_model: Claude-Modell
+  anthropic_api_key: Claude-API-Schlüssel
+  status:
+    queued: In der Warteschlange
+    deferred: Wartet
+    processing: Wird verarbeitet
+    pending_review: Zu prüfen
+    approved: Freigegeben
+    rejected: Abgelehnt
+    failed: Fehlgeschlagen
+  type:
+    invoice: Rechnung
+    receipt: Beleg
+    bank_statement: Kontoauszug
+  role:
+    issuer: Aussteller
+    recipient: Empfänger
+    merchant: Händler
+    account: Kontoinhaber
+  reason:
+    tax_id_exact: gleiche Steuernummer
+    iban_exact: gleiche IBAN
+    email_exact: gleiche E-Mail
+    name_similar: ähnlicher Name
+  failure:
+    document_type: Der Dokumenttyp ist nicht mehr verfügbar.
+    source_purged: Die Quelldatei wurde gelöscht.
+    no_engine: Keine Engine konnte dieses Dokument lesen.
+    budget: Das Budget für die externe Extraktion ist aufgebraucht; das Dokument wird später erneut versucht.
+    timeout: Die Extraktion hat zu lange gedauert; sie wird erneut versucht.
+    unavailable: Die Extraktions-Engine ist nicht verfügbar; es wird erneut versucht.
+    process: Das lokale Extraktionswerkzeug ist fehlgeschlagen.
+    work_dir: Das Arbeitsverzeichnis ist nicht nutzbar.
+    invalid_output: Die Engine hat Daten geliefert, die nicht gelesen werden konnten.
+    refused: Die Engine hat das Lesen des Dokuments abgelehnt.
+    truncated: Die Antwort der Engine wurde abgeschnitten.
+    unexpected_stop: Die Engine wurde unerwartet beendet.
+    unsupported: Die Engine unterstützt diesen Dateityp nicht.
+  issue:
+    FIELD_MISSING: Ein Pflichtfeld fehlt.
+    TAX_ID_INVALID: Die Steuernummer ist ungültig.
+    TAX_ID_UNVERIFIED: Die Steuernummer konnte nicht überprüft werden.
+    IBAN_INVALID: Die IBAN ist ungültig.
+    TOTAL_MISMATCH: Die Gesamtsumme entspricht nicht der Zwischensumme zuzüglich Steuern.
+    TAX_TOTAL_MISMATCH: Die Steuersumme entspricht nicht der Summe der Steuern.
+    TAX_AMOUNT_MISMATCH: Ein Steuerbetrag passt nicht zu Bemessungsgrundlage und Steuersatz.
+    TAX_BASE_MISMATCH: Die Bemessungsgrundlagen stimmen nicht mit der Zwischensumme überein.
+    TAX_EXCEEDS_TOTAL: Die Steuern übersteigen die Gesamtsumme.
+    LINES_SUM_MISMATCH: Die Positionen ergeben nicht die Zwischensumme.
+    LINE_AMOUNT_MISMATCH: Ein Positionsbetrag passt nicht zu Menge und Einzelpreis.
+    DUE_BEFORE_ISSUE: Das Fälligkeitsdatum liegt vor dem Rechnungsdatum.
+    CORRECTED_INVOICE_MISSING: Eine Korrekturrechnung muss die korrigierte Rechnung benennen.
+    NEGATIVE_TOTAL: Die Gesamtsumme ist negativ.
+    CURRENCY_MISSING: Die Währung fehlt.
+    BALANCE_MISMATCH: Anfangssaldo plus Buchungen ergibt nicht den Endsaldo.
+    BALANCE_CONTINUITY: Die laufenden Salden der Buchungen sind nicht lückenlos.
+    PERIOD_INVALID: Der Zeitraum endet vor seinem Beginn.
+    MOVEMENT_OUT_OF_PERIOD: Eine Buchung liegt außerhalb des Auszugszeitraums.
+    NO_MOVEMENTS: Der Auszug enthält keine Buchungen.
+  field:
+    invoice:
+      kind: Art
+      number: Nummer
+      issue_date: Rechnungsdatum
+      due_date: Fälligkeitsdatum
+      currency: Währung
+      issuer:
+        name: Name des Ausstellers
+        tax_id: Steuernummer des Ausstellers
+        iban: IBAN des Ausstellers
+        email: E-Mail des Ausstellers
+        country: Land des Ausstellers
+      recipient:
+        name: Name des Empfängers
+        tax_id: Steuernummer des Empfängers
+        iban: IBAN des Empfängers
+        email: E-Mail des Empfängers
+        country: Land des Empfängers
+      subtotal: Zwischensumme
+      tax_total: Steuersumme
+      withholding: Einbehalt
+      total: Gesamtsumme
+      corrected_number: Nummer der korrigierten Rechnung
+      lines:
+        '*':
+          description: Positionsbeschreibung
+          quantity: Positionsmenge
+          unit_price: Positions-Einzelpreis
+          tax_rate: Positions-Steuersatz
+          amount: Positionsbetrag
+      taxes:
+        '*':
+          rate: Steuersatz
+          base: Bemessungsgrundlage
+          amount: Steuerbetrag
+    receipt:
+      number: Nummer
+      date: Datum
+      currency: Währung
+      merchant:
+        name: Name des Händlers
+        tax_id: Steuernummer des Händlers
+        iban: IBAN des Händlers
+        email: E-Mail des Händlers
+        country: Land des Händlers
+      tax_total: Steuersumme
+      total: Gesamtsumme
+      payment_method: Zahlungsart
+      lines:
+        '*':
+          description: Positionsbeschreibung
+          quantity: Positionsmenge
+          unit_price: Positions-Einzelpreis
+          tax_rate: Positions-Steuersatz
+          amount: Positionsbetrag
+      taxes:
+        '*':
+          rate: Steuersatz
+          base: Bemessungsgrundlage
+          amount: Steuerbetrag
+    bank_statement:
+      account:
+        name: Kontoinhaber
+        tax_id: Steuernummer des Inhabers
+        iban: IBAN des Kontos
+        email: E-Mail des Inhabers
+        country: Land des Inhabers
+      bank: Bank
+      currency: Währung
+      period_start: Zeitraum von
+      period_end: Zeitraum bis
+      opening_balance: Anfangssaldo
+      closing_balance: Endsaldo
+      movements:
+        '*':
+          date: Buchungsdatum
+          value_date: Wertstellung
+          amount: Buchungsbetrag
+          description: Buchungstext
+          reference: Buchungsreferenz
+          balance: Saldo nach der Buchung
+  error:
+    subject: Der verknüpfte Datensatz ist ungültig.
+    DOCX_001: Der Upload wurde abgelehnt.
+    DOCX_002: Das Dokument existiert nicht oder ist nicht sichtbar.
+    DOCX_003: Das Dokument wurde seit dem Öffnen geändert; bitte neu laden und erneut prüfen.
+    DOCX_004: Die korrigierten Daten sind ungültig.
+    DOCX_005: Die Extraktions-Engine ist fehlgeschlagen.
+    DOCX_006: Die Engine kann dieses Dokument nicht lesen.
+    DOCX_007: Unbekannter Dokumenttyp, unbekanntes Format oder unbekannte Tabelle.
+    DOCX_008: Zugriff verweigert.
+    DOCX_009: Das Budget für die externe Extraktion ist aufgebraucht.
+    CONFLICT_001: Die Datenbank hat die Änderung wegen eines Sperrkonflikts wiederholt abgelehnt; es wurde nichts gespeichert. Bitte später erneut versuchen.
+    CONFLICT_002: Die Datenbank hat die Änderung wegen eines Sperrkonflikts wiederholt abgelehnt; ein Teil wurde gespeichert. Bitte neu laden und prüfen.
+    intake:
+      type: Dieser Dateityp wird nicht akzeptiert.
+      size: Die Datei ist zu groß.
+      pages: Das Dokument hat zu viele Seiten.
+      empty: Die Datei ist leer.
+      infected: Die Datei wurde vom Virenscanner abgelehnt.
+      scan_failed: Die Datei konnte nicht geprüft werden; bitte später erneut versuchen.
+      document_type: Unbekannter Dokumenttyp.
+      storage: Die Datei konnte nicht gespeichert werden; bitte später erneut versuchen.
+      converter: Die Datei konnte nicht konvertiert werden.
+      subject: Ein verknüpfter Datensatz ist ungültig oder darf nicht verknüpft werden.
+      idempotency_key: Der Wiederholungsschlüssel ist ungültig.
+  ui:
+    index:
+      title: Dokumente
+      intro: Belege, Rechnungen und Kontoauszüge hochladen, das Gelesene prüfen und freigeben.
+      caption: Hochgeladene Dokumente
+      status: Status
+      type: Typ
+      engine: Engine
+      confidence: Konfidenz
+      issues: Probleme
+      created: Hochgeladen
+      filter: Filtern
+      all: Alle
+      empty_title: Noch keine Dokumente
+      empty: Laden Sie ein Dokument hoch, um zu beginnen.
+      pager: Seiten
+      newer: Neuer
+      older: Älter
+    upload:
+      title: Dokument hochladen
+      intro: PDF, Bild oder Bankdatei im Format Norma 43, CAMT.053, OFX oder CSV.
+      type: Dokumenttyp
+      file: Datei
+      file_help: Die Datei wird geprüft und nur für die Aufbewahrungsdauer gespeichert.
+      submit: Hochladen
+    show:
+      title: '%type%'
+      crumb: Dokument
+      back: Zurück zur Liste
+      summary: Zusammenfassung
+      status: Status
+      type: Typ
+      engine: Engine
+      confidence: Konfidenz
+      uploaded: Hochgeladen
+      duplicate: Duplikat
+      duplicate_of: Dieselbe Datei wurde bereits hochgeladen; öffnen Sie das frühere Dokument.
+      matched: 'Vorschlag: %role%'
+      failure: Grund
+      data: Extrahierte Daten
+      data_purged: Nach der Aufbewahrungsdauer gelöscht.
+      subjects: Verknüpfte Datensätze
+      no_subjects: Mit keinem Datensatz verknüpft.
+      subject_type: Datensatztyp
+      subject_id: Datensatz-ID
+      link: Verknüpfen
+      unlink: Verknüpfung lösen
+      source: Quelldokument
+      source_alt: Vorschau des Quelldokuments
+      open_source: Quelldokument öffnen
+      download_source: Quelldokument herunterladen
+      purged: Die Quelldatei wurde gelöscht.
+      issues: Probleme
+      fields: Extrahierte Felder
+      fields_caption: Extrahierte Felder mit ihrer Konfidenz
+      field: Feld
+      value: Wert
+      save: Korrekturen speichern
+      approve: Freigeben
+      reject: Ablehnen
+    export:
+      json: '%type% exportieren (JSON)'
+    message:
+      title: Die Aktion konnte nicht abgeschlossen werden
+      what: Was passiert ist
+      code: Code
+      back: Zurück
+      conflict: Gleichzeitig wurde eine andere Änderung gespeichert; es wurde nichts gespeichert. Bitte gleich erneut versuchen.
+      partial: Gleichzeitig wurde eine andere Änderung gespeichert; ein Teil der Änderung wurde gespeichert. Bitte neu laden und prüfen.
+      stale: Das Dokument wurde seit dem Öffnen geändert.
+      link_refused: Der Datensatz konnte nicht verknüpft oder getrennt werden.

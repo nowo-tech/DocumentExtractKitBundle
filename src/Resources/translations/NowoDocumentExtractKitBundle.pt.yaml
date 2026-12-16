@@ -1,0 +1,244 @@
+# NowoDocumentExtractKitBundle translations (pt): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Chamadas ao motor remoto por inquilino e dia
+  remote_daily_pages: Páginas enviadas a motores remotos por inquilino e dia
+  max_pages: Máximo de páginas de um documento
+  max_bytes: Maior carregamento em bytes
+  retention_days: Dias em que o ficheiro original é conservado após a decisão
+  anthropic_model: Modelo Claude
+  anthropic_api_key: Chave de API do Claude
+  status:
+    queued: Em fila
+    deferred: Em espera
+    processing: A processar
+    pending_review: Por rever
+    approved: Aprovado
+    rejected: Rejeitado
+    failed: Falhou
+  type:
+    invoice: Fatura
+    receipt: Recibo
+    bank_statement: Extrato bancário
+  role:
+    issuer: Emitente
+    recipient: Destinatário
+    merchant: Comerciante
+    account: Titular da conta
+  reason:
+    tax_id_exact: mesmo NIF
+    iban_exact: mesmo IBAN
+    email_exact: mesmo e-mail
+    name_similar: nome semelhante
+  failure:
+    document_type: O tipo de documento já não está disponível.
+    source_purged: O ficheiro original foi eliminado.
+    no_engine: Nenhum motor conseguiu ler este documento.
+    budget: O orçamento de extração remota esgotou-se; o documento será repetido mais tarde.
+    timeout: A extração demorou demasiado; será repetida.
+    unavailable: O motor de extração não está disponível; será repetido.
+    process: A ferramenta de extração local falhou.
+    work_dir: A diretoria de trabalho não é utilizável.
+    invalid_output: O motor devolveu dados que não puderam ser lidos.
+    refused: O motor recusou ler o documento.
+    truncated: A resposta do motor foi cortada.
+    unexpected_stop: O motor parou inesperadamente.
+    unsupported: O motor não suporta este tipo de ficheiro.
+  issue:
+    FIELD_MISSING: Falta um campo obrigatório.
+    TAX_ID_INVALID: O NIF não é válido.
+    TAX_ID_UNVERIFIED: Não foi possível verificar o NIF.
+    IBAN_INVALID: O IBAN não é válido.
+    TOTAL_MISMATCH: O total não corresponde ao subtotal mais os impostos.
+    TAX_TOTAL_MISMATCH: O total de impostos não corresponde à soma dos impostos.
+    TAX_AMOUNT_MISMATCH: O valor de um imposto não corresponde à sua base e taxa.
+    TAX_BASE_MISMATCH: As bases tributáveis não correspondem ao subtotal.
+    TAX_EXCEEDS_TOTAL: Os impostos excedem o total.
+    LINES_SUM_MISMATCH: As linhas não somam o subtotal.
+    LINE_AMOUNT_MISMATCH: O valor de uma linha não corresponde à sua quantidade e preço unitário.
+    DUE_BEFORE_ISSUE: A data de vencimento é anterior à data de emissão.
+    CORRECTED_INVOICE_MISSING: Uma fatura retificativa deve indicar a fatura que retifica.
+    NEGATIVE_TOTAL: O total é negativo.
+    CURRENCY_MISSING: Falta a moeda.
+    BALANCE_MISMATCH: O saldo inicial mais os movimentos não é igual ao saldo final.
+    BALANCE_CONTINUITY: Os saldos acumulados dos movimentos não são contínuos.
+    PERIOD_INVALID: O período termina antes de começar.
+    MOVEMENT_OUT_OF_PERIOD: Um movimento está fora do período do extrato.
+    NO_MOVEMENTS: O extrato não tem movimentos.
+  field:
+    invoice:
+      kind: Tipo
+      number: Número
+      issue_date: Data de emissão
+      due_date: Data de vencimento
+      currency: Moeda
+      issuer:
+        name: Nome do emitente
+        tax_id: NIF do emitente
+        iban: IBAN do emitente
+        email: E-mail do emitente
+        country: País do emitente
+      recipient:
+        name: Nome do destinatário
+        tax_id: NIF do destinatário
+        iban: IBAN do destinatário
+        email: E-mail do destinatário
+        country: País do destinatário
+      subtotal: Subtotal
+      tax_total: Total de impostos
+      withholding: Retenção
+      total: Total
+      corrected_number: Número da fatura retificada
+      lines:
+        '*':
+          description: Descrição da linha
+          quantity: Quantidade da linha
+          unit_price: Preço unitário da linha
+          tax_rate: Taxa de imposto da linha
+          amount: Valor da linha
+      taxes:
+        '*':
+          rate: Taxa de imposto
+          base: Base tributável
+          amount: Valor do imposto
+    receipt:
+      number: Número
+      date: Data
+      currency: Moeda
+      merchant:
+        name: Nome do comerciante
+        tax_id: NIF do comerciante
+        iban: IBAN do comerciante
+        email: E-mail do comerciante
+        country: País do comerciante
+      tax_total: Total de impostos
+      total: Total
+      payment_method: Método de pagamento
+      lines:
+        '*':
+          description: Descrição da linha
+          quantity: Quantidade da linha
+          unit_price: Preço unitário da linha
+          tax_rate: Taxa de imposto da linha
+          amount: Valor da linha
+      taxes:
+        '*':
+          rate: Taxa de imposto
+          base: Base tributável
+          amount: Valor do imposto
+    bank_statement:
+      account:
+        name: Titular da conta
+        tax_id: NIF do titular
+        iban: IBAN da conta
+        email: E-mail do titular
+        country: País do titular
+      bank: Banco
+      currency: Moeda
+      period_start: Início do período
+      period_end: Fim do período
+      opening_balance: Saldo inicial
+      closing_balance: Saldo final
+      movements:
+        '*':
+          date: Data do movimento
+          value_date: Data-valor
+          amount: Valor do movimento
+          description: Descrição do movimento
+          reference: Referência do movimento
+          balance: Saldo após o movimento
+  error:
+    subject: O registo associado não é válido.
+    DOCX_001: O carregamento foi recusado.
+    DOCX_002: O documento não existe ou não está visível.
+    DOCX_003: O documento foi alterado desde que foi aberto; é necessário recarregá-lo e revê-lo novamente.
+    DOCX_004: Os dados corrigidos não são válidos.
+    DOCX_005: O motor de extração falhou.
+    DOCX_006: O motor não consegue ler este documento.
+    DOCX_007: Tipo de documento, formato ou tabela desconhecido.
+    DOCX_008: Acesso negado.
+    DOCX_009: O orçamento de extração remota esgotou-se.
+    CONFLICT_001: A base de dados continuou a recusar a alteração devido a um conflito de bloqueio; nada foi guardado. Tente novamente mais tarde.
+    CONFLICT_002: A base de dados continuou a recusar a alteração devido a um conflito de bloqueio; parte foi guardada. Recarregue e verifique.
+    intake:
+      type: Este tipo de ficheiro não é aceite.
+      size: O ficheiro é demasiado grande.
+      pages: O documento tem demasiadas páginas.
+      empty: O ficheiro está vazio.
+      infected: O ficheiro foi rejeitado pelo antivírus.
+      scan_failed: Não foi possível analisar o ficheiro; tente novamente mais tarde.
+      document_type: Tipo de documento desconhecido.
+      storage: Não foi possível guardar o ficheiro; tente novamente mais tarde.
+      converter: Não foi possível converter o ficheiro.
+      subject: Um registo associado não é válido ou não pode ser associado.
+      idempotency_key: A chave de repetição não é válida.
+  ui:
+    index:
+      title: Documentos
+      intro: Carregue recibos, faturas e extratos bancários, reveja o que foi lido e aprove-o.
+      caption: Documentos carregados
+      status: Estado
+      type: Tipo
+      engine: Motor
+      confidence: Confiança
+      issues: Problemas
+      created: Carregado
+      filter: Filtrar
+      all: Todos
+      empty_title: Ainda não há documentos
+      empty: Carregue um documento para começar.
+      pager: Páginas
+      newer: Mais recentes
+      older: Mais antigos
+    upload:
+      title: Carregar um documento
+      intro: PDF, imagem ou ficheiro bancário Norma 43, CAMT.053, OFX ou CSV.
+      type: Tipo de documento
+      file: Ficheiro
+      file_help: O ficheiro é analisado e só é conservado durante o período de retenção.
+      submit: Carregar
+    show:
+      title: '%type%'
+      crumb: Documento
+      back: Voltar à lista
+      summary: Resumo
+      status: Estado
+      type: Tipo
+      engine: Motor
+      confidence: Confiança
+      uploaded: Carregado
+      duplicate: Duplicado
+      duplicate_of: O mesmo ficheiro já foi carregado antes; abra o documento anterior.
+      matched: 'Sugerido: %role%'
+      failure: Motivo
+      data: Dados extraídos
+      data_purged: Eliminados após o período de retenção.
+      subjects: Registos associados
+      no_subjects: Não está associado a nenhum registo.
+      subject_type: Tipo de registo
+      subject_id: Id do registo
+      link: Associar
+      unlink: Desassociar
+      source: Documento original
+      source_alt: Pré-visualização do documento original
+      open_source: Abrir o documento original
+      download_source: Transferir o documento original
+      purged: O ficheiro original foi eliminado.
+      issues: Problemas
+      fields: Campos extraídos
+      fields_caption: Campos extraídos com a respetiva confiança
+      field: Campo
+      value: Valor
+      save: Guardar correções
+      approve: Aprovar
+      reject: Rejeitar
+    export:
+      json: Exportar %type% (JSON)
+    message:
+      title: Não foi possível concluir a ação
+      what: O que aconteceu
+      code: Código
+      back: Voltar
+      conflict: Outra alteração estava a ser guardada ao mesmo tempo; nada foi guardado. Tente novamente dentro de instantes.
+      partial: Outra alteração estava a ser guardada ao mesmo tempo; parte da alteração foi guardada. Recarregue e verifique.
+      stale: O documento foi alterado desde que foi aberto.
+      link_refused: Não foi possível associar ou desassociar o registo.

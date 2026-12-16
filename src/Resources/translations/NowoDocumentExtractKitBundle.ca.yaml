@@ -1,0 +1,244 @@
+# NowoDocumentExtractKitBundle translations (ca): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Crides al motor remot per inquilí i dia
+  remote_daily_pages: Pàgines enviades a motors remots per inquilí i dia
+  max_pages: Màxim de pàgines d'un document
+  max_bytes: Pujada més gran en bytes
+  retention_days: Dies que es conserva el fitxer original després de la decisió
+  anthropic_model: Model de Claude
+  anthropic_api_key: Clau d'API de Claude
+  status:
+    queued: En cua
+    deferred: En espera
+    processing: Processant
+    pending_review: Per revisar
+    approved: Aprovat
+    rejected: Rebutjat
+    failed: Fallit
+  type:
+    invoice: Factura
+    receipt: Rebut
+    bank_statement: Extracte bancari
+  role:
+    issuer: Emissor
+    recipient: Destinatari
+    merchant: Comerç
+    account: Titular del compte
+  reason:
+    tax_id_exact: mateix NIF
+    iban_exact: mateix IBAN
+    email_exact: mateix correu electrònic
+    name_similar: nom similar
+  failure:
+    document_type: El tipus de document ja no està disponible.
+    source_purged: El fitxer original s'ha eliminat.
+    no_engine: Cap motor no ha pogut llegir aquest document.
+    budget: S'ha esgotat el pressupost d'extracció remota; el document es reintentarà més tard.
+    timeout: L'extracció ha trigat massa; es reintentarà.
+    unavailable: El motor d'extracció no està disponible; es reintentarà.
+    process: Ha fallat l'eina d'extracció local.
+    work_dir: El directori de treball no es pot fer servir.
+    invalid_output: El motor ha retornat dades que no s'han pogut llegir.
+    refused: El motor ha rebutjat llegir el document.
+    truncated: La resposta del motor s'ha tallat.
+    unexpected_stop: El motor s'ha aturat inesperadament.
+    unsupported: El motor no admet aquest tipus de fitxer.
+  issue:
+    FIELD_MISSING: Falta un camp obligatori.
+    TAX_ID_INVALID: El NIF no és vàlid.
+    TAX_ID_UNVERIFIED: No s'ha pogut verificar el NIF.
+    IBAN_INVALID: L'IBAN no és vàlid.
+    TOTAL_MISMATCH: El total no coincideix amb el subtotal més els impostos.
+    TAX_TOTAL_MISMATCH: El total d'impostos no coincideix amb la suma dels impostos.
+    TAX_AMOUNT_MISMATCH: L'import d'un impost no coincideix amb la seva base i tipus.
+    TAX_BASE_MISMATCH: Les bases imposables no coincideixen amb el subtotal.
+    TAX_EXCEEDS_TOTAL: Els impostos superen el total.
+    LINES_SUM_MISMATCH: Les línies no sumen el subtotal.
+    LINE_AMOUNT_MISMATCH: L'import d'una línia no coincideix amb la quantitat i el preu unitari.
+    DUE_BEFORE_ISSUE: La data de venciment és anterior a la data d'emissió.
+    CORRECTED_INVOICE_MISSING: Una factura rectificativa ha d'indicar la factura que rectifica.
+    NEGATIVE_TOTAL: El total és negatiu.
+    CURRENCY_MISSING: Falta la moneda.
+    BALANCE_MISMATCH: El saldo inicial més els moviments no és igual al saldo final.
+    BALANCE_CONTINUITY: Els saldos acumulats dels moviments no són continus.
+    PERIOD_INVALID: El període acaba abans de començar.
+    MOVEMENT_OUT_OF_PERIOD: Un moviment queda fora del període de l'extracte.
+    NO_MOVEMENTS: L'extracte no té moviments.
+  field:
+    invoice:
+      kind: Tipus
+      number: Número
+      issue_date: Data d'emissió
+      due_date: Data de venciment
+      currency: Moneda
+      issuer:
+        name: Nom de l'emissor
+        tax_id: NIF de l'emissor
+        iban: IBAN de l'emissor
+        email: Correu electrònic de l'emissor
+        country: País de l'emissor
+      recipient:
+        name: Nom del destinatari
+        tax_id: NIF del destinatari
+        iban: IBAN del destinatari
+        email: Correu electrònic del destinatari
+        country: País del destinatari
+      subtotal: Subtotal
+      tax_total: Total d'impostos
+      withholding: Retenció
+      total: Total
+      corrected_number: Número de la factura rectificada
+      lines:
+        '*':
+          description: Descripció de la línia
+          quantity: Quantitat de la línia
+          unit_price: Preu unitari de la línia
+          tax_rate: Tipus impositiu de la línia
+          amount: Import de la línia
+      taxes:
+        '*':
+          rate: Tipus impositiu
+          base: Base imposable
+          amount: Import de l'impost
+    receipt:
+      number: Número
+      date: Data
+      currency: Moneda
+      merchant:
+        name: Nom del comerç
+        tax_id: NIF del comerç
+        iban: IBAN del comerç
+        email: Correu electrònic del comerç
+        country: País del comerç
+      tax_total: Total d'impostos
+      total: Total
+      payment_method: Mètode de pagament
+      lines:
+        '*':
+          description: Descripció de la línia
+          quantity: Quantitat de la línia
+          unit_price: Preu unitari de la línia
+          tax_rate: Tipus impositiu de la línia
+          amount: Import de la línia
+      taxes:
+        '*':
+          rate: Tipus impositiu
+          base: Base imposable
+          amount: Import de l'impost
+    bank_statement:
+      account:
+        name: Titular del compte
+        tax_id: NIF del titular
+        iban: IBAN del compte
+        email: Correu electrònic del titular
+        country: País del titular
+      bank: Banc
+      currency: Moneda
+      period_start: Inici del període
+      period_end: Fi del període
+      opening_balance: Saldo inicial
+      closing_balance: Saldo final
+      movements:
+        '*':
+          date: Data del moviment
+          value_date: Data valor
+          amount: Import del moviment
+          description: Descripció del moviment
+          reference: Referència del moviment
+          balance: Saldo després del moviment
+  error:
+    subject: El registre vinculat no és vàlid.
+    DOCX_001: S'ha rebutjat la pujada.
+    DOCX_002: El document no existeix o no és visible.
+    DOCX_003: El document ha canviat des que es va obrir; cal recarregar-lo i revisar-lo de nou.
+    DOCX_004: Les dades corregides no són vàlides.
+    DOCX_005: Ha fallat el motor d'extracció.
+    DOCX_006: El motor no pot llegir aquest document.
+    DOCX_007: Tipus de document, format o taula desconeguts.
+    DOCX_008: Accés denegat.
+    DOCX_009: S'ha esgotat el pressupost d'extracció remota.
+    CONFLICT_001: La base de dades ha continuat rebutjant el canvi per un conflicte de bloqueig; no s'ha desat res. Es pot reintentar més tard.
+    CONFLICT_002: La base de dades ha continuat rebutjant el canvi per un conflicte de bloqueig; se n'ha desat una part. Cal recarregar i comprovar.
+    intake:
+      type: Aquest tipus de fitxer no s'admet.
+      size: El fitxer és massa gran.
+      pages: El document té massa pàgines.
+      empty: El fitxer és buit.
+      infected: L'antivirus ha rebutjat el fitxer.
+      scan_failed: No s'ha pogut analitzar el fitxer; es pot reintentar més tard.
+      document_type: Tipus de document desconegut.
+      storage: No s'ha pogut emmagatzemar el fitxer; es pot reintentar més tard.
+      converter: No s'ha pogut convertir el fitxer.
+      subject: Un registre vinculat no és vàlid o no es pot vincular.
+      idempotency_key: La clau de reintent no és vàlida.
+  ui:
+    index:
+      title: Documents
+      intro: Puja rebuts, factures i extractes bancaris, revisa el que s'ha llegit i aprova'l.
+      caption: Documents pujats
+      status: Estat
+      type: Tipus
+      engine: Motor
+      confidence: Confiança
+      issues: Incidències
+      created: Pujat
+      filter: Filtrar
+      all: Tots
+      empty_title: Encara no hi ha documents
+      empty: Puja un document per començar.
+      pager: Pàgines
+      newer: Més recents
+      older: Més antics
+    upload:
+      title: Pujar un document
+      intro: PDF, imatge o fitxer bancari Norma 43, CAMT.053, OFX o CSV.
+      type: Tipus de document
+      file: Fitxer
+      file_help: El fitxer s'analitza i només es conserva durant el període de retenció.
+      submit: Pujar
+    show:
+      title: '%type%'
+      crumb: Document
+      back: Tornar a la llista
+      summary: Resum
+      status: Estat
+      type: Tipus
+      engine: Motor
+      confidence: Confiança
+      uploaded: Pujat
+      duplicate: Duplicat
+      duplicate_of: El mateix fitxer es va pujar abans; obre el document anterior.
+      matched: 'Suggerit: %role%'
+      failure: Motiu
+      data: Dades extretes
+      data_purged: Eliminades després del període de retenció.
+      subjects: Registres vinculats
+      no_subjects: No està vinculat a cap registre.
+      subject_type: Tipus de registre
+      subject_id: Id del registre
+      link: Vincular
+      unlink: Desvincular
+      source: Document original
+      source_alt: Vista prèvia del document original
+      open_source: Obrir el document original
+      download_source: Descarregar el document original
+      purged: El fitxer original s'ha eliminat.
+      issues: Incidències
+      fields: Camps extrets
+      fields_caption: Camps extrets amb la seva confiança
+      field: Camp
+      value: Valor
+      save: Desar les correccions
+      approve: Aprovar
+      reject: Rebutjar
+    export:
+      json: Exportar %type% (JSON)
+    message:
+      title: No s'ha pogut completar l'acció
+      what: Què ha passat
+      code: Codi
+      back: Tornar
+      conflict: S'estava desant un altre canvi alhora; no s'ha desat res. Es pot reintentar d'aquí a un moment.
+      partial: S'estava desant un altre canvi alhora; s'ha desat una part del canvi. Cal recarregar i comprovar.
+      stale: El document ha canviat des que es va obrir.
+      link_refused: No s'ha pogut vincular o desvincular el registre.

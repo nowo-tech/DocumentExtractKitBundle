@@ -1,0 +1,244 @@
+# NowoDocumentExtractKitBundle translations (eu): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Urruneko motorrerako deiak maizter eta egun bakoitzeko
+  remote_daily_pages: Urruneko motorretara bidalitako orriak maizter eta egun bakoitzeko
+  max_pages: Dokumentu baten orri kopuru gehienekoa
+  max_bytes: Igoera handiena byteetan
+  retention_days: Erabakiaren ondoren jatorrizko fitxategia gordetzen den egun kopurua
+  anthropic_model: Claude eredua
+  anthropic_api_key: Claude-ren API gakoa
+  status:
+    queued: Ilaran
+    deferred: Zain
+    processing: Prozesatzen
+    pending_review: Berrikusteko
+    approved: Onartua
+    rejected: Baztertua
+    failed: Huts egin du
+  type:
+    invoice: Faktura
+    receipt: Ordainagiria
+    bank_statement: Banku-extraktua
+  role:
+    issuer: Igortzailea
+    recipient: Hartzailea
+    merchant: Merkataria
+    account: Kontuaren titularra
+  reason:
+    tax_id_exact: IFZ bera
+    iban_exact: IBAN bera
+    email_exact: posta elektroniko bera
+    name_similar: antzeko izena
+  failure:
+    document_type: Dokumentu mota ez dago erabilgarri jada.
+    source_purged: Jatorrizko fitxategia ezabatu da.
+    no_engine: Ez dago dokumentu hau irakur dezakeen motorrik.
+    budget: Urruneko erauzketaren aurrekontua agortu da; dokumentua geroago berriro saiatuko da.
+    timeout: Erauzketak luze jo du; berriro saiatuko da.
+    unavailable: Erauzketa-motorra ez dago erabilgarri; berriro saiatuko da.
+    process: Tokiko erauzketa-tresnak huts egin du.
+    work_dir: Lan-direktorioa ezin da erabili.
+    invalid_output: Motorrak irakurri ezin izan diren datuak itzuli ditu.
+    refused: Motorrak uko egin dio dokumentua irakurtzeari.
+    truncated: Motorraren erantzuna moztuta geratu da.
+    unexpected_stop: Motorra ustekabean gelditu da.
+    unsupported: Motorrak ez du fitxategi mota hau onartzen.
+  issue:
+    FIELD_MISSING: Derrigorrezko eremu bat falta da.
+    TAX_ID_INVALID: IFZ ez da baliozkoa.
+    TAX_ID_UNVERIFIED: Ezin izan da IFZ egiaztatu.
+    IBAN_INVALID: IBAN ez da baliozkoa.
+    TOTAL_MISMATCH: Guztizkoa ez dator bat azpitotala gehi zergekin.
+    TAX_TOTAL_MISMATCH: Zergen guztizkoa ez dator bat zergen batuketarekin.
+    TAX_AMOUNT_MISMATCH: Zerga baten zenbatekoa ez dator bat bere oinarri eta tasarekin.
+    TAX_BASE_MISMATCH: Zerga-oinarriak ez datoz bat azpitotalarekin.
+    TAX_EXCEEDS_TOTAL: Zergek guztizkoa gainditzen dute.
+    LINES_SUM_MISMATCH: Lerroek ez dute azpitotala ematen.
+    LINE_AMOUNT_MISMATCH: Lerro baten zenbatekoa ez dator bat bere kantitate eta prezio unitarioarekin.
+    DUE_BEFORE_ISSUE: Epemuga igorpen-data baino lehenagokoa da.
+    CORRECTED_INVOICE_MISSING: Zuzenketa-fakturak zuzentzen duen faktura adierazi behar du.
+    NEGATIVE_TOTAL: Guztizkoa negatiboa da.
+    CURRENCY_MISSING: Moneta falta da.
+    BALANCE_MISMATCH: Hasierako saldoa gehi mugimenduak ez da amaierako saldoaren berdina.
+    BALANCE_CONTINUITY: Mugimenduen saldo metatuak ez dira jarraituak.
+    PERIOD_INVALID: Aldia hasi baino lehen amaitzen da.
+    MOVEMENT_OUT_OF_PERIOD: Mugimendu bat extraktuaren aldiaren kanpoan dago.
+    NO_MOVEMENTS: Extraktuak ez du mugimendurik.
+  field:
+    invoice:
+      kind: Mota
+      number: Zenbakia
+      issue_date: Igorpen-data
+      due_date: Epemuga
+      currency: Moneta
+      issuer:
+        name: Igortzailearen izena
+        tax_id: Igortzailearen IFZ
+        iban: Igortzailearen IBAN
+        email: Igortzailearen posta elektronikoa
+        country: Igortzailearen herrialdea
+      recipient:
+        name: Hartzailearen izena
+        tax_id: Hartzailearen IFZ
+        iban: Hartzailearen IBAN
+        email: Hartzailearen posta elektronikoa
+        country: Hartzailearen herrialdea
+      subtotal: Azpitotala
+      tax_total: Zergen guztizkoa
+      withholding: Atxikipena
+      total: Guztizkoa
+      corrected_number: Zuzendutako fakturaren zenbakia
+      lines:
+        '*':
+          description: Lerroaren deskribapena
+          quantity: Lerroaren kantitatea
+          unit_price: Lerroaren prezio unitarioa
+          tax_rate: Lerroaren zerga-tasa
+          amount: Lerroaren zenbatekoa
+      taxes:
+        '*':
+          rate: Zerga-tasa
+          base: Zerga-oinarria
+          amount: Zergaren zenbatekoa
+    receipt:
+      number: Zenbakia
+      date: Data
+      currency: Moneta
+      merchant:
+        name: Merkatariaren izena
+        tax_id: Merkatariaren IFZ
+        iban: Merkatariaren IBAN
+        email: Merkatariaren posta elektronikoa
+        country: Merkatariaren herrialdea
+      tax_total: Zergen guztizkoa
+      total: Guztizkoa
+      payment_method: Ordainketa-modua
+      lines:
+        '*':
+          description: Lerroaren deskribapena
+          quantity: Lerroaren kantitatea
+          unit_price: Lerroaren prezio unitarioa
+          tax_rate: Lerroaren zerga-tasa
+          amount: Lerroaren zenbatekoa
+      taxes:
+        '*':
+          rate: Zerga-tasa
+          base: Zerga-oinarria
+          amount: Zergaren zenbatekoa
+    bank_statement:
+      account:
+        name: Kontuaren titularra
+        tax_id: Titularraren IFZ
+        iban: Kontuaren IBAN
+        email: Titularraren posta elektronikoa
+        country: Titularraren herrialdea
+      bank: Banku
+      currency: Moneta
+      period_start: Aldiaren hasiera
+      period_end: Aldiaren amaiera
+      opening_balance: Hasierako saldoa
+      closing_balance: Amaierako saldoa
+      movements:
+        '*':
+          date: Mugimenduaren data
+          value_date: Balio-data
+          amount: Mugimenduaren zenbatekoa
+          description: Mugimenduaren deskribapena
+          reference: Mugimenduaren erreferentzia
+          balance: Mugimenduaren osteko saldoa
+  error:
+    subject: Lotutako erregistroa ez da baliozkoa.
+    DOCX_001: Igoera baztertu da.
+    DOCX_002: Dokumentua ez dago edo ez da ikusten.
+    DOCX_003: Dokumentua aldatu da ireki zenuenetik; berriz kargatu eta berrikusi behar da.
+    DOCX_004: Zuzendutako datuak ez dira baliozkoak.
+    DOCX_005: Erauzketa-motorrak huts egin du.
+    DOCX_006: Motorrak ezin du dokumentu hau irakurri.
+    DOCX_007: Dokumentu mota, formatu edo taula ezezaguna.
+    DOCX_008: Sarbidea ukatu da.
+    DOCX_009: Urruneko erauzketaren aurrekontua agortu da.
+    CONFLICT_001: Datu-baseak aldaketa baztertzen jarraitu du blokeo-gatazka baten ondorioz; ez da ezer gorde. Geroago berriro saia daiteke.
+    CONFLICT_002: Datu-baseak aldaketa baztertzen jarraitu du blokeo-gatazka baten ondorioz; zati bat gorde da. Berriz kargatu eta egiaztatu behar da.
+    intake:
+      type: Fitxategi mota hau ez da onartzen.
+      size: Fitxategia handiegia da.
+      pages: Dokumentuak orri gehiegi ditu.
+      empty: Fitxategia hutsik dago.
+      infected: Birus-detektagailuak fitxategia baztertu du.
+      scan_failed: Ezin izan da fitxategia aztertu; geroago berriro saia daiteke.
+      document_type: Dokumentu mota ezezaguna.
+      storage: Ezin izan da fitxategia gorde; geroago berriro saia daiteke.
+      converter: Ezin izan da fitxategia bihurtu.
+      subject: Lotutako erregistro bat ez da baliozkoa edo ezin da lotu.
+      idempotency_key: Berriro saiatzeko gakoa ez da baliozkoa.
+  ui:
+    index:
+      title: Dokumentuak
+      intro: Igo ordainagiriak, fakturak eta banku-extraktuak, berrikusi irakurritakoa eta onartu.
+      caption: Igotako dokumentuak
+      status: Egoera
+      type: Mota
+      engine: Motorra
+      confidence: Konfiantza
+      issues: Intzidentziak
+      created: Igota
+      filter: Iragazi
+      all: Guztiak
+      empty_title: Oraindik ez dago dokumenturik
+      empty: Igo dokumentu bat hasteko.
+      pager: Orriak
+      newer: Berriagoak
+      older: Zaharragoak
+    upload:
+      title: Dokumentu bat igo
+      intro: PDF, irudia edo Norma 43, CAMT.053, OFX edo CSV banku-fitxategia.
+      type: Dokumentu mota
+      file: Fitxategia
+      file_help: Fitxategia aztertzen da eta atxikipen-aldian soilik gordetzen da.
+      submit: Igo
+    show:
+      title: '%type%'
+      crumb: Dokumentua
+      back: Zerrendara itzuli
+      summary: Laburpena
+      status: Egoera
+      type: Mota
+      engine: Motorra
+      confidence: Konfiantza
+      uploaded: Igota
+      duplicate: Bikoiztua
+      duplicate_of: Fitxategi bera lehenago igo zen; ireki aurreko dokumentua.
+      matched: 'Iradokita: %role%'
+      failure: Arrazoia
+      data: Erauzitako datuak
+      data_purged: Atxikipen-aldiaren ondoren ezabatuta.
+      subjects: Lotutako erregistroak
+      no_subjects: Ez dago inongo erregistrorekin lotuta.
+      subject_type: Erregistro mota
+      subject_id: Erregistroaren id
+      link: Lotu
+      unlink: Askatu
+      source: Jatorrizko dokumentua
+      source_alt: Jatorrizko dokumentuaren aurrebista
+      open_source: Ireki jatorrizko dokumentua
+      download_source: Deskargatu jatorrizko dokumentua
+      purged: Jatorrizko fitxategia ezabatu da.
+      issues: Intzidentziak
+      fields: Erauzitako eremuak
+      fields_caption: Erauzitako eremuak, beren konfiantzarekin
+      field: Eremua
+      value: Balioa
+      save: Gorde zuzenketak
+      approve: Onartu
+      reject: Baztertu
+    export:
+      json: Esportatu %type% (JSON)
+    message:
+      title: Ekintza ezin izan da burutu
+      what: Zer gertatu da
+      code: Kodea
+      back: Itzuli
+      conflict: Beste aldaketa bat aldi berean gordetzen ari zen; ez da ezer gorde. Berriro saia daiteke une batean.
+      partial: Beste aldaketa bat aldi berean gordetzen ari zen; aldaketaren zati bat gorde da. Berriz kargatu eta egiaztatu behar da.
+      stale: Dokumentua aldatu da ireki zenuenetik.
+      link_refused: Ezin izan da erregistroa lotu edo askatu.

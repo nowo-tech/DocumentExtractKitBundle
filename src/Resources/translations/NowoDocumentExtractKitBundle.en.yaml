@@ -1,0 +1,197 @@
+# NowoDocumentExtractKitBundle translations (en): pages, statuses, document types, fields, issues and error codes.
+document_extract:
+  remote_daily_calls: Remote engine calls per tenant and day
+  remote_daily_pages: Pages sent to remote engines per tenant and day
+  max_pages: Most pages of a document
+  max_bytes: Largest upload in bytes
+  retention_days: Days a source file is kept after the decision
+  anthropic_model: Claude model
+  anthropic_api_key: Claude API key
+  status:
+    queued: Queued
+    deferred: Waiting
+    processing: Processing
+    pending_review: To review
+    approved: Approved
+    rejected: Rejected
+    failed: Failed
+  type:
+    invoice: Invoice
+    receipt: Receipt
+    bank_statement: Bank statement
+  role:
+    issuer: Issuer
+    recipient: Recipient
+    merchant: Merchant
+    account: Account holder
+  reason:
+    tax_id_exact: same tax id
+    iban_exact: same IBAN
+    email_exact: same e-mail
+    name_similar: similar name
+  failure:
+    document_type: The document type is no longer available.
+    source_purged: The source file has been deleted.
+    no_engine: No engine could read this document.
+    budget: The remote extraction budget is used up; the document will be retried later.
+    timeout: The extraction took too long; it will be retried.
+    unavailable: The extraction engine is unavailable; it will be retried.
+    process: The local extraction tool failed.
+    work_dir: The working directory is not usable.
+    invalid_output: The engine returned data that could not be read.
+    refused: The engine declined to read the document.
+    truncated: The engine answer was cut short.
+    unexpected_stop: The engine stopped unexpectedly.
+    unsupported: The engine does not support this file type.
+  issue:
+    FIELD_MISSING: A required field is missing.
+    TAX_ID_INVALID: The tax id is not valid.
+    TAX_ID_UNVERIFIED: The tax id could not be verified.
+    IBAN_INVALID: The IBAN is not valid.
+    TOTAL_MISMATCH: The total does not match the subtotal plus taxes.
+    TAX_TOTAL_MISMATCH: The tax total does not match the sum of the taxes.
+    TAX_AMOUNT_MISMATCH: A tax amount does not match its base and rate.
+    TAX_BASE_MISMATCH: The tax bases do not match the subtotal.
+    TAX_EXCEEDS_TOTAL: The taxes exceed the total.
+    LINES_SUM_MISMATCH: The lines do not add up to the subtotal.
+    LINE_AMOUNT_MISMATCH: A line amount does not match its quantity and unit price.
+    DUE_BEFORE_ISSUE: The due date is before the issue date.
+    CORRECTED_INVOICE_MISSING: A corrective invoice should name the invoice it corrects.
+    NEGATIVE_TOTAL: The total is negative.
+    CURRENCY_MISSING: The currency is missing.
+    BALANCE_MISMATCH: Opening balance plus movements does not equal the closing balance.
+    BALANCE_CONTINUITY: The running balances of the movements are not continuous.
+    PERIOD_INVALID: The period ends before it starts.
+    MOVEMENT_OUT_OF_PERIOD: A movement falls outside the statement period.
+    NO_MOVEMENTS: The statement has no movements.
+  field:
+    invoice:
+      kind: Kind
+      number: Number
+      issue_date: Issue date
+      due_date: Due date
+      currency: Currency
+      issuer: { name: Issuer name, tax_id: Issuer tax id, iban: Issuer IBAN, email: Issuer e-mail, country: Issuer country }
+      recipient: { name: Recipient name, tax_id: Recipient tax id, iban: Recipient IBAN, email: Recipient e-mail, country: Recipient country }
+      subtotal: Subtotal
+      tax_total: Tax total
+      withholding: Withholding
+      total: Total
+      corrected_number: Corrected invoice number
+      lines: { '*': { description: Line description, quantity: Line quantity, unit_price: Line unit price, tax_rate: Line tax rate, amount: Line amount } }
+      taxes: { '*': { rate: Tax rate, base: Tax base, amount: Tax amount } }
+    receipt:
+      number: Number
+      date: Date
+      currency: Currency
+      merchant: { name: Merchant name, tax_id: Merchant tax id, iban: Merchant IBAN, email: Merchant e-mail, country: Merchant country }
+      tax_total: Tax total
+      total: Total
+      payment_method: Payment method
+      lines: { '*': { description: Line description, quantity: Line quantity, unit_price: Line unit price, tax_rate: Line tax rate, amount: Line amount } }
+      taxes: { '*': { rate: Tax rate, base: Tax base, amount: Tax amount } }
+    bank_statement:
+      account: { name: Account holder, tax_id: Holder tax id, iban: Account IBAN, email: Holder e-mail, country: Holder country }
+      bank: Bank
+      currency: Currency
+      period_start: Period start
+      period_end: Period end
+      opening_balance: Opening balance
+      closing_balance: Closing balance
+      movements: { '*': { date: Movement date, value_date: Value date, amount: Movement amount, description: Movement description, reference: Movement reference, balance: Balance after movement } }
+  error:
+    subject: The linked record is not valid.
+    DOCX_001: The upload was refused.
+    DOCX_002: The document does not exist or is not visible.
+    DOCX_003: The document has changed since you opened it; reload and review it again.
+    DOCX_004: The corrected data is not valid.
+    DOCX_005: The extraction engine failed.
+    DOCX_006: The engine cannot read this document.
+    DOCX_007: Unknown document type, format or table.
+    DOCX_008: Access denied.
+    DOCX_009: The remote extraction budget is used up.
+    CONFLICT_001: The database kept refusing the change because of a lock conflict; nothing was saved. Try again later.
+    CONFLICT_002: The database kept refusing the change because of a lock conflict; part of it was saved. Reload and check.
+    intake:
+      type: This file type is not accepted.
+      size: The file is too large.
+      pages: The document has too many pages.
+      empty: The file is empty.
+      infected: The file was rejected by the malware scanner.
+      scan_failed: The file could not be scanned; try again later.
+      document_type: Unknown document type.
+      storage: The file could not be stored; try again later.
+      converter: The file could not be converted.
+      subject: A linked record is not valid or may not be linked.
+      idempotency_key: The retry key is not valid.
+  ui:
+    index:
+      title: Documents
+      intro: Upload receipts, invoices and bank statements, review what was read and approve it.
+      caption: Uploaded documents
+      status: Status
+      type: Type
+      engine: Engine
+      confidence: Confidence
+      issues: Issues
+      created: Uploaded
+      filter: Filter
+      all: All
+      empty_title: No documents yet
+      empty: Upload a document to start.
+      pager: Pages
+      newer: Newer
+      older: Older
+    upload:
+      title: Upload a document
+      intro: PDF, image, Norma 43, CAMT.053, OFX or CSV bank file.
+      type: Document type
+      file: File
+      file_help: The file is scanned and kept only for the retention period.
+      submit: Upload
+    show:
+      title: '%type%'
+      crumb: Document
+      back: Back to the list
+      summary: Summary
+      status: Status
+      type: Type
+      engine: Engine
+      confidence: Confidence
+      uploaded: Uploaded
+      duplicate: Duplicate
+      duplicate_of: The same file was uploaded before; open the earlier document.
+      matched: 'Suggested %role%'
+      failure: Reason
+      data: Extracted data
+      data_purged: Deleted after the retention period.
+      subjects: Linked records
+      no_subjects: Not linked to any record.
+      subject_type: Record type
+      subject_id: Record id
+      link: Link
+      unlink: Unlink
+      source: Source document
+      source_alt: Source document preview
+      open_source: Open the source document
+      download_source: Download the source document
+      purged: The source file has been deleted.
+      issues: Issues
+      fields: Extracted fields
+      fields_caption: Extracted fields with their confidence
+      field: Field
+      value: Value
+      save: Save corrections
+      approve: Approve
+      reject: Reject
+    export:
+      json: 'Export %type% (JSON)'
+    message:
+      title: The action could not be completed
+      what: What happened
+      code: Code
+      back: Back
+      conflict: Another change was being saved at the same time; nothing was saved. Try again in a moment.
+      partial: Another change was being saved at the same time; part of the change was saved. Reload and check.
+      stale: The document has changed since you opened it.
+      link_refused: The record could not be linked or unlinked.
