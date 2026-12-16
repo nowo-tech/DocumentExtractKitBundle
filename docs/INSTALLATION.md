@@ -38,7 +38,8 @@ The bundle ships Twig templates (the opt-in review pages), so it requires `twig/
 
 ## Register the bundle
 
-Symfony Flex registers it for every environment. Without Flex, add it to `config/bundles.php`:
+Symfony Flex registers it for every environment and copies a minimal `config/packages/nowo_document_extract_kit.yaml`
+(the recipe lives in `.symfony/recipe/`, REQ-RECIPE-001). Without Flex, add it to `config/bundles.php`:
 
 ```php
 return [
