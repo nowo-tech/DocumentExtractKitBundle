@@ -8,6 +8,7 @@
   - [DDD / hexagonal host](#ddd--hexagonal-host)
   - [Idempotency and duplicates](#idempotency-and-duplicates)
 - [Processing](#processing)
+  - [Messenger retries, failure transport and idempotency](#messenger-retries-failure-transport-and-idempotency)
 - [Reviewing from PHP](#reviewing-from-php)
 - [Reading approved documents](#reading-approved-documents)
 - [Events](#events)
@@ -172,6 +173,42 @@ to a private scratch file and runs the engine cascade. The outcome is one of:
 `DocumentExtracted` is dispatched for each of them. Run `nowo:document-extract:process <id>` to process a waiting
 document by hand, and schedule `nowo:document-extract:maintain`: it re-queues documents left `queued` / `deferred`,
 budget deferrals whose `retryAfter` passed, and `processing` documents whose lease expired (the worker died).
+
+### Messenger retries, failure transport and idempotency
+
+The bundle owns the retry of a document; Messenger's own retry only covers infrastructure errors.
+
+- **Pipeline retries.** A transient engine failure ends the run as `deferred` and the pipeline dispatches a new
+  `ProcessExtraction` with a `DelayStamp` of `routing.retry_delay` seconds (the transport must support delays, so use
+  a broker such as Doctrine, Redis or AMQP with the delayed-message plugin, not `in-memory`). Each run that reaches the
+  engines spends one attempt; at `routing.max_attempts` the document becomes `failed`. A budget refusal defers the
+  document until `retryAfter` and **does not spend an attempt**.
+- **Transport retry strategy.** Engine and provider errors never leave the handler, so they do not use Messenger's
+  retries. Only a database failure is rethrown, and then the transport's `retry_strategy` applies. Keep it short and
+  bounded:
+
+  ```yaml
+  framework:
+      messenger:
+          failure_transport: failed
+          transports:
+              async_documents:
+                  dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                  retry_strategy: { max_retries: 3, delay: 1000, multiplier: 2, max_delay: 60000 }
+              failed: 'doctrine://default?queue_name=failed'
+  ```
+
+- **Failure transport.** A message that exhausts the transport retries lands on the host's `failure_transport`. The
+  message holds the extraction id only, so the failed queue stores no document content and no provider detail. Retry
+  it with `messenger:failed:retry`; it is safe because the handler is idempotent.
+- **Idempotency and the lease.** The pipeline claims a row by writing `processing` and `claimedAt` with a version check,
+  so two workers (or a redelivery) never run the same document twice: the loser finds it claimed and returns without
+  doing anything, and an unknown, erased or already decided document is ignored. A worker that dies mid-run leaves the
+  row `processing`; after `routing.processing_lease` seconds `nowo:document-extract:maintain` re-queues it, and the
+  next run spends the attempt it was already charged. A document that used every attempt is failed (`attempts`) and
+  never run again, so a poisoned message cannot loop.
+- **Visibility timeout.** Keep the transport's redelivery or visibility timeout above the processing lease, or the
+  broker redelivers a message while the first worker still runs: harmless (the second run does nothing) but wasteful.
 
 ## Reviewing from PHP
 

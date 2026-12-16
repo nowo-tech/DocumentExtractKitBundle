@@ -19,7 +19,7 @@
   - [Logging and audit](#logging-and-audit)
 - [Limits, DoS and timeouts](#limits-dos-and-timeouts)
 - [Residual risks](#residual-risks)
-- [Release security checklist](#release-security-checklist)
+- [Release security checklist (12.4.1)](#release-security-checklist-1241)
 - [Reporting](#reporting)
 
 ## Scope
@@ -234,17 +234,25 @@ Without Messenger, engines run in the upload request: enable `messenger.enabled`
 - A worker that dies during a paid call is re-queued after the lease; the call may then run again (it is reported by
   its own usage event, and the budget guard counts it).
 
-## Release security checklist
+## Release security checklist (12.4.1)
 
-Before every tag:
+Before every tag the maintainer confirms each item (a note in the release PR or on the tag is enough). The items follow
+the house checklist (REQ-SEC-002).
 
-- [ ] `make release-check` green (PHPStan max with FrankenPHP rulesets, Deptrac, Igor, 100 % coverage, demos).
-- [ ] Database suite green on MySQL 8.4, MariaDB 11.4 and PostgreSQL 17 (`make test-with-db`).
-- [ ] No secret in the diff, the tests or the demos; the Claude engine tested only with the recorded fake.
-- [ ] Remote engines still off by default; `remote.enabled` still env-only; caps still default to 0.
-- [ ] Every new page or action calls the access checker with the document and is audited.
-- [ ] No document content in any new log, exception, event or audit context.
-- [ ] REQ-SEC-004 audit of the minor recorded; CHANGELOG and UPGRADING updated.
+| Item | Check |
+| --- | --- |
+| Policy | [ ] `.github/SECURITY.md` and this document are current for the release; supported versions table updated |
+| Dependencies | [ ] `composer audit --locked` clean for the package and for each demo (CI runs it); no abandoned or known-vulnerable requirement; dependency-floor job green |
+| Secrets | [ ] No secret in the diff, tests, fixtures or demos (the Claude engine is tested only with the recorded fake); `.env` and `.env.local` are in `.gitignore`; only placeholders are committed |
+| Recipe and config | [ ] `.symfony/recipe` and the sample configuration contain no credential and keep the safe defaults: remote engines off, `remote.enabled` env-only, caps 0, UI off, `allow_unauthenticated: false` |
+| Input | [ ] Every new input is validated (media type sniffed, size and page caps, id format, idempotency key pattern, subject checks) before use, and refusals do not echo the input |
+| Output | [ ] Twig autoescaping on, extracted values rendered as text, CSV cells guarded against formula injection, source preview served with `nosniff` and the sandboxing CSP, no new raw HTML |
+| Logs and events | [ ] No document content, field value, file name or secret in any new log, exception, event, audit context or Messenger failure payload |
+| Cryptography | [ ] The bundle implements no cipher: payload encryption is the host's `PayloadCipherInterface` (the documented example uses authenticated encryption with a per-tenant key); party keys stay SHA-256 hashes documented as pseudonymous; ids come from `random_bytes`-based UUID v7; keys come from env or the encrypted runtime settings and are never logged |
+| Permissions and exposure | [ ] Every new page or action calls the access checker with the document, answers 404 across tenants and 403 for a refused action, is CSRF-protected and is audited; routes are opt-in and the UI prefix is covered by `access_control` |
+| Limits and DoS | [ ] Upload size, pages, OCR pages, export size, process and HTTP timeouts, retry count and the processing lease are bounded and match the table in "Limits, DoS and timeouts"; no unbounded loop, query or response |
+| Quality gates | [ ] `make release-check` green (PHPStan max with FrankenPHP rulesets, Deptrac, Igor, 100 % coverage, demos); database suite green on MySQL 8.4, MariaDB 11.4 and PostgreSQL 17 (`make test-with-db`) |
+| AI security audit | [ ] REQ-SEC-004 audit of the minor recorded with a good grade in `BUNDLES_SECURITY_ANALYSIS.md`; CHANGELOG and UPGRADING updated |
 
 ## Reporting
 

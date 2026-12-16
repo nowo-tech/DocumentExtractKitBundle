@@ -21,6 +21,7 @@
 - [Audit](#audit)
 - [Security](#security)
 - [UI](#ui)
+  - [Overriding templates](#overriding-templates)
 - [Doctrine](#doctrine)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
@@ -368,6 +369,11 @@ framework:
 The message carries the extraction id only. Transient failures are retried by the bundle with a `DelayStamp` of
 `routing.retry_delay` seconds (your transport must support delays), up to `routing.max_attempts`.
 
+`ProcessExtractionHandler` is declared with `#[AsMessageHandler]` and the bundle defines the service and its
+`messenger.message_handler` tag itself, only when `messenger.enabled` is on (REQ-SF-003): without the option no handler
+is registered and no Messenger class is loaded, so hosts without `symfony/messenger` are unaffected. Retry strategy,
+failure transport and the interplay with the processing lease are in [USAGE.md](USAGE.md#messenger-retries-failure-transport-and-idempotency).
+
 ## Audit
 
 Entries (action, outcome, tenant, actor, document id, reason code, counts) go to the `document_extract` log channel at
@@ -385,9 +391,30 @@ own. `allow_all` with `allow_unauthenticated: true` opens everything (demos only
 
 `ui.enabled: true` registers the review pages and needs Twig, `symfony/form`, `symfony/validator`,
 `symfony/security-csrf`, UiKit, FormKit and SecurityBundle (unless `allow_unauthenticated`). The pages extend
-`ui.layout` (default `nowo_ui_kit.layouts.admin`). Templates can be overridden in
-`templates/bundles/NowoDocumentExtractKitBundle/`. The forms use the FormKit profile `document_extract_kit`, declared by
+`ui.layout` (default `nowo_ui_kit.layouts.admin`). The forms use the FormKit profile `document_extract_kit`, declared by
 the bundle when the host does not declare it.
+
+### Overriding templates
+
+The templates are registered under the `@NowoDocumentExtractKitBundle` Twig namespace and a file of the application always
+wins. To override one, create the same relative path under `templates/bundles/NowoDocumentExtractKitBundle/` (REQ-TWIG-001):
+
+| Subpath | Page |
+| --- | --- |
+| `index.html.twig` | List of extractions (filters, rows, pager) |
+| `upload.html.twig` | Upload form |
+| `show.html.twig` | Review page (fields, issues, source preview, actions) |
+| `message.html.twig` | Notice page shown after an action |
+
+The bundle ships no partials: every subpath above is a page that extends a UiKit page template, so a surgical override
+can extend the vendor template (`{% extends '@!NowoDocumentExtractKitBundle/show.html.twig' %}`) and replace one block
+(`nowo_ui_list_filters`, `nowo_ui_list_row`, `nowo_ui_list_after`, `nowo_ui_show_after`) instead of copying the file.
+
+Freeze versus update: a file in `templates/bundles/NowoDocumentExtractKitBundle/` hides the vendor file at that path
+until you delete or merge it, so it does not pick up the bundle's fixes on `composer update`. Prefer `ui.layout`, the
+UiKit blocks and a block-level override; a full-file copy is an escape hatch. Renaming or removing a subpath or a
+documented block is a breaking change and is listed in [UPGRADING.md](UPGRADING.md). To recover upstream, delete the
+override, clear the Twig cache and diff against the file under `vendor/nowo-tech/document-extract-kit-bundle/`.
 
 ## Doctrine
 

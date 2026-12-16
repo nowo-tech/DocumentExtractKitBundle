@@ -20,7 +20,7 @@ nothing to do there before the tag.
 
 1. The immediate security audit of the slice is recorded with a passing grade (REQ-SEC-004); every blocking finding
    is fixed and checked again. The tag never comes before the audit.
-2. The [release security checklist](SECURITY.md#release-security-checklist) is confirmed.
+2. The [release security checklist](SECURITY.md#release-security-checklist-1241) is confirmed.
 3. No open pull request is left (`make check-open-prs`, REQ-REL-003).
 4. [CHANGELOG.md](CHANGELOG.md): `[Unreleased]` becomes `## [0.x.0] - YYYY-MM-DD` in the release commit.
 5. [UPGRADING.md](UPGRADING.md): the section for that version is current (schema changes, configuration).
