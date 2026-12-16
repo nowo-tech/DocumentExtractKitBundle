@@ -2,11 +2,16 @@
 
 Every production file under `src/` mapped to the functional requirements of [spec.md](spec.md). Keep it in step with `src/` in every pull request (files added, moved or removed).
 
+**Last audited:** 2026-12-16 (after the host review, the independent security audit ZLA and the full REQ audit of 0.1.0).
+
 | File (under `src/`) | Requirements |
 |---|---|
 | `Application/Auditor.php` | FR-AUDIT-001 |
+| `Application/Claim.php` | FR-PIPE-001 |
+| `Application/ClaimLostException.php` | FR-PIPE-001 |
 | `Application/DocumentTypeRegistry.php` | FR-TYPE-001 |
 | `Application/EngineRegistry.php` | FR-ENGINE-001 |
+| `Application/ErasureResult.php` | FR-GDPR-001 |
 | `Application/ExportService.php` | FR-EXPORT-001 |
 | `Application/ExtractionChanges.php` | FR-PIPE-001 |
 | `Application/ExtractionPipeline.php` | FR-PIPE-001 |
@@ -34,6 +39,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/InvoiceLine.php` | FR-TYPE-001 |
 | `Domain/Document/Movement.php` | FR-TYPE-001 |
 | `Domain/Document/Party.php` | FR-TYPE-001 |
+| `Domain/Document/PartyKeys.php` | FR-PARTY-001, FR-GDPR-001 |
 | `Domain/Document/Receipt.php` | FR-TYPE-001 |
 | `Domain/Document/TaxLine.php` | FR-TYPE-001 |
 | `Domain/Event/DocumentApproved.php` | FR-EVT-001 |
@@ -85,6 +91,8 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/MalwareScannerInterface.php` | FR-SCAN-001 |
 | `Domain/Port/PartyResolverInterface.php` | FR-PARTY-001 |
 | `Domain/Port/PayloadCipherInterface.php` | FR-CIPHER-001 |
+| `Domain/Port/PdfFacts.php` | FR-INTAKE-001, FR-ENGINE-003 |
+| `Domain/Port/PdfInspectorInterface.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Domain/Port/ScanVerdict.php` | FR-SCAN-001 |
 | `Domain/Port/ScratchFilesInterface.php` | FR-STORE-001 |
 | `Domain/Port/SourceFileStoreInterface.php` | FR-STORE-001 |
@@ -113,6 +121,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Dbal/DbalWriteRunner.php` | FR-CONC-001 |
 | `Infrastructure/Dbal/ExtractionRowMapper.php` | FR-CIPHER-001, FR-CONC-001 |
 | `Infrastructure/Dbal/TableNames.php` | FR-CONC-001 |
+| `Infrastructure/Dbal/UnreadablePayloadException.php` | FR-CIPHER-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractUsage.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtraction.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractionLine.php` | FR-PERSIST-001 |
@@ -126,6 +135,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Engine/CsvStatementParser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/Norma43Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/OfxParser.php` | FR-ENGINE-002 |
+| `Infrastructure/Engine/PdfInfoInspector.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Infrastructure/Engine/PdfTextEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Engine/TesseractEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Export/CsvExportFormatter.php` | FR-EXPORT-001 |
@@ -170,12 +180,6 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Security/RoleAccessChecker.php` | FR-ACCESS-001 |
 | `Infrastructure/Symfony/Security/SecurityActorResolver.php` | FR-ACCESS-001 |
 | `NowoDocumentExtractKitBundle.php` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtractUsage.orm.xml` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtraction.orm.xml` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtractionLine.orm.xml` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtractionMovement.orm.xml` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtractionPartyKey.orm.xml` | FR-PERSIST-001 |
-| `Resources/config/doctrine/DocumentExtractionSubject.orm.xml` | FR-PERSIST-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.ca.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.de.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.en.yaml` | FR-UI-001 |
@@ -191,4 +195,4 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 
-**Total production sources: 186**
+**Total production sources: 188**

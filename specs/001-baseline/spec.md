@@ -136,8 +136,10 @@ Code paths are relative to `src/`.
   `Infrastructure/Config`, `Bridge/RuntimeSetting`, `Infrastructure/Symfony/Command/SettingsCommand.php`.
 - **FR-TENANT-001**: opaque `TenantId`; `tenant.required` fails closed — `Domain/Model/TenantId.php`,
   `Infrastructure/Symfony/Security/DefaultTenantResolver.php`, `Infrastructure/Symfony/Command/TenantOption.php`.
-- **FR-INTAKE-001**: sniffed media type allow-list, size / page / subject caps, HEIC refused, scan before store, audit
-  of every outcome — `Application/{IntakeService,IntakeRequest,MediaTypes}.php`.
+- **FR-INTAKE-001**: sniffed media type allow-list, size / page / subject caps (PDF pages counted with `pdfinfo`,
+  refused when unknown), HEIC refused, scan before store, audit of every outcome —
+  `Application/{IntakeService,IntakeRequest,MediaTypes}.php`, `Domain/Port/{PdfInspectorInterface,PdfFacts}.php`,
+  `Infrastructure/Engine/PdfInfoInspector.php`.
 - **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse —
   `Application/IntakeService.php`, `Infrastructure/Dbal/DbalExtractionStore.php`.
 - **FR-SCAN-001**: mandatory malware scan, fail closed; clamd default — `Domain/Port/{MalwareScannerInterface,ScanVerdict}.php`,
@@ -154,8 +156,9 @@ Code paths are relative to `src/`.
   `Infrastructure/Engine/{PdfTextEngine,TesseractEngine}.php`, `Infrastructure/Process`.
 - **FR-ENGINE-004**: Claude engine through the official SDK, structured output, stop reason first, untrusted-document
   system prompt, no exception chaining — `Bridge/Anthropic`.
-- **FR-PIPE-001**: claim with lease, cascade in routing order with text chaining, accept threshold, best candidate,
-  outcome fenced by the claimed version — `Application/ExtractionPipeline.php`.
+- **FR-PIPE-001**: claim with lease (renewed atomically before every paid call), cascade in routing order with text
+  chaining, accept threshold, best candidate, outcome fenced by the claimed version, a capped remote engine kept as a
+  review note — `Application/{ExtractionPipeline,Claim,ClaimLostException}.php`.
 - **FR-BUDGET-001**: reserve / settle / release with `BudgetDecision`; deferral without spending an attempt; default
   daily DBAL guard — `Domain/Port/{ExtractionBudgetGuardInterface,BudgetRequest,BudgetDecision}.php`,
   `Infrastructure/Dbal/DbalBudgetGuard.php`, `Domain/Exception/EngineBudgetExceededException.php`.
@@ -163,8 +166,9 @@ Code paths are relative to `src/`.
   host types by tag — `Domain/Type`, `Domain/Document`, `Application/DocumentTypeRegistry.php`.
 - **FR-VALID-001**: deterministic validation and confidence scale (0..1, three decimals, error fields capped) —
   `Domain/Validation`, `Domain/Support/Decimal.php`.
-- **FR-PARTY-001**: party candidates (≤ 5, reasons), never stored labels, party keys for search —
-  `Domain/Port/PartyResolverInterface.php`, `Domain/Model/PartyMatch.php`, `Application/PartyMatcher.php`.
+- **FR-PARTY-001**: party candidates (≤ 5, reasons), never stored labels, keyed party search keys (HMAC-SHA256 with an
+  env-only secret, tenant-bound, key id for rotation) — `Domain/Port/PartyResolverInterface.php`,
+  `Domain/Model/PartyMatch.php`, `Domain/Document/PartyKeys.php`, `Application/PartyMatcher.php`.
 - **FR-SUBJ-001**: up to `max_subjects` host records in a link table, lookup by any, versioned link / unlink,
   `canLink()` and view-time labels — `Domain/Model/SubjectRef.php`, `Domain/Port/SubjectAccessInterface.php`,
   `Application/ReviewService.php`.
@@ -186,17 +190,19 @@ Code paths are relative to `src/`.
   synchronous fallback — `Bridge/Messenger`, `Infrastructure/Support/SynchronousQueue.php`.
 - **FR-MAINT-001**: purge sources and data (tombstone), re-queue stalled / due budget deferrals / expired leases,
   forget idempotency keys — `Application/Maintenance.php`, `Infrastructure/Symfony/Command/MaintenanceCommand.php`.
-- **FR-GDPR-001**: export / erase by actor, subject, party key, document, tenant; `DocumentErased` —
-  `Application/PersonalData.php`, `Infrastructure/Symfony/Command/PersonalDataCommand.php`.
-- **FR-CIPHER-001**: optional payload encryption at rest; line / movement tables not written with a cipher —
-  `Domain/Port/PayloadCipherInterface.php`, `Infrastructure/Dbal/ExtractionRowMapper.php`.
+- **FR-GDPR-001**: export / erase by actor (per tenant, or every tenant on request), subject, party key, document,
+  tenant; erasures drain in bounded batches and report what remains; `DocumentErased` — `Application/{PersonalData,ErasureResult}.php`,
+  `Infrastructure/Symfony/Command/PersonalDataCommand.php`.
+- **FR-CIPHER-001**: optional payload encryption at rest bound to tenant and extraction id; line / movement tables not
+  written with a cipher; an unreadable row fails closed — `Domain/Port/PayloadCipherInterface.php`,
+  `Infrastructure/Dbal/{ExtractionRowMapper,UnreadablePayloadException}.php`.
 - **FR-AUDIT-001**: audit port, PSR-3 sink, AuditKit bridge when its recorder exists — `Domain/Audit`,
   `Domain/Port/DocumentExtractAuditSinkInterface.php`, `Application/Auditor.php`, `Infrastructure/Support/PsrLogAuditSink.php`,
   `Bridge/AuditKit`, `Infrastructure/Symfony/DependencyInjection/Compiler/AuditSinkPass.php`.
 - **FR-CONC-001**: DBAL write units (transaction-doctrine), conditional updates on `version`, `CONFLICT_001` /
   `CONFLICT_002` with `X-Conflict-Code` — `Domain/Port/WriteRunnerInterface.php`, `Infrastructure/Dbal`.
-- **FR-PERSIST-001**: six tables with prefix, read-only XML (or attribute) mapping on a chosen entity manager, exact
-  identifier columns — `Infrastructure/Doctrine`, `Resources/config/doctrine`, `NowoDocumentExtractKitBundle.php`.
+- **FR-PERSIST-001**: six tables with prefix, read-only PHP attribute mapping on a chosen entity manager, exact
+  identifier columns — `Infrastructure/Doctrine`, `NowoDocumentExtractKitBundle.php`.
 - **FR-CLI-001**: commands intake, process, maintain, engines, settings, export, personal-data —
   `Infrastructure/Symfony/Command`.
 - **FR-ERR-001**: stable error codes `DOCX_001` … `DOCX_009` with static messages — `Domain/Exception`.
@@ -235,6 +241,31 @@ is instance-wide; retention dates fixed at decision time; engines read a scratch
 no-op; budget deferrals re-queued by maintenance; the usage entity is read with DBAL / DQL scalars; `findIban` needs a
 separator after the IBAN; with `allow_unauthenticated` and no SecurityBundle the host sets `security.access_checker`.
 
+## Assumptions
+
+- Hosts run the poppler tools (`pdfinfo`, `pdftotext`, `pdftoppm`) and `tesseract` for the local engines; without
+  `pdfinfo` PDF uploads are refused. `prlimit` (util-linux) is used when present.
+- Hosts that turn on party search provide an env-only secret of at least 32 bytes; hosts that need encryption at rest
+  provide an authenticated `PayloadCipherInterface` and encrypt source files in their own store.
+- Production runs with Messenger and an async transport; the synchronous default is for development and small hosts.
+- The default budget guard caps calls and pages, not spend; money caps are a host guard.
+- Host ids (actor, subject) are opaque strings; tenant ids are opaque and resolved by the host.
+
+## Validation commands
+
+```bash
+make cs-check                # php-cs-fixer (dry run)
+make phpstan                 # PHPStan level max + FrankenPHP rules
+make rector-dry              # Rector (dry run)
+make deptrac                 # layer rules (REQ-ARCH-002)
+make igor                    # worker-mode audit, inline @igor-ignore reasons only
+make validate-phpdoc
+make validate-translations
+make test-coverage-100       # PHPUnit, 100 % of src/
+make test-with-db            # database suite on MySQL 8.4, MariaDB 11.4, PostgreSQL 17
+make release-check           # all of the above + demo smoke and e2e
+```
+
 ## Success criteria
 
 - **SC-001**: 100 % coverage of `src/`, PHPStan level max with the FrankenPHP rulesets, Deptrac and Igor green.
@@ -246,6 +277,8 @@ separator after the IBAN; with `allow_unauthenticated` and no SecurityBundle the
 - **SC-006**: the worker tests show no crossed actor, tenant or document and less than 512 KiB memory growth over 100
   requests.
 - **SC-007**: after an erasure nothing the GDPR export returned remains readable, and `DocumentErased` was dispatched.
+- **SC-008**: [code-inventory.md](code-inventory.md) maps **188/188** production files under `src/` (every file, none
+  unmapped) to the requirements above.
 
 ## Key entities
 
