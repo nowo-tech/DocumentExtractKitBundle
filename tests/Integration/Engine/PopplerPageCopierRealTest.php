@@ -62,29 +62,35 @@ final class PopplerPageCopierRealTest extends TestCase
     }
 
     /**
-     * ZLA-v3-L-1: 20 honest pages sharing one 75 KiB image become about 1.5 MiB once pdfseparate copies the image
-     * into every page; refused while the pages are written (source + slack), with a real `prlimit --fsize` when the
+     * ZLA-v3-L-1 / ZLA-v4-I-1: 20 honest pages sharing one 75 KiB image become about 1.5 MiB once pdfseparate copies
+     * the image into every page. Within the default cap (intake.max_bytes) that is fine; under a small
+     * `engines.pdf_pages.max_bytes` it is refused while the pages are written, with a real `prlimit --fsize` when the
      * host has prlimit, and no file is left behind.
      */
-    public function testSharedResourcesCopiedIntoEveryPageAreRefused(): void
+    public function testSharedResourcesCopiedIntoEveryPageAreBoundedByTheConfiguredCap(): void
     {
         $path   = self::fixture('shared-image-20-pages.pdf');
         $runner = new SymfonyCommandRunner(sys_get_temp_dir(), '/usr/bin/prlimit');
         $work   = sys_get_temp_dir() . '/dx-cut-real-' . bin2hex(random_bytes(6));
 
         self::assertSame(20, (new PdfInfoInspector($runner))->inspect($path)?->pages);
-        self::assertSame(PdfCopyFailure::TooLarge, (new PopplerPageCopier($runner, new TempFiles($work)))->firstPages($path, 20, 20971520));
+        $all = (new PopplerPageCopier($runner, new TempFiles()))->firstPages($path, 20, 20971520);
+        self::assertIsString($all, 'an ordinary file within intake.max_bytes');
+        (new TempFiles())->remove($all);
+
+        self::assertSame(PdfCopyFailure::TooLarge, (new PopplerPageCopier($runner, new TempFiles($work), maxBytes: 524288))->firstPages($path, 20, 20971520));
         self::assertSame([], glob($work . '/*') ?: [], 'nothing left in the work directory');
         @rmdir($work);
 
-        $few = (new PopplerPageCopier($runner, new TempFiles()))->firstPages($path, 3, 20971520);
-        self::assertIsString($few, 'three pages fit in source + slack');
+        $few = (new PopplerPageCopier($runner, new TempFiles(), maxBytes: 524288))->firstPages($path, 3, 20971520);
+        self::assertIsString($few, 'three pages fit under the small cap');
         (new TempFiles())->remove($few);
     }
 
     /**
-     * ZLA-v3-I-1: a single counted page whose /PieceInfo or link /Dest references three more pages: pdfinfo and the
-     * intake count 1 page, pdfseparate copies the referenced pages along, so the copy is refused.
+     * ZLA-v3-I-1 / ZLA-v4-I-4: a single counted page whose /PieceInfo or link /Dest references three more pages, or a
+     * second (empty) page tree: pdfinfo and the intake count 1 page, pdfseparate copies the referenced objects
+     * along, so the copy is refused.
      */
     #[DataProvider('hiddenPages')]
     public function testPagesHiddenBehindOtherReferencesAreRefused(string $fixture): void
@@ -104,6 +110,7 @@ final class PopplerPageCopierRealTest extends TestCase
     {
         yield 'PieceInfo' => ['hidden-pages-pieceinfo.pdf'];
         yield 'link Dest' => ['hidden-pages-dest.pdf'];
+        yield 'second page tree' => ['hidden-page-tree.pdf'];
     }
 
     private static function fixture(string $name): string

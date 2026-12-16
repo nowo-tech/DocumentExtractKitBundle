@@ -259,6 +259,7 @@ final class ConfigurationTree
                             ->scalarNode('pdfunite')->defaultValue('/usr/bin/pdfunite')->end()
                             ->floatNode('timeout')->min(1)->max(600)->defaultValue(30.0)->end()
                             ->floatNode('idle_timeout')->min(1)->max(600)->defaultValue(30.0)->end()
+                            ->integerNode('max_bytes')->info('Largest copy sent to a remote engine, bytes (null: intake.max_bytes; the smaller of the two applies). Pages sharing a resource each carry a copy of it.')->defaultNull()->min(1024)->max(104857600)->end()
                         ->end()
                     ->end()
                     ->arrayNode('pdf_text')

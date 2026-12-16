@@ -6,21 +6,24 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Engine;
 
 use Closure;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
-use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageCopier;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Process\SymfonyCommandRunner;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
+use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
 use function array_slice;
 use function bin2hex;
+use function chmod;
 use function count;
 use function dirname;
 use function file_get_contents;
 use function file_put_contents;
 use function hrtime;
+use function implode;
 use function is_dir;
 use function is_file;
 use function is_string;
@@ -58,16 +61,16 @@ final class PopplerPageCopierTest extends TestCase
 
     public function testSeparatesEachCountedPageAndJoinsThemIntoAScratchCopy(): void
     {
-        $runner = new FakeCommandRunner([self::page('p1'), self::page('p2'), self::join('/Type /Page /Type /Page')]);
+        $runner = new FakeCommandRunner([self::page('p1'), self::page('p2'), self::join('/Type /Pages /Type /Page /Type /Page')]);
         $temp   = new TempFiles($this->work);
 
         $copy = (new PopplerPageCopier($runner, $temp, '/opt/pdfseparate', '/opt/pdfunite', 12.0, 4.0))->firstPages($this->source, 2, 1000000);
 
         self::assertIsString($copy);
-        self::assertSame('/Type /Page /Type /Page', file_get_contents($copy));
+        self::assertSame('/Type /Pages /Type /Page /Type /Page', file_get_contents($copy));
         [$first, $second, $unite] = $runner->calls;
         $dir                      = dirname($first['command'][5]);
-        $limit                    = 13 + PdfPageCopierInterface::SLACK_BYTES;
+        $limit                    = 1000000;
         self::assertSame(['/opt/pdfseparate', '-f', '1', '-l', '1', $dir . '/input.pdf', $dir . '/page-1.pdf'], $first['command']);
         self::assertSame(['/opt/pdfseparate', '-f', '2', '-l', '2', $dir . '/input.pdf', $dir . '/page-2.pdf'], $second['command']);
         self::assertSame(['/opt/pdfunite', $dir . '/page-1.pdf', $dir . '/page-2.pdf', $dir . '/first-pages.pdf'], $unite['command']);
@@ -86,8 +89,22 @@ final class PopplerPageCopierTest extends TestCase
 
         self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 0, 100));
         self::assertSame(['/usr/bin/pdfseparate', '-f', '1', '-l', '1'], array_slice($runner->calls[0]['command'], 0, 5));
-        self::assertSame(101, $runner->calls[0]['fsize'], 'max_bytes below source + slack');
+        self::assertSame(101, $runner->calls[0]['fsize']);
         self::assertLessThanOrEqual(30.0, $runner->calls[0]['timeout']);
+    }
+
+    /**
+     * ZLA-v4-I-1: `engines.pdf_pages.max_bytes` and `intake.max_bytes`, the smaller applies; no bound on the source size.
+     */
+    public function testTheSmallerOfBothByteCapsApplies(): void
+    {
+        $own    = new FakeCommandRunner([new CommandResult(1, '')]);
+        $intake = new FakeCommandRunner([new CommandResult(1, '')]);
+
+        (new PopplerPageCopier($own, new TempFiles($this->work), maxBytes: 50))->firstPages($this->source, 1, 1000);
+        (new PopplerPageCopier($intake, new TempFiles($this->work), maxBytes: 5000))->firstPages($this->source, 1, 1000);
+
+        self::assertSame([51, 1001], [$own->calls[0]['fsize'], $intake->calls[0]['fsize']]);
     }
 
     /**
@@ -127,9 +144,21 @@ final class PopplerPageCopierTest extends TestCase
      */
     public function testTheCopyMustHoldExactlyTheCountedPageObjects(): void
     {
-        $runner = new FakeCommandRunner([self::page('p'), self::join('/Type /Page /Type /Page')]);
+        $runner = new FakeCommandRunner([self::page('p'), self::join('/Type /Pages /Type /Page /Type /Page')]);
 
         self::assertSame(PdfCopyFailure::PageCount, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
+    }
+
+    /**
+     * ZLA-v4-I-4: a second page tree (reachable from another reference) refuses the copy, and so does none.
+     */
+    public function testTheCopyMustHoldExactlyOnePageTree(): void
+    {
+        foreach (['/Type /Pages /Type /Page /Type /Pages', '/Type /Page'] as $joined) {
+            $runner = new FakeCommandRunner([self::page('p'), self::join($joined)]);
+
+            self::assertSame(PdfCopyFailure::PageCount, (new PopplerPageCopier($runner, new TempFiles($this->work)))->firstPages($this->source, 1, 1000), $joined);
+        }
     }
 
     public function testBrokenFilesAndMissingPagesAreRefused(): void
@@ -143,6 +172,10 @@ final class PopplerPageCopierTest extends TestCase
 
         $noFile = new FakeCommandRunner([self::page('p'), new CommandResult(0, '')]);
         self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($noFile, new TempFiles($this->work)))->firstPages($this->source, 1, 1000), 'exit 0 without the file');
+
+        // ZLA-v4-I-3: killed by a signal (the runner reports 128 + signal): it ran and failed, final.
+        $killed = new FakeCommandRunner([new CommandResult(137, '')]);
+        self::assertSame(PdfCopyFailure::Broken, (new PopplerPageCopier($killed, new TempFiles($this->work)))->firstPages($this->source, 1, 1000));
     }
 
     /**
@@ -186,6 +219,27 @@ final class PopplerPageCopierTest extends TestCase
 
         self::assertSame(PdfCopyFailure::Unavailable, (new PopplerPageCopier($runner, new TempFiles($this->work), timeout: 0.01))->firstPages($this->source, 2, 1000));
         self::assertCount(1, $runner->calls, 'no time left for the second page');
+    }
+
+    /**
+     * ZLA-v4-I-2: without prlimit the file size cap cannot be applied; every run of the copier logs it.
+     */
+    public function testAMissingPrlimitIsLoggedOnEveryRun(): void
+    {
+        $tool = sys_get_temp_dir() . '/dx-cut-tool-' . bin2hex(random_bytes(6));
+        file_put_contents($tool, implode("\n", ['#!/bin/sh', 'eval last=\\${$#}', 'printf \'%s\' \'/Type /Pages /Type /Page\' > "$last"', '']));
+        chmod($tool, 0700);
+        $logger = new RecordingLogger();
+        try {
+            $copy = (new PopplerPageCopier(new SymfonyCommandRunner(sys_get_temp_dir(), '/nonexistent/prlimit', 0, $logger), new TempFiles($this->work), $tool, $tool))->firstPages($this->source, 1, 1000);
+        } finally {
+            unlink($tool);
+        }
+
+        self::assertIsString($copy);
+        (new TempFiles($this->work))->remove($copy);
+        self::assertCount(2, $logger->lines(), 'pdfseparate and pdfunite');
+        self::assertStringContainsString('prlimit is not installed', $logger->lines()[0]);
     }
 
     /**

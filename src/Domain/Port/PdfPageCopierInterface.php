@@ -11,14 +11,11 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Port;
  */
 interface PdfPageCopierInterface
 {
-    /** Bytes a copy may exceed its source by (dictionaries and cross-reference table written out again). */
-    public const SLACK_BYTES = 524288;
-
     /**
      * A new private copy (a {@see ScratchFilesInterface} file: remove it with {@see ScratchFilesInterface::remove()})
      * holding exactly the first `$pages` pages of the PDF at `$path`, or why none was made. The copy is never larger
-     * than `$maxBytes` nor than its source plus {@see self::SLACK_BYTES}, and holds exactly `$pages` page objects;
-     * every page file and the joined copy are bounded while they are written. Never throws.
+     * than `$maxBytes` (nor than the implementation's own cap), holds exactly `$pages` page objects under a single
+     * page tree; every page file and the joined copy are bounded while they are written. Never throws.
      */
     public function firstPages(string $path, int $pages, int $maxBytes): string|PdfCopyFailure;
 }

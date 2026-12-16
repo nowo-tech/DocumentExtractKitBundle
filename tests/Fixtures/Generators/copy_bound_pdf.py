@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Fixtures of the bounded PDF copy sent to remote engines (audit ZLA-v3). Deterministic output (no dates, no ids);
-run from the bundle root: python3 tests/Fixtures/Generators/copy_bound_pdf.py --shared-image | --hidden-pages | --hidden-dest
+run from the bundle root:
+python3 tests/Fixtures/Generators/copy_bound_pdf.py --shared-image | --hidden-pages | --hidden-dest | --hidden-tree
 
 --shared-image writes tests/Fixtures/Files/shared-image-20-pages.pdf: 20 honest pages drawing one shared,
 incompressible 75 KiB image. pdfseparate copies the image into every page file, so cutting all 20 pages yields about
-1.5 MiB from a 76 KiB source (ZLA-v3-L-1).
+1.5 MiB from a 76 KiB source (ZLA-v3-L-1); refused only under a small `engines.pdf_pages.max_bytes`.
 
 --hidden-pages writes tests/Fixtures/Files/hidden-pages-pieceinfo.pdf: a page tree of /Count 1 over one page whose
 /PieceInfo private data references three more /Type /Page objects; --hidden-dest writes
 tests/Fixtures/Files/hidden-pages-dest.pdf, where a link annotation's /Dest references them instead. The catalog, the
 tree and every page live in a FlateDecode object stream, so no `/Type /Page` is visible in the raw bytes: pdfinfo
 counts 1 page and so does the intake (ZLA-v3-I-1).
+
+--hidden-tree writes tests/Fixtures/Files/hidden-page-tree.pdf: one counted page whose /PieceInfo private data
+references a second, empty page tree (`/Type /Pages`, no kids): one page object, two page trees (ZLA-v4-I-4).
 """
 import struct
 import sys
@@ -21,6 +25,7 @@ OUT = {
     '--shared-image': 'tests/Fixtures/Files/shared-image-20-pages.pdf',
     '--hidden-pages': 'tests/Fixtures/Files/hidden-pages-pieceinfo.pdf',
     '--hidden-dest': 'tests/Fixtures/Files/hidden-pages-dest.pdf',
+    '--hidden-tree': 'tests/Fixtures/Files/hidden-page-tree.pdf',
 }[MODE]
 
 in_stream = {}   # objects stored in the object stream
@@ -46,6 +51,12 @@ if MODE == '--shared-image':
     plain[content] = (b'<< /Length %d >>' % len(draw), draw)
     for n in kids:
         in_stream[n] = b'<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im0 3 0 R >> >> /Contents 4 0 R >>'
+elif MODE == '--hidden-tree':
+    in_stream[1] = b'<< /Type /Catalog /Pages 2 0 R >>'
+    in_stream[2] = b'<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] >>'
+    in_stream[3] = (b'<< /Type /Page /Parent 2 0 R /PieceInfo << /Nowo << /LastModified (D:20260101000000Z) '
+                    b'/Private 4 0 R >> >> >>')
+    in_stream[4] = b'<< /Type /Pages /Kids [] /Count 0 >>'
 else:
     hidden = [4, 5, 6]
     in_stream[1] = b'<< /Type /Catalog /Pages 2 0 R >>'

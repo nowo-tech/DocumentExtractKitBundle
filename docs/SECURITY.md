@@ -174,22 +174,25 @@ remote call the PDF is rebuilt page by page from the counted pages only (`pdfsep
 `pdfunite`, poppler-utils, same argument list, memory cap and private 0700 directory as every external program; the
 pages share one `pdf_pages.timeout`, the join has its own). What is guaranteed about the copy a remote engine reads:
 
-- it holds exactly N page objects, N being the count the intake, the page caps and the budget used: a copy with more
-  (pages reachable from `/PieceInfo` data, a link `/Dest` or any other reference, which pdfseparate copies along) is
-  refused; the pages are those poppler reaches through the page tree, so another reader of the original file may
-  have seen other pages, but none of them is sent;
-- it is never larger than `intake.max_bytes` nor than its source plus 512 KiB: every page file and the joined copy
-  are written under `prlimit --fsize` set to what is left of that allowance, and the running total is checked after
-  each page, so resources shared by many pages (one image drawn on every page is copied into every page file) cannot
-  fill the disk or the memory of the call; such a file is refused instead (honest PDFs whose pages share large fonts
-  or images can be refused too, and are then read by the local engines only);
+- it holds exactly N page objects and exactly one page tree (`/Type /Pages`), N being the count the intake, the page
+  caps and the budget used: a copy with more (pages or page trees reachable from `/PieceInfo` data, a link `/Dest`
+  or any other reference, which pdfseparate copies along) is refused; the pages are those poppler reaches through
+  the page tree, so another reader of the original file may have seen other pages, but none of them is sent;
+- it is never larger than the smaller of `engines.pdf_pages.max_bytes` and `intake.max_bytes` (the default is
+  `intake.max_bytes`): every page file and the joined copy are written under `prlimit --fsize` set to what is left of
+  that allowance, and the running total is checked after each page, so resources shared by many pages (one image or
+  font used on every page is copied into every page file) cannot fill the disk or the memory of the call beyond it;
+  a larger copy is refused instead. `prlimit` is therefore needed while remote engines are on (`engines --check`);
+  without it every run logs a warning and only the running total bounds the copy;
 - it lives in a private scratch file removed after the run; if the process dies (a fatal error) the tracked
   directories are removed at shutdown, and each run first sweeps private directories older than twice
-  `routing.processing_lease`.
+  `routing.processing_lease` (only directories with the bundle's names that are owned by the process user and
+  still mode 0700).
 
-A refused copy (too large, page objects, broken file, no copier) skips every remote engine for good: audited
+A refused copy (too large, page objects or page trees, broken file or a tool killed by a signal, no copier) skips every remote engine for good: audited
 `remote_call` denied `pdf_copy` (the context says why), `remote_skipped` = `pdf_copy` for the reviewer, failed
-`no_engine` when no local engine read the document. A copy that timed out or could not be written is retried like an
+`no_engine` when no local engine read the document. A copy that timed out, whose tool did not start or that could
+not be written is retried like an
 unavailable engine (deferred, `remote_skipped` = `pdf_copy`, failed after `routing.max_attempts`). The intake page
 limit, the remote page cap and the daily page budget therefore cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
 dimensions are read from the header and refused above `engines.tesseract.max_megapixels`, PDF pages are rendered at a

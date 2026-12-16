@@ -21,16 +21,18 @@ use function hrtime;
 use function is_file;
 use function max;
 use function min;
-use function strlen;
 
 /**
  * {@see PdfPageCopierInterface} on poppler-utils, in a fresh private (0700) directory with an argument list and the
  * memory cap of {@see CommandRunnerInterface}: `pdfseparate -f i -l i` writes page i as its own file, one page at a
  * time, and `pdfunite` joins them. Every program runs under a file size cap (`prlimit --fsize`) of what is left of the
- * allowance (`min(max_bytes, source + slack)`) and the running total is checked after each page, so shared resources
- * copied into every page cannot fill the disk or the memory of the remote call. The joined copy must hold exactly the
- * counted page objects: pages reachable from another reference (`/PieceInfo`, a link `/Dest`) are copied along by
- * pdfseparate and refuse the file. The pages share one deadline (`timeout`); pdfunite has its own.
+ * allowance (the smaller of `engines.pdf_pages.max_bytes` and `intake.max_bytes`) and the running total is checked
+ * after each page, so shared resources copied into every page cannot fill the disk or the memory of the remote call.
+ * The joined copy must hold exactly the counted page objects under one page tree: pages or page trees reachable from
+ * another reference (`/PieceInfo`, a link `/Dest`) are copied along by pdfseparate and refuse the file. The pages
+ * share one deadline (`timeout`); pdfunite has its own. A program killed by a signal (the file size cap) refuses the
+ * file; only timeouts and programs that do not start are transient. Without `prlimit` the runner logs a warning on
+ * every run and the running total still bounds the copy.
  */
 final readonly class PopplerPageCopier implements PdfPageCopierInterface
 {
@@ -38,6 +40,7 @@ final readonly class PopplerPageCopier implements PdfPageCopierInterface
      * @param string $pdfseparate path of `pdfseparate` (env-only)
      * @param string $pdfunite path of `pdfunite` (env-only)
      * @param float $timeout seconds for all the pages together, and again for the join
+     * @param int|null $maxBytes largest copy in bytes (`engines.pdf_pages.max_bytes`; null: `intake.max_bytes` only)
      */
     public function __construct(
         private CommandRunnerInterface $runner,
@@ -46,6 +49,7 @@ final readonly class PopplerPageCopier implements PdfPageCopierInterface
         private string $pdfunite = '/usr/bin/pdfunite',
         private float $timeout = 30.0,
         private float $idleTimeout = 30.0,
+        private ?int $maxBytes = null,
     ) {
     }
 
@@ -59,7 +63,7 @@ final readonly class PopplerPageCopier implements PdfPageCopierInterface
             return PdfCopyFailure::Unavailable;
         }
         $pages = max(1, $pages);
-        $limit = min($maxBytes, strlen($bytes) + self::SLACK_BYTES);
+        $limit = $this->maxBytes === null ? $maxBytes : min($maxBytes, $this->maxBytes);
         try {
             return $this->temp->with($bytes, 'pdf', fn (string $file, string $dir): string|PdfCopyFailure => $this->cut($file, $dir, $pages, $limit));
         } catch (RuntimeException) {
@@ -104,7 +108,8 @@ final readonly class PopplerPageCopier implements PdfPageCopierInterface
         if ($failure instanceof PdfCopyFailure) {
             return $failure;
         }
-        if (MediaTypes::pageObjects((string) @file_get_contents($out)) !== $pages) {
+        $copy = (string) @file_get_contents($out);
+        if (MediaTypes::pageObjects($copy) !== $pages || MediaTypes::pageTrees($copy) !== 1) {
             return PdfCopyFailure::PageCount;
         }
         $stream = @fopen($out, 'r') ?: throw new RuntimeException('The cut PDF cannot be read.');

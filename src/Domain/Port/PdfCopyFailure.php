@@ -17,10 +17,10 @@ enum PdfCopyFailure: string
     /** A page file or the joined copy is larger than allowed (shared resources copied into every page). */
     case TooLarge = 'too_large';
 
-    /** The copy holds another number of page objects than the pages counted (pages hidden behind other references). */
+    /** The copy holds another number of page objects than counted, or more than one page tree (hidden behind other references). */
     case PageCount = 'page_count';
 
-    /** The tools refused the file (broken PDF) or a page is missing. */
+    /** The tools refused the file (broken PDF, killed by a signal) or a page is missing. */
     case Broken = 'broken';
 
     /**

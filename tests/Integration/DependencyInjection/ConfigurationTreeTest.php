@@ -60,7 +60,7 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame(0, self::at($config, 'engines', 'memory_limit'));
         self::assertSame(300, self::at($config, 'engines', 'tesseract', 'dpi'));
         self::assertSame('/usr/bin/pdfinfo', self::at($config, 'engines', 'pdf_info', 'binary'));
-        self::assertSame(['/usr/bin/pdfseparate', '/usr/bin/pdfunite', 30.0], [self::at($config, 'engines', 'pdf_pages', 'pdfseparate'), self::at($config, 'engines', 'pdf_pages', 'pdfunite'), self::at($config, 'engines', 'pdf_pages', 'timeout')]);
+        self::assertSame(['/usr/bin/pdfseparate', '/usr/bin/pdfunite', 30.0, null], [self::at($config, 'engines', 'pdf_pages', 'pdfseparate'), self::at($config, 'engines', 'pdf_pages', 'pdfunite'), self::at($config, 'engines', 'pdf_pages', 'timeout'), self::at($config, 'engines', 'pdf_pages', 'max_bytes')]);
         self::assertSame(['date' => 0, 'amount' => 1], self::at($config, 'engines', 'csv', 'mappings', 'bank', 'columns'));
         self::assertSame(',', self::at($config, 'engines', 'csv', 'mappings', 'bank', 'delimiter'));
         self::assertSame('/admin/documents', self::at($config, 'ui', 'path_prefix'));

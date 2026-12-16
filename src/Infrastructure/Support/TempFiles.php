@@ -16,6 +16,7 @@ use function filemtime;
 use function fileowner;
 use function fileperms;
 use function fopen;
+use function fstat;
 use function fwrite;
 use function glob;
 use function is_dir;
@@ -31,6 +32,7 @@ use function strlen;
 use function substr;
 use function sys_get_temp_dir;
 use function time;
+use function tmpfile;
 
 /**
  * Private temporary files for the engines. Every engine call and every source copy gets a fresh directory created
@@ -120,13 +122,32 @@ final readonly class TempFiles implements ScratchFilesInterface
     public function sweep(): void
     {
         $before = time() - $this->staleAfter;
+        $owner  = self::processOwner();
         foreach ([self::CALL, self::COPY] as $prefix) {
             foreach (glob($this->parent() . '/' . $prefix . '*') ?: [] as $dir) {
-                if (preg_match('#/' . $prefix . '[0-9a-f]{16}\z#D', $dir) === 1 && !is_link($dir) && is_dir($dir) && (int) @filemtime($dir) < $before) {
+                // Only our own private directories: our name, a real directory (not a link), owned by the process
+                // user and still 0700, and older than any run.
+                clearstatcache(true, $dir);
+                if (preg_match('#/' . $prefix . '[0-9a-f]{16}\z#D', $dir) === 1 && !is_link($dir) && is_dir($dir)
+                    && @fileowner($dir) === $owner && ((int) @fileperms($dir) & 0777) === 0700 && (int) @filemtime($dir) < $before) {
                     ScratchJanitor::purge($dir);
                 }
             }
         }
+    }
+
+    /**
+     * The user id files created by this process get (from a throwaway file), or -1 when none can be created.
+     */
+    private static function processOwner(): int
+    {
+        $probe = @tmpfile() ?: null;
+        $uid   = $probe === null ? -1 : (fstat($probe) ?: ['uid' => -1])['uid'];
+        if ($probe !== null) {
+            fclose($probe);
+        }
+
+        return $uid;
     }
 
     /**

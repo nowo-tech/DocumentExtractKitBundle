@@ -97,7 +97,7 @@ nowo_document_extract_kit:
     engines:
         work_dir: null                  # private work directory (null: a fresh 0700 directory per call in the system temp)
         memory_limit: 1073741824        # address-space cap of every external program, bytes (0: none; else >= 64 MiB)
-        prlimit: /usr/bin/prlimit       # env-only; applies memory_limit when executable (util-linux)
+        prlimit: /usr/bin/prlimit       # env-only; applies memory_limit and the PDF copy size cap when executable (util-linux)
         disabled: []                    # engine names switched off, e.g. [tesseract]
         pdf_info:
             binary: /usr/bin/pdfinfo    # env-only; counts PDF pages at intake (PDFs are refused without it)
@@ -108,6 +108,7 @@ nowo_document_extract_kit:
             pdfunite: /usr/bin/pdfunite         # env-only (poppler-utils)
             timeout: 30.0               # seconds for all the pages together, and again for the join, 1..600
             idle_timeout: 30.0          # seconds, 1..600
+            max_bytes: null             # largest copy, bytes (null: intake.max_bytes; the smaller of both applies)
         pdf_text:
             binary: /usr/bin/pdftotext  # env-only
             timeout: 30.0               # seconds, 1..600

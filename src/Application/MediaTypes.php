@@ -70,6 +70,14 @@ final class MediaTypes
     }
 
     /**
+     * Number of `/Type /Pages` page-tree nodes visible in the raw bytes (a rebuilt copy has exactly one).
+     */
+    public static function pageTrees(string $bytes): int
+    {
+        return (int) preg_match_all('#/Type\s*/Pages(?![a-zA-Z])#', $bytes);
+    }
+
+    /**
      * Whether the bytes start like a PDF (`%PDF-`).
      */
     public static function looksLikePdf(string $bytes): bool

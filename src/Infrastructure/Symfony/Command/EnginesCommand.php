@@ -23,7 +23,8 @@ use function is_file;
  * Lists the engines in cascade order with their kind, availability, region and retention, whether remote engines are
  * switched on, and the external programs (pdfinfo, pdftotext, pdftoppm, tesseract, prlimit) with whether each is an
  * executable file. With `--check` it is a health check: exit 1 when a needed program is missing (prlimit only counts
- * while `engines.memory_limit` is set, pdfseparate and pdfunite only while remote engines are on).
+ * while `engines.memory_limit` is set or remote engines are on, pdfseparate and pdfunite only while remote engines
+ * are on).
  */
 #[AsCommand(name: 'nowo:document-extract:engines', description: 'List the extraction engines in cascade order and check the external programs')]
 final class EnginesCommand extends Command
@@ -43,7 +44,7 @@ final class EnginesCommand extends Command
      * Collaborators.
      *
      * @param array<string, string> $tools external program name => configured path
-     * @param int $memoryLimit `engines.memory_limit` (0: prlimit is not needed)
+     * @param int $memoryLimit `engines.memory_limit` (0 and remote engines off: prlimit is not needed)
      */
     public function __construct(
         private readonly EngineRegistry $engines,
@@ -90,7 +91,7 @@ final class EnginesCommand extends Command
         foreach ($this->tools as $name => $path) {
             $found  = is_file($path) && is_executable($path);
             $needed = match ($name) {
-                'prlimit'                 => $this->memoryLimit > 0,
+                'prlimit'                 => $this->memoryLimit > 0 || $this->settings->remoteEnabled,
                 'pdfseparate', 'pdfunite' => $this->settings->remoteEnabled,
                 default                   => true,
             };

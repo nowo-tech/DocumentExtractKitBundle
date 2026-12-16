@@ -147,7 +147,7 @@ use function sys_get_temp_dir;
  *     prlimit: string,
  *     disabled: list<string>,
  *     pdf_info: array{binary: string, timeout: float, idle_timeout: float},
- *     pdf_pages: array{pdfseparate: string, pdfunite: string, timeout: float, idle_timeout: float},
+ *     pdf_pages: array{pdfseparate: string, pdfunite: string, timeout: float, idle_timeout: float, max_bytes: int|null},
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
@@ -443,7 +443,7 @@ final class ServiceDefinitions
         $container->setDefinition(PdfInfoInspector::class, new Definition(PdfInfoInspector::class, [new Reference(CommandRunnerInterface::class), $info['binary'], $info['timeout'], $info['idle_timeout']]));
         $container->setAlias(PdfInspectorInterface::class, PdfInfoInspector::class);
         $cut = $engines['pdf_pages'];
-        $container->setDefinition(PopplerPageCopier::class, new Definition(PopplerPageCopier::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), $cut['pdfseparate'], $cut['pdfunite'], $cut['timeout'], $cut['idle_timeout']]));
+        $container->setDefinition(PopplerPageCopier::class, new Definition(PopplerPageCopier::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), $cut['pdfseparate'], $cut['pdfunite'], $cut['timeout'], $cut['idle_timeout'], $cut['max_bytes']]));
         $container->setAlias(PdfPageCopierInterface::class, PopplerPageCopier::class);
 
         $mappings = [];

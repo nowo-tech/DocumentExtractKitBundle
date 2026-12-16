@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Process;
 
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Exception\RuntimeException;
 use Symfony\Component\Process\Process;
@@ -56,6 +57,9 @@ final readonly class SymfonyCommandRunner implements CommandRunnerInterface
             $process->run();
         } catch (ProcessTimedOutException) {
             return new CommandResult(null, '', true);
+        } catch (ProcessSignaledException $e) {
+            // Killed by a signal it did not get from us (a resource limit such as --fsize, a crash): it ran and failed.
+            return new CommandResult(128 + $e->getSignal(), '');
         } catch (RuntimeException) {
             return new CommandResult(null, '');
         }

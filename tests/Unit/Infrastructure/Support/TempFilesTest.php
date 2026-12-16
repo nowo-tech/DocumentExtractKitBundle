@@ -224,12 +224,14 @@ final class TempFilesTest extends TestCase
         $stale = [$this->base . '/nowo-dx-0123456789abcdef', $this->base . '/nowo-dxs-fedcba9876543210'];
         $fresh = $this->base . '/nowo-dxs-00000000000000ff';
         $other = $this->base . '/nowo-dx-not-ours';
-        foreach ([...$stale, $fresh, $other] as $dir) {
+        $open  = $this->base . '/nowo-dx-00000000000000aa';
+        foreach ([...$stale, $fresh, $other, $open] as $dir) {
             mkdir($dir, 0700);
             file_put_contents($dir . '/source', 'secret');
         }
+        chmod($open, 0755);
         symlink($this->base . '/nowo-dx-0123456789abcdef/source', $this->base . '/nowo-dx-0123456789abcdef/link');
-        foreach ([...$stale, $other] as $dir) {
+        foreach ([...$stale, $other, $open] as $dir) {
             touch($dir, time() - 601);
         }
 
@@ -240,6 +242,7 @@ final class TempFilesTest extends TestCase
         }
         self::assertFileExists($fresh . '/source', 'younger than the stale age');
         self::assertFileExists($other . '/source', 'not a name of ours');
+        self::assertFileExists($open . '/source', 'not 0700: not one of our private directories');
         (new TempFiles($this->base . '-missing'))->sweep();
     }
 

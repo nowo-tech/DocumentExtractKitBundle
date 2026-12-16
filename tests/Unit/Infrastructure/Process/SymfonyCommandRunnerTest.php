@@ -80,6 +80,18 @@ final class SymfonyCommandRunnerTest extends TestCase
         self::assertFalse($result->succeeded());
     }
 
+    /**
+     * ZLA-v4-I-3: a program killed by a signal it did not get from the runner (a resource limit, a crash) ran and
+     * failed: 128 + the signal, not the "could not start" result.
+     */
+    public function testAProgramKilledByASignalReportsTheSignal(): void
+    {
+        $result = (new SymfonyCommandRunner(sys_get_temp_dir()))->run(['/bin/sh', '-c', 'kill -9 $$'], 5.0, 5.0);
+
+        self::assertSame([137, false], [$result->exitCode, $result->timedOut]);
+        self::assertFalse($result->succeeded());
+    }
+
     public function testSucceededNeedsExitZeroAndNoTimeout(): void
     {
         self::assertTrue((new CommandResult(0, ''))->succeeded());
