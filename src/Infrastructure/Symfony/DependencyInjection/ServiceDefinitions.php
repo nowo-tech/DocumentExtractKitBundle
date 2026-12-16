@@ -112,6 +112,7 @@ use Nowo\RuntimeSettingContract\Contract\Validator\SingleLineString;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Nowo\TransactionDoctrine\WriteUnit\WriteUnit;
 use Nowo\TransactionDoctrine\WriteUnit\WriteUnitPolicy;
+use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\View\ListPage;
 use Psr\Http\Message\RequestFactoryInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
@@ -608,6 +609,7 @@ final class ServiceDefinitions
             new Reference(UiOptions::class),
             new Reference(SubjectAccessInterface::class),
             new Reference(Auditor::class),
+            new Reference(RemoteDialogResponder::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
         foreach ([UploadType::class, ReviewType::class, DecisionType::class] as $type) {

@@ -1,5 +1,5 @@
 {#-
-  Document extract list (REQ-UI-003 list scaffold). Variables: page (View\ListPage), statuses (filter links), all_href,
+  Document extract list (REQ-UI-003 list scaffold). Variables: page (View\ListPage), upload_dialog (id of the deferred upload dialog, null without the Upload permission), statuses (filter links), all_href,
   prev_href, next_href.
 -#}
 {% extends '@NowoUiKit/page/list.html.twig' %}
@@ -25,6 +25,12 @@
 {% endblock %}
 
 {% block nowo_ui_list_after %}
+    {#- REQ-UI-001 modals rule 8: the upload form opens in a deferred modal (UiKit remote form dialog). The opener is the
+        "Upload a document" action (a plain link to the upload page: the no-JS path and the deep link); the dialog stays
+        empty until it is opened and then loads that URL as a fragment. -#}
+    {% if upload_dialog is not null %}
+        {{ include(nowo_ui_partial('remote_form_dialog', page.bundle), {id: upload_dialog, title: 'document_extract.ui.upload.title'|trans({}, 'NowoDocumentExtractKitBundle'), size: 'md', bundle: page.bundle, attr: {'data-testid': 'document-extract-upload-dialog'}}) }}
+    {% endif %}
     {% if prev_href or next_href %}
         <nav class="{{ nowo_ui_class('toolbar', page.bundle) }}" aria-label="{{ 'document_extract.ui.index.pager'|trans({}, 'NowoDocumentExtractKitBundle') }}">
             {% if prev_href %}<a class="{{ nowo_ui_class('btn_secondary', page.bundle) }}" href="{{ prev_href }}" rel="prev">{{ 'document_extract.ui.index.newer'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>{% endif %}
@@ -32,3 +38,4 @@
         </nav>
     {% endif %}
 {% endblock %}
+

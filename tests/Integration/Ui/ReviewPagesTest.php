@@ -57,6 +57,13 @@ final class ReviewPagesTest extends UiTestCase
         self::assertStringContainsString('no-store', (string) $this->header('Cache-Control'));
         self::assertCount(2, $crawler->filter('[data-testid="document-extract-row-link"]'));
         self::assertCount(1, $crawler->filter('[data-testid="document-extract-upload-open"]'));
+        // REQ-UI-001 modals rule 8: the opener is a plain link to the upload page that opens the deferred dialog.
+        $opener = $crawler->filter('[data-testid="document-extract-upload-open"]');
+        self::assertSame('/document-extract/upload', $opener->attr('href'));
+        self::assertSame('document-extract-upload-dialog', $opener->attr('data-nowo-ui-dialog-open'));
+        self::assertSame('/document-extract/upload', $opener->attr('data-nowo-ui-dialog-src'));
+        self::assertNotNull($opener->attr('data-nowo-ui-dialog-form'));
+        self::assertCount(1, $crawler->filter('dialog#document-extract-upload-dialog'));
         self::assertCount(1, $crawler->filter('[data-testid="document-extract-export-receipt"]'));
         self::assertCount(7, $crawler->filter('[data-testid^="document-extract-filter-"]'));
 

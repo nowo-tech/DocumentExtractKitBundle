@@ -112,6 +112,102 @@ final class ActionPagesTest extends UiTestCase
     }
 
     #[Test]
+    public function theUploadFormIsServedAsAFragmentToTheDeferredDialog(): void
+    {
+        $this->ui();
+        $this->login('admin');
+        $dialog = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+
+        $fragment = $this->browser->request('GET', '/document-extract/upload?subject_type=customer&subject_id=7', server: $dialog);
+        self::assertSame(200, $this->code());
+        self::assertStringContainsString('X-Nowo-Dialog', (string) $this->header('Vary'));
+        self::assertStringContainsString('no-store', (string) $this->header('Cache-Control'));
+        self::assertStringNotContainsString('<html', $this->body(), 'a fragment, not a document');
+        self::assertCount(1, $fragment->filter('form[name="document_extract_upload"][enctype="multipart/form-data"]'));
+        self::assertCount(1, $fragment->filter('[data-nowo-ui-dialog-actions] button[type="submit"]'));
+        self::assertCount(1, $fragment->filter('[data-nowo-ui-dialog-actions] [data-nowo-ui-dialog-close]'));
+        self::assertSame('customer', self::field($fragment->filter('form[name="document_extract_upload"]')->form(), 'document_extract_upload[subject_type]')->getValue());
+        self::assertNotEmpty($fragment->filter('input[name="document_extract_upload[_token]"]')->attr('value'), 'the CSRF token is in the fragment');
+    }
+
+    #[Test]
+    public function theFullPageStaysTheFallbackAndVariesOnTheDialogHeader(): void
+    {
+        $this->ui();
+        $this->login('admin');
+
+        $crawler = $this->get('/document-extract/upload');
+
+        self::assertSame(200, $this->code());
+        self::assertStringContainsString('X-Nowo-Dialog', (string) $this->header('Vary'));
+        self::assertStringContainsString('<html', $this->body());
+        self::assertCount(1, $crawler->filter('[data-testid="document-extract-upload"]'));
+        self::assertCount(1, $crawler->filter('form[name="document_extract_upload"]'));
+    }
+
+    #[Test]
+    public function aSavedUploadInTheDialogAnswers204WithTheRedirectHeader(): void
+    {
+        $this->ui();
+        $this->login('admin');
+        $dialog = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+        $form   = $this->uploadForm($this->browser->request('GET', '/document-extract/upload', server: $dialog));
+
+        $this->browser->submit($form, [], $dialog);
+
+        self::assertSame(204, $this->code(), $this->body());
+        self::assertSame('', $this->body());
+        $stored = $this->service(ExtractionStoreInterface::class, ExtractionStoreInterface::class)->search(new TenantId('default'), [], null, null, 0, 10)[0];
+        self::assertSame('/document-extract/' . $stored->id->value, $this->header('X-Nowo-Redirect'));
+        self::assertNull($this->header('Location'));
+        self::assertStringContainsString('X-Nowo-Dialog', (string) $this->header('Vary'));
+        self::assertStringContainsString('no-store', (string) $this->header('Cache-Control'));
+    }
+
+    #[Test]
+    public function aRefusedUploadInTheDialogReRendersTheFragmentWith422(): void
+    {
+        $this->ui();
+        $this->login('admin');
+        $dialog                                                      = ['HTTP_X_NOWO_DIALOG' => '1', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+        $this->service('test.scanner', CleanScanner::class)->verdict = ScanVerdict::Infected;
+        $form                                                        = $this->uploadForm($this->browser->request('GET', '/document-extract/upload', server: $dialog));
+
+        $crawler = $this->browser->submit($form, [], $dialog);
+
+        self::assertSame(422, $this->code());
+        self::assertNull($this->header('X-Nowo-Redirect'));
+        self::assertStringNotContainsString('<html', $this->body());
+        self::assertCount(1, $crawler->filter('[role="alert"]'), 'the intake refusal is the error summary of the dialog');
+        self::assertCount(1, $crawler->filter('form[name="document_extract_upload"]'));
+        self::assertCount(1, $crawler->filter('[data-nowo-ui-dialog-actions]'));
+        self::assertCount(1, $this->audit()->of(AuditEntry::UPLOAD, AuditEntry::OUTCOME_DENIED));
+    }
+
+    #[Test]
+    public function anUploadWithoutTheCsrfTokenInTheDialogIsRefusedWith422(): void
+    {
+        $this->ui();
+        $this->login('admin');
+
+        $this->browser->request('POST', '/document-extract/upload', ['document_extract_upload' => ['document_type' => 'receipt']], server: ['HTTP_X_NOWO_DIALOG' => '1']);
+
+        self::assertSame(422, $this->code());
+        self::assertNull($this->header('X-Nowo-Redirect'));
+        self::assertSame([], $this->audit()->of(AuditEntry::UPLOAD));
+    }
+
+    #[Test]
+    public function theDialogHeaderIsNeverASecuritySignal(): void
+    {
+        $this->ui();
+
+        $this->browser->request('GET', '/document-extract/upload', server: ['HTTP_X_NOWO_DIALOG' => '1']);
+
+        self::assertNotSame(200, $this->code(), 'no user: the firewall still answers');
+    }
+
+    #[Test]
     public function correctionsAreSavedWithTheVersionTheReviewerSaw(): void
     {
         $this->ui();

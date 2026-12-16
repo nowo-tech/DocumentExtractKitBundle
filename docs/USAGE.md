@@ -815,13 +815,37 @@ The pages live under `ui.path_prefix` (default `/document-extract`); see
 | Page | Path | Action checked |
 | --- | --- | --- |
 | List (filter `?status=`, `?subject_type=&subject_id=`) | `GET {prefix}` | `view` |
-| Upload (`?subject_type=&subject_id=` pre-links a record) | `GET/POST {prefix}/upload` | `upload` |
+| Upload (`?subject_type=&subject_id=` pre-links a record; a full page, or the fragment of the upload dialog) | `GET/POST {prefix}/upload` | `upload` |
 | Review | `GET {prefix}/{id}` | `view` |
 | Source preview / download | `GET {prefix}/{id}/source` | `view` |
 | Correct | `POST {prefix}/{id}/correct` | `review` |
 | Approve / reject | `POST {prefix}/{id}/approve`, `/reject` | `approve` |
 | Link / unlink a record | `POST {prefix}/{id}/link`, `/unlink` | `link` |
 | Export | `GET {prefix}/export/{type}.{format}` (`?table=`) | `export` |
+
+### Upload in a deferred modal (0.1.1)
+
+The upload form is a small form, so it opens in a deferred modal (REQ-UI-001 modals rule 8) with UiKit's
+[remote form dialog](https://github.com/nowo-tech/UiKitBundle/blob/main/docs/USAGE.md#remote-form-dialog-228) (UiKit
+2.28 or later; the bundle already needs 2.82). Nothing to configure:
+
+- The list page's **Upload a document** action is a plain link to `GET {prefix}/upload` (the no-JavaScript path and the
+  deep link) that carries the `nowo_ui_remote_form_opener()` attributes, and the list page holds the empty
+  `remote_form_dialog` shell (`#document-extract-upload-dialog`, `data-testid="document-extract-upload-dialog"`; only for a
+  viewer who may upload). The shell loads nothing until it is opened.
+- The same upload URL answers both modes. With the `X-Nowo-Dialog: 1` request header it answers the form as a fragment
+  (`_upload_fragment.html.twig`: the form, the root errors as `role="alert"`, and the actions row that UiKit moves into the
+  dialog footer); without it, the full page. Both answers carry `Vary: X-Nowo-Dialog` and `Cache-Control: no-store`.
+- An invalid or refused submit (validation, CSRF, intake limits, malware scan) answers `422` with the fragment again, so it
+  re-renders inside the dialog and focus goes to the first invalid control. A stored upload answers `204` +
+  `X-Nowo-Redirect: {prefix}/{id}` inside the dialog (the browser lands on the review page) and the usual `303` on the full
+  page. The file travels as a multipart `fetch`.
+- Nothing is relaxed: the CSRF token, the access check (`upload`), the upload validation and the intake limits (size, media
+  type, pages, malware scan) run for both modes. `X-Nowo-Dialog` only selects the template and the success answer.
+- Focus returns to the opener when the dialog closes. To open the dialog from your own record page, link to the upload page
+  with `nowo_ui_remote_form_opener()` and include the `remote_form_dialog` partial once on that page; the plain link keeps
+  working without JavaScript. `nowo_ui_kit.remote_dialog.direct_get` (UiKit 2.73) is not enabled by the bundle: with it, a
+  top-level visit of the upload URL would redirect to the owning page instead of showing the form.
 
 The source is served with `X-Content-Type-Options: nosniff` and a strict `Content-Security-Policy` (`sandbox` for
 images; `object-src 'self'` for PDFs). Link to the upload page from your own record pages to attach a document to a
