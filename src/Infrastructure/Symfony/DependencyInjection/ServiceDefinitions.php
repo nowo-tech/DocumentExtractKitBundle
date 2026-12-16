@@ -41,6 +41,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfInspectorInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
@@ -66,6 +67,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Norma43Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\OfxParser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfInfoInspector;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfTextEngine;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageCopier;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\TesseractEngine;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Export\CsvExportFormatter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Export\JsonExportFormatter;
@@ -145,6 +147,7 @@ use function sys_get_temp_dir;
  *     prlimit: string,
  *     disabled: list<string>,
  *     pdf_info: array{binary: string, timeout: float, idle_timeout: float},
+ *     pdf_pages: array{pdfseparate: string, pdfunite: string, timeout: float, idle_timeout: float, max_bytes: int|null},
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
@@ -230,7 +233,7 @@ final class ServiceDefinitions
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
-        self::engines($container, $config['engines'], $logger);
+        self::engines($container, $config['engines'], $logger, $config['routing']['processing_lease']);
         $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
 
         $container->setDefinition(JsonExportFormatter::class, (new Definition(JsonExportFormatter::class))->addTag(self::FORMATTER_TAG));
@@ -275,6 +278,7 @@ final class ServiceDefinitions
             $audit,
             $clock,
             $logger,
+            new Reference(PdfPageCopierInterface::class),
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -425,17 +429,22 @@ final class ServiceDefinitions
      * The built-in engines.
      *
      * @param Engines $engines
+     * @param int $lease routing.processing_lease, seconds
      */
-    private static function engines(ContainerBuilder $container, array $engines, Reference $logger): void
+    private static function engines(ContainerBuilder $container, array $engines, Reference $logger, int $lease): void
     {
         $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : null;
-        $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
+        // A private directory older than twice the processing lease belongs to a run that died: sweep() removes it.
+        $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir, 2 * $lease]));
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
         $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/'), $engines['prlimit'], $engines['memory_limit'], $logger]));
         $container->setAlias(CommandRunnerInterface::class, SymfonyCommandRunner::class);
         $info = $engines['pdf_info'];
         $container->setDefinition(PdfInfoInspector::class, new Definition(PdfInfoInspector::class, [new Reference(CommandRunnerInterface::class), $info['binary'], $info['timeout'], $info['idle_timeout']]));
         $container->setAlias(PdfInspectorInterface::class, PdfInfoInspector::class);
+        $cut = $engines['pdf_pages'];
+        $container->setDefinition(PopplerPageCopier::class, new Definition(PopplerPageCopier::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), $cut['pdfseparate'], $cut['pdfunite'], $cut['timeout'], $cut['idle_timeout'], $cut['max_bytes']]));
+        $container->setAlias(PdfPageCopierInterface::class, PopplerPageCopier::class);
 
         $mappings = [];
         foreach ($engines['csv']['mappings'] as $name => $mapping) {
@@ -526,11 +535,13 @@ final class ServiceDefinitions
     private static function commands(ContainerBuilder $container, ?string $tenant, array $engines): void
     {
         $tools = [
-            'pdfinfo'   => $engines['pdf_info']['binary'],
-            'pdftotext' => $engines['pdf_text']['binary'],
-            'pdftoppm'  => $engines['tesseract']['pdftoppm'],
-            'tesseract' => $engines['tesseract']['binary'],
-            'prlimit'   => $engines['prlimit'],
+            'pdfinfo'     => $engines['pdf_info']['binary'],
+            'pdfseparate' => $engines['pdf_pages']['pdfseparate'],
+            'pdfunite'    => $engines['pdf_pages']['pdfunite'],
+            'pdftotext'   => $engines['pdf_text']['binary'],
+            'pdftoppm'    => $engines['tesseract']['pdftoppm'],
+            'tesseract'   => $engines['tesseract']['binary'],
+            'prlimit'     => $engines['prlimit'],
         ];
         $commands = [
             IntakeCommand::class       => [new Reference(IntakeService::class), $tenant],
@@ -634,7 +645,7 @@ final class ServiceDefinitions
         $tesseract = $engines['tesseract'];
         $anthropic = $engines['anthropic'];
         $needed    = $engines['pdf_text']['timeout'] + $engines['pdf_info']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
-            + ($anthropic['enabled'] ? $anthropic['timeout'] : 0);
+            + ($anthropic['enabled'] ? $anthropic['timeout'] + 2 * $engines['pdf_pages']['timeout'] : 0);
         if ($config['routing']['processing_lease'] < $needed) {
             throw new InvalidArgumentException(sprintf('nowo_document_extract_kit.routing.processing_lease (%d s) must cover the engine timeouts (%d s).', $config['routing']['processing_lease'], (int) ceil($needed)));
         }

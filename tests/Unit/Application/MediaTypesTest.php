@@ -33,6 +33,7 @@ final class MediaTypesTest extends TestCase
 
         self::assertSame(3, MediaTypes::pageObjects($pdf));
         self::assertSame(0, MediaTypes::pageObjects('%PDF-1.5 pages in an object stream'));
+        self::assertSame([1, 2, 0], [MediaTypes::pageTrees('/Type /Pages /Type /Page'), MediaTypes::pageTrees('/Type/Pages /Type /Pages'), MediaTypes::pageTrees('/Type /Page /Type /PagesX')]);
         self::assertTrue(MediaTypes::looksLikePdf($pdf));
         self::assertFalse(MediaTypes::looksLikePdf('PK zip'));
     }

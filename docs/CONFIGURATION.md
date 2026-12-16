@@ -97,12 +97,18 @@ nowo_document_extract_kit:
     engines:
         work_dir: null                  # private work directory (null: a fresh 0700 directory per call in the system temp)
         memory_limit: 1073741824        # address-space cap of every external program, bytes (0: none; else >= 64 MiB)
-        prlimit: /usr/bin/prlimit       # env-only; applies memory_limit when executable (util-linux)
+        prlimit: /usr/bin/prlimit       # env-only; applies memory_limit and the PDF copy size cap when executable (util-linux)
         disabled: []                    # engine names switched off, e.g. [tesseract]
         pdf_info:
             binary: /usr/bin/pdfinfo    # env-only; counts PDF pages at intake (PDFs are refused without it)
             timeout: 10.0               # seconds, 1..600
             idle_timeout: 10.0          # seconds, 1..600
+        pdf_pages:                      # cuts a PDF to the counted pages before any remote call (no PDF goes remote without them)
+            pdfseparate: /usr/bin/pdfseparate   # env-only (poppler-utils)
+            pdfunite: /usr/bin/pdfunite         # env-only (poppler-utils)
+            timeout: 30.0               # seconds for all the pages together, and again for the join, 1..600
+            idle_timeout: 30.0          # seconds, 1..600
+            max_bytes: null             # largest copy, bytes (null: intake.max_bytes; the smaller of both applies)
         pdf_text:
             binary: /usr/bin/pdftotext  # env-only
             timeout: 30.0               # seconds, 1..600
@@ -454,9 +460,10 @@ and connection); the tables are mapped read-only with PHP attributes on the enti
 ## Timeouts
 
 `routing.processing_lease` must cover the built-in engines' worst case: `pdf_text.timeout + pdf_info.timeout +
-tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout` (the SDK does not
-retry: one budget reservation is one call; a transient failure is a new pipeline attempt). With the defaults: 30 + 10 +
-60 × 11 + 120 = 820 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout` and twice
+`pdf_pages.timeout` (the PDF is cut to its counted pages before the call; the SDK does not retry: one budget
+reservation is one call; a transient failure is a new pipeline attempt). With the defaults: 30 + 10 + 60 × 11 + 120 +
+2 × 30 = 880 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
 

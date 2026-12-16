@@ -167,8 +167,34 @@ group and others, or the engines refuse to use it. Tesseract renders at most `en
 PDF page counts come from `pdfinfo`, not from a byte pattern (pages in compressed object streams are counted), and a
 PDF whose pages cannot be counted is refused at intake (`pdf_unreadable`, or `pdf_inspector_missing` without
 `pdfinfo`). pdfinfo prints the Info strings (Title, Author…) verbatim before the real `Pages:` line, so an answer with
-more than one line starting with `Pages:` is an unknown count (refused), never the first or the last one: the intake page limit, the remote page cap and the
-daily page budget cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
+more than one line starting with `Pages:` is an unknown count (refused), never the first or the last one. A page tree
+can still claim fewer pages than it holds (`/Count 1` over 50 `/Kids`): poppler then counts, renders and reads 1 page,
+but another reader (a remote model) might see 50. So a remote engine never receives the uploaded PDF: before any
+remote call the PDF is rebuilt page by page from the counted pages only (`pdfseparate -f i -l i` for i = 1..N, then
+`pdfunite`, poppler-utils, same argument list, memory cap and private 0700 directory as every external program; the
+pages share one `pdf_pages.timeout`, the join has its own). What is guaranteed about the copy a remote engine reads:
+
+- it holds exactly N page objects and exactly one page tree (`/Type /Pages`), N being the count the intake, the page
+  caps and the budget used: a copy with more (pages or page trees reachable from `/PieceInfo` data, a link `/Dest`
+  or any other reference, which pdfseparate copies along) is refused; the pages are those poppler reaches through
+  the page tree, so another reader of the original file may have seen other pages, but none of them is sent;
+- it is never larger than the smaller of `engines.pdf_pages.max_bytes` and `intake.max_bytes` (the default is
+  `intake.max_bytes`): every page file and the joined copy are written under `prlimit --fsize` set to what is left of
+  that allowance, and the running total is checked after each page, so resources shared by many pages (one image or
+  font used on every page is copied into every page file) cannot fill the disk or the memory of the call beyond it;
+  a larger copy is refused instead. `prlimit` is therefore needed while remote engines are on (`engines --check`);
+  without it every run logs a warning and only the running total bounds the copy;
+- it lives in a private scratch file removed after the run; if the process dies (a fatal error) the tracked
+  directories are removed at shutdown, and each run first sweeps private directories older than twice
+  `routing.processing_lease` (only directories with the bundle's names that are owned by the process user and
+  still mode 0700).
+
+A refused copy (too large, page objects or page trees, broken file or a tool killed by a signal, no copier) skips every remote engine for good: audited
+`remote_call` denied `pdf_copy` (the context says why), `remote_skipped` = `pdf_copy` for the reviewer, failed
+`no_engine` when no local engine read the document. A copy that timed out, whose tool did not start or that could
+not be written is retried like an
+unavailable engine (deferred, `remote_skipped` = `pdf_copy`, failed after `routing.max_attempts`). The intake page
+limit, the remote page cap and the daily page budget therefore cannot be dodged by hiding pages. Decompression bombs are bounded before any decoding: image
 dimensions are read from the header and refused above `engines.tesseract.max_megapixels`, PDF pages are rendered at a
 resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), and every program runs under the
 memory cap. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` or an

@@ -131,7 +131,7 @@ Every key, its default and every replaceable port: [docs/CONFIGURATION.md](docs/
 
 ## Demo
 
-`demo/symfony8` (Symfony 8.2, FrankenPHP worker mode, MySQL 8.4, http://localhost:8271): local engines only, the
+`demo/symfony8` (Symfony 8.1, FrankenPHP worker mode, MySQL 8.4, http://localhost:8271): local engines only, the
 Claude engine disabled. `make -C demo/symfony8 up`, then `make test-e2e` for the Playwright run. See
 [docs/DEMO-FRANKENPHP.md](docs/DEMO-FRANKENPHP.md).
 

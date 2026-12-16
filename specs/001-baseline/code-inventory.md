@@ -93,6 +93,8 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/PayloadCipherInterface.php` | FR-CIPHER-001 |
 | `Domain/Port/PdfFacts.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Domain/Port/PdfInspectorInterface.php` | FR-INTAKE-001, FR-ENGINE-003 |
+| `Domain/Port/PdfCopyFailure.php` | FR-ENGINE-003 |
+| `Domain/Port/PdfPageCopierInterface.php` | FR-ENGINE-003 |
 | `Domain/Port/ScanVerdict.php` | FR-SCAN-001 |
 | `Domain/Port/ScratchFilesInterface.php` | FR-STORE-001 |
 | `Domain/Port/SourceFileStoreInterface.php` | FR-STORE-001 |
@@ -136,6 +138,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Engine/Norma43Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/OfxParser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/PdfInfoInspector.php` | FR-INTAKE-001, FR-ENGINE-003 |
+| `Infrastructure/Engine/PopplerPageCopier.php` | FR-ENGINE-003 |
 | `Infrastructure/Engine/PdfTextEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Engine/TesseractEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Export/CsvExportFormatter.php` | FR-EXPORT-001 |
@@ -149,6 +152,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Support/NullPartyResolver.php` | FR-ENGINE-001 |
 | `Infrastructure/Support/OpenSubjectAccess.php` | FR-ENGINE-001 |
 | `Infrastructure/Support/PsrLogAuditSink.php` | FR-AUDIT-001 |
+| `Infrastructure/Support/ScratchJanitor.php` | FR-STORE-001 |
 | `Infrastructure/Support/SynchronousQueue.php` | FR-QUEUE-001 |
 | `Infrastructure/Support/TempFiles.php` | FR-STORE-001 |
 | `Infrastructure/Support/UuidV7IdGenerator.php` | FR-ENGINE-001 |
@@ -195,4 +199,4 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 
-**Total production sources: 188**
+**Total production sources: 192**

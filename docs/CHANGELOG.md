@@ -121,13 +121,25 @@ First release (0.1.0, not tagged yet). Everything below ships together; there is
   installed). An answer with more than one `Pages:` line (a Title or other Info string holding a newline and a forged
   count) is an unknown count, never trusted by position. The count drives `intake.max_pages`, `remote.max_pages`, the
   daily page cap and the token estimate. `nowo:document-extract:engines --check` fails when `pdfinfo`, `pdftotext`,
-  `pdftoppm`, `tesseract` or (with a memory limit) `prlimit` is missing; without `prlimit` every run logs a warning.
+  `pdftoppm`, `tesseract` or (with a memory limit or remote engines on) `prlimit` is missing; without `prlimit` every run logs a warning.
+- A remote engine receives the PDF rebuilt page by page from the counted pages (`engines.pdf_pages`: `pdfseparate` +
+  `pdfunite`), never the original, so a page tree claiming fewer pages than it holds cannot send more pages than were
+  counted, capped and paid for. The copy must hold exactly the counted page objects under one page tree and stay
+  within the smaller of `engines.pdf_pages.max_bytes` and `intake.max_bytes`, bounded while it is written (`prlimit
+  --fsize`, running total per page; prlimit is needed while remote engines are on); otherwise
+  no remote engine runs (`remote_call` denied `pdf_copy`, `remote_skipped` = `pdf_copy`). A copy that timed out is
+  retried like an unavailable engine; a tool killed by a signal refuses the file (the runner reports 128 + signal). The processing lease check adds twice `pdf_pages.timeout` when the Claude
+  engine is on. `CommandRunnerInterface::run()` takes an optional file size cap.
+- Scratch files are removed even after a fatal error (shutdown cleanup of the live private directories) and each run
+  first sweeps its own private directories (owner and 0700 checked) older than twice `routing.processing_lease`
+  (`ScratchFilesInterface::sweep()`).
 - Maintenance and erasure read and write metadata only: a row whose extracted data cannot be decrypted never stops a
   run, and is still purged, re-queued, unlinked or erased (its party candidates are dropped unread). Erasing a host
   record also removes it from the party candidates of every document of the tenant; erasing the placeholder actor
   `erased` does nothing; an erased uploader's retry key is cleared with the id.
 - Party-key secrets (current and previous) shorter than 32 bytes fail the container build (literal values) or the
-  first construction of the store (env values), never the first write.
+  first construction of the store (env values), never the first write; each secret is checked on its own, and a
+  `previous` entry reusing the current `key_id` is refused. Metadata reads select the metadata columns only.
 - A host budget guard's reason is stored as a bounded code (`remote_skipped` is 64 characters; free text or longer
   codes become `host_budget`); the budget reservation is released on any failure of the claim renewal.
 - The duplicate notice on the review page appears only to a viewer who may view the earlier upload; anyone else sees

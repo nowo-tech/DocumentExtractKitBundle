@@ -12,25 +12,27 @@ use function chmod;
 use function clearstatcache;
 use function dirname;
 use function fclose;
+use function filemtime;
 use function fileowner;
 use function fileperms;
 use function fopen;
+use function fstat;
 use function fwrite;
 use function glob;
 use function is_dir;
-use function is_file;
+use function is_link;
 use function is_string;
 use function mkdir;
 use function preg_match;
 use function random_bytes;
-use function rmdir;
 use function rtrim;
 use function str_starts_with;
 use function stream_copy_to_stream;
 use function strlen;
 use function substr;
 use function sys_get_temp_dir;
-use function unlink;
+use function time;
+use function tmpfile;
 
 /**
  * Private temporary files for the engines. Every engine call and every source copy gets a fresh directory created
@@ -39,6 +41,9 @@ use function unlink;
  * configured work directory these private directories live directly in the system temporary directory (which must be
  * sticky or not writable by others). A configured work directory is created 0700 when missing and refused when it
  * is not owned by the process user or gives any right to group or others. Never shared between requests.
+ *
+ * A run that dies before its cleanup (a fatal error) leaves nothing behind: {@see ScratchJanitor} removes the live
+ * directories at shutdown, and {@see self::sweep()} removes directories older than `$staleAfter` seconds.
  */
 final readonly class TempFiles implements ScratchFilesInterface
 {
@@ -51,8 +56,9 @@ final readonly class TempFiles implements ScratchFilesInterface
     /**
      * @param string|null $baseDir the bundle's work directory (`engines.work_dir`); null: the system temporary
      *                             directory holds the per-call private directories
+     * @param int $staleAfter age in seconds after which {@see self::sweep()} removes a directory (longer than any run)
      */
-    public function __construct(private ?string $baseDir = null)
+    public function __construct(private ?string $baseDir = null, private int $staleAfter = 7200)
     {
     }
 
@@ -76,12 +82,7 @@ final readonly class TempFiles implements ScratchFilesInterface
 
             return $work($file, $dir);
         } finally {
-            foreach (glob($dir . '/*') ?: [] as $leftover) {
-                if (is_file($leftover)) {
-                    @unlink($leftover);
-                }
-            }
-            @rmdir($dir);
+            ScratchJanitor::purge($dir);
         }
     }
 
@@ -95,8 +96,7 @@ final readonly class TempFiles implements ScratchFilesInterface
         try {
             $this->write($path, $stream, 'The temporary copy cannot be written.');
         } catch (RuntimeException $e) {
-            @unlink($path);
-            @rmdir($dir);
+            ScratchJanitor::purge($dir);
 
             throw $e;
         }
@@ -113,10 +113,41 @@ final readonly class TempFiles implements ScratchFilesInterface
         if (!str_starts_with($path, $prefix) || preg_match('#\A[0-9a-f]{16}/source\z#D', substr($path, strlen($prefix))) !== 1) {
             return;
         }
-        if (is_file($path)) {
-            @unlink($path);
+        ScratchJanitor::purge(dirname($path));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function sweep(): void
+    {
+        $before = time() - $this->staleAfter;
+        $owner  = self::processOwner();
+        foreach ([self::CALL, self::COPY] as $prefix) {
+            foreach (glob($this->parent() . '/' . $prefix . '*') ?: [] as $dir) {
+                // Only our own private directories: our name, a real directory (not a link), owned by the process
+                // user and still 0700, and older than any run.
+                clearstatcache(true, $dir);
+                if (preg_match('#/' . $prefix . '[0-9a-f]{16}\z#D', $dir) === 1 && !is_link($dir) && is_dir($dir)
+                    && @fileowner($dir) === $owner && ((int) @fileperms($dir) & 0777) === 0700 && (int) @filemtime($dir) < $before) {
+                    ScratchJanitor::purge($dir);
+                }
+            }
         }
-        @rmdir(dirname($path));
+    }
+
+    /**
+     * The user id files created by this process get (from a throwaway file), or -1 when none can be created.
+     */
+    private static function processOwner(): int
+    {
+        $probe = @tmpfile() ?: null;
+        $uid   = $probe === null ? -1 : (fstat($probe) ?: ['uid' => -1])['uid'];
+        if ($probe !== null) {
+            fclose($probe);
+        }
+
+        return $uid;
     }
 
     /**
@@ -134,12 +165,13 @@ final readonly class TempFiles implements ScratchFilesInterface
         if (!@mkdir($dir, 0700)) {
             throw new RuntimeException('The temporary directory cannot be created.');
         }
+        ScratchJanitor::track($dir);
         clearstatcache(true, $parent);
         $mode = (int) @fileperms($parent);
         // A configured directory: ours and closed to group and others. The system one: sticky, or not writable by others.
         $open = is_string($this->baseDir) ? ($mode & 0077) !== 0 || @fileowner($parent) !== @fileowner($dir) : ($mode & 0022) !== 0 && ($mode & 01000) === 0;
         if ($open) {
-            @rmdir($dir);
+            ScratchJanitor::purge($dir);
 
             throw new RuntimeException('The work directory is not private.');
         }

@@ -191,6 +191,12 @@ final class CommandsTest extends KernelTestCase
         self::assertSame(1, $limited->getStatusCode(), 'prlimit is needed while memory_limit is set');
         self::assertStringContainsString('External programs missing: prlimit.', $limited->getDisplay());
 
+        // ZLA-v4-I-2: the file size cap of the PDF copy for remote engines needs prlimit too.
+        $this->boot(['remote' => ['enabled' => true], 'engines' => ['memory_limit' => 0, 'prlimit' => '/nonexistent/prlimit', 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh'], 'pdf_pages' => ['pdfseparate' => '/bin/sh', 'pdfunite' => '/bin/sh']]]);
+        $remote = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(1, $remote->getStatusCode(), 'prlimit is needed while remote engines are on');
+        self::assertStringContainsString('External programs missing: prlimit.', $remote->getDisplay());
+
         $this->boot(['engines' => ['memory_limit' => 0, 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh']]]);
         $healthy = $this->command('nowo:document-extract:engines', ['--check' => true]);
         self::assertSame(0, $healthy->getStatusCode());

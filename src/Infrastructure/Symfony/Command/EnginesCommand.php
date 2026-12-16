@@ -23,25 +23,28 @@ use function is_file;
  * Lists the engines in cascade order with their kind, availability, region and retention, whether remote engines are
  * switched on, and the external programs (pdfinfo, pdftotext, pdftoppm, tesseract, prlimit) with whether each is an
  * executable file. With `--check` it is a health check: exit 1 when a needed program is missing (prlimit only counts
- * while `engines.memory_limit` is set).
+ * while `engines.memory_limit` is set or remote engines are on, pdfseparate and pdfunite only while remote engines
+ * are on).
  */
 #[AsCommand(name: 'nowo:document-extract:engines', description: 'List the extraction engines in cascade order and check the external programs')]
 final class EnginesCommand extends Command
 {
     /** What each external program is needed for, and what happens without it. */
     private const PURPOSES = [
-        'pdfinfo'   => 'PDF page count at intake (missing: every PDF is refused, pdf_inspector_missing)',
-        'pdftotext' => 'text layer of PDFs (missing: the pdf_text engine is unavailable)',
-        'pdftoppm'  => 'renders PDF pages for OCR (missing: no OCR of PDFs)',
-        'tesseract' => 'OCR of images and scanned PDFs (missing: the tesseract engine is unavailable)',
-        'prlimit'   => 'applies engines.memory_limit (missing: programs run uncapped, a warning is logged)',
+        'pdfinfo'     => 'PDF page count at intake (missing: every PDF is refused, pdf_inspector_missing)',
+        'pdfseparate' => 'cuts a PDF to its counted pages before a remote call (missing: no PDF reaches a remote engine)',
+        'pdfunite'    => 'joins the cut pages before a remote call (missing: no PDF reaches a remote engine)',
+        'pdftotext'   => 'text layer of PDFs (missing: the pdf_text engine is unavailable)',
+        'pdftoppm'    => 'renders PDF pages for OCR (missing: no OCR of PDFs)',
+        'tesseract'   => 'OCR of images and scanned PDFs (missing: the tesseract engine is unavailable)',
+        'prlimit'     => 'applies engines.memory_limit and the size cap of the PDF copy (missing: programs run uncapped, a warning is logged)',
     ];
 
     /**
      * Collaborators.
      *
      * @param array<string, string> $tools external program name => configured path
-     * @param int $memoryLimit `engines.memory_limit` (0: prlimit is not needed)
+     * @param int $memoryLimit `engines.memory_limit` (0 and remote engines off: prlimit is not needed)
      */
     public function __construct(
         private readonly EngineRegistry $engines,
@@ -87,7 +90,11 @@ final class EnginesCommand extends Command
         $tools->setHeaders(['Program', 'Path', 'Executable', 'Needed for']);
         foreach ($this->tools as $name => $path) {
             $found  = is_file($path) && is_executable($path);
-            $needed = $name !== 'prlimit' || $this->memoryLimit > 0;
+            $needed = match ($name) {
+                'prlimit'                 => $this->memoryLimit > 0 || $this->settings->remoteEnabled,
+                'pdfseparate', 'pdfunite' => $this->settings->remoteEnabled,
+                default                   => true,
+            };
             if (!$found && $needed) {
                 $missing[] = $name;
             }

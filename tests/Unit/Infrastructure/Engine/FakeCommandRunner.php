@@ -15,7 +15,7 @@ use function array_shift;
  */
 final class FakeCommandRunner implements CommandRunnerInterface
 {
-    /** @var list<array{command: list<string>, timeout: float, idle: float}> */
+    /** @var list<array{command: list<string>, timeout: float, idle: float, fsize: int}> */
     public array $calls = [];
 
     /**
@@ -28,9 +28,9 @@ final class FakeCommandRunner implements CommandRunnerInterface
     /**
      * {@inheritDoc}
      */
-    public function run(array $command, float $timeout, float $idleTimeout): CommandResult
+    public function run(array $command, float $timeout, float $idleTimeout, int $maxFileBytes = 0): CommandResult
     {
-        $this->calls[] = ['command' => $command, 'timeout' => $timeout, 'idle' => $idleTimeout];
+        $this->calls[] = ['command' => $command, 'timeout' => $timeout, 'idle' => $idleTimeout, 'fsize' => $maxFileBytes];
         $next          = array_shift($this->queue) ?? new CommandResult(0, '');
 
         return $next instanceof Closure ? $next($command) : $next;
