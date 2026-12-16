@@ -291,7 +291,8 @@ final readonly class ExtractionPipeline
                 }
                 try {
                     $this->renew($claim);
-                } catch (ClaimLostException $e) {
+                } catch (Throwable $e) {
+                    // Lost claim, database or lock failure: the paid call never starts, so its reservation goes back.
                     $this->release($decision);
 
                     throw $e;
@@ -301,8 +302,8 @@ final readonly class ExtractionPipeline
                 $candidate = $this->call($engine, $type, $input, $doc, $decision);
             } catch (EngineBudgetExceededException $e) {
                 // The engine's own cap (a host-metered engine): audited like a gate denial, kept for the review.
-                $denial ??= BudgetDecision::deny($this->code($e->reason), $e->retryAfter);
-                $this->audit->record(AuditEntry::REMOTE_CALL, AuditEntry::OUTCOME_DENIED, $input->tenant, $input->actor, $input->documentId, $this->code($e->reason), ['engine' => $engine->name()]);
+                $denial ??= BudgetDecision::deny(self::budgetCode($e->reason), $e->retryAfter);
+                $this->audit->record(AuditEntry::REMOTE_CALL, AuditEntry::OUTCOME_DENIED, $input->tenant, $input->actor, $input->documentId, self::budgetCode($e->reason), ['engine' => $engine->name()]);
                 continue;
             } catch (EngineFailedException $e) {
                 $transient = $transient || $e->transient;
@@ -493,6 +494,15 @@ final readonly class ExtractionPipeline
         } catch (Throwable $e) {
             $this->logger->warning('Document extract: the budget guard could not release a reservation.', ['exception_class' => $e::class]);
         }
+    }
+
+    /**
+     * A host budget guard's reason as a bounded code (stored in `remote_skipped`, 64 characters): a code of at most
+     * 64 `[a-z0-9_]` characters is kept, anything else (free text, too long) becomes `host_budget`.
+     */
+    private static function budgetCode(string $reason): string
+    {
+        return preg_match('/\A[a-z][a-z0-9_]{0,63}\z/D', $reason) === 1 ? $reason : 'host_budget';
     }
 
     /**

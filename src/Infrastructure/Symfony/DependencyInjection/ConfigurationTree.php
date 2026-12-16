@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection;
 
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
@@ -15,6 +16,7 @@ use function is_string;
 use function preg_match;
 use function str_contains;
 use function str_starts_with;
+use function strlen;
 
 /**
  * The strict configuration tree of `nowo_document_extract_kit` (REQ-SF-006). Unknown keys are refused; ranges and
@@ -134,6 +136,12 @@ final class ConfigurationTree
                 ->validate()
                     ->ifTrue(static fn (mixed $v): bool => is_array($v) && ($v['enabled'] ?? false) === true && (!is_string($v['secret'] ?? null) || $v['secret'] === ''))
                     ->thenInvalid('nowo_document_extract_kit.party_keys.secret is required when party_keys.enabled is true.')
+                ->end()
+                // Literal values are checked at container build; an %env()% placeholder is longer than the minimum here
+                // and is checked when the container first builds the service (PartyKeys), never at the first write.
+                ->validate()
+                    ->ifTrue(static fn (mixed $v): bool => is_array($v) && ($v['enabled'] ?? false) === true && self::shortPartySecret($v))
+                    ->thenInvalid('nowo_document_extract_kit.party_keys.secret and every party_keys.previous secret must be at least ' . PartyKeys::MIN_SECRET . ' bytes.')
                 ->end()
             ->end()
             ->arrayNode('scanner')
@@ -376,5 +384,21 @@ final class ConfigurationTree
                     ->booleanNode('breadcrumbs')->defaultTrue()->end()
                 ->end()
             ->end();
+    }
+
+    /**
+     * Whether the current or a previous party-key secret is shorter than {@see PartyKeys::MIN_SECRET} bytes.
+     *
+     * @param array<mixed> $keys the `party_keys` node
+     */
+    private static function shortPartySecret(array $keys): bool
+    {
+        foreach ([$keys['secret'] ?? null, ...(is_array($keys['previous'] ?? null) ? $keys['previous'] : [])] as $secret) {
+            if (!is_string($secret) || (!str_contains($secret, '%env(') && strlen($secret) < PartyKeys::MIN_SECRET)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

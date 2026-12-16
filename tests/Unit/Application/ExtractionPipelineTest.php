@@ -46,6 +46,7 @@ use Nowo\DocumentExtractKitBundle\Tests\Support\SequentialIdGenerator;
 use Nowo\DocumentExtractKitBundle\Tests\Support\TempDirSourceFileStore;
 use Nowo\DocumentExtractKitBundle\Tests\Support\TempScratchFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
@@ -53,6 +54,7 @@ use Symfony\Component\Clock\MockClock;
 use function array_keys;
 use function array_map;
 use function file_exists;
+use function str_repeat;
 
 /**
  * The engine cascade: claim, text chaining, remote gating and budget, usage events per call, outcomes and retries.
@@ -452,6 +454,34 @@ final class ExtractionPipelineTest extends TestCase
         self::assertSame(['host_cap', ['engine' => 'cloud']], [$this->audit->entries[1]->reason, $this->audit->entries[1]->context]);
     }
 
+    /**
+     * ZLA-v-I-3: the reason lands in `remote_skipped` (64 characters): a bounded code is kept, free text or a code
+     * longer than 64 characters becomes `host_budget`.
+     */
+    #[DataProvider('hostGuardReasons')]
+    public function testAHostGuardReasonIsStoredAsABoundedCode(string $reason, string $stored): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [new EngineBudgetExceededException($reason)], metered: true);
+
+        $this->pipeline([$ocr, $remote])->process(SequentialIdGenerator::id(1));
+
+        self::assertSame($stored, $this->stored()->remoteSkipped);
+        self::assertSame($stored, $this->audit->entries[1]->reason);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function hostGuardReasons(): iterable
+    {
+        yield '64 characters' => [str_repeat('a', 64), str_repeat('a', 64)];
+        yield '65 characters' => [str_repeat('a', 65), 'host_budget'];
+        yield 'free text' => ['Monthly cap reached for the organisation', 'host_budget'];
+    }
+
     public function testALostClaimStopsBeforeThePaidCall(): void
     {
         $this->settings = new Settings($this->config, remoteEnabled: true);
@@ -474,6 +504,34 @@ final class ExtractionPipelineTest extends TestCase
         self::assertSame([], $this->events->ofClass(DocumentExtracted::class));
         self::assertEquals(new DateTimeImmutable('2026-01-01 10:30:00'), $this->stored()->claimedAt, 'the new claim stays');
         self::assertContains('notice: Document extract: the claim was lost during the run; it stopped before the next paid call.', $this->logger->lines());
+    }
+
+    /**
+     * ZLA-v-I-4: any failure of the renewal (here the database), not only a lost claim, gives the reservation back.
+     */
+    public function testAFailedRenewalReleasesTheReservation(): void
+    {
+        $this->settings = new Settings($this->config, remoteEnabled: true);
+        $this->seed();
+        $calls                     = 0;
+        $this->store->beforeUpdate = static function () use (&$calls): void {
+            if (++$calls === 2) {
+                throw new RuntimeException('database gone');
+            }
+        };
+        $ocr    = new ScriptedExtractor('ocr', EngineKind::Local, [ScriptedExtractor::candidate(['total' => '1'], [], 0.4)]);
+        $remote = new ScriptedExtractor('cloud', EngineKind::Remote, [ScriptedExtractor::candidate(['total' => '1'], [], 0.9)]);
+
+        try {
+            $this->pipeline([$ocr, $remote])->process(SequentialIdGenerator::id(1));
+            self::fail('Expected the database failure.');
+        } catch (RuntimeException $e) {
+            self::assertSame('database gone', $e->getMessage());
+        }
+
+        self::assertSame([], $remote->inputs, 'the paid call never ran');
+        self::assertSame(['res-1'], $this->budget->released);
+        self::assertSame([], $this->budget->settled);
     }
 
     public function testTheClaimIsRenewedBeforeEachPaidCall(): void

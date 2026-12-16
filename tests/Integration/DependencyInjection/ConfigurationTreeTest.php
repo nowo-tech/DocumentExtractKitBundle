@@ -13,6 +13,8 @@ use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 
+use function str_repeat;
+
 /**
  * The strict configuration tree: defaults, unknown keys, ranges and cross-field rules.
  */
@@ -69,6 +71,11 @@ final class ConfigurationTreeTest extends TestCase
         $config = self::process(['scanner' => ['clamd' => ['dsn' => '%env(CLAMD_DSN)%']], 'engines' => ['anthropic' => ['base_url' => '%env(ANTHROPIC_URL)%']]]);
 
         self::assertSame('%env(CLAMD_DSN)%', self::at($config, 'scanner', 'clamd', 'dsn'));
+
+        $keys = self::process(['party_keys' => ['enabled' => true, 'secret' => '%env(K)%', 'previous' => ['k0' => '%env(K0)%']]]);
+        self::assertSame('%env(K)%', self::at($keys, 'party_keys', 'secret'));
+        $off = self::process(['party_keys' => ['enabled' => false, 'secret' => 'short']]);
+        self::assertSame('short', self::at($off, 'party_keys', 'secret'), 'not checked while off');
     }
 
     /**
@@ -98,6 +105,9 @@ final class ConfigurationTreeTest extends TestCase
         yield 'lease' => [['routing' => ['processing_lease' => 10]], 'processing_lease'];
         yield 'confidence' => [['routing' => ['accept_confidence' => 1.5]], 'accept_confidence'];
         yield 'runtime source' => [['runtime' => ['max_pages' => ['source' => 'file']]], 'source'];
+        yield 'party key secret short' => [['party_keys' => ['enabled' => true, 'secret' => 'short']], 'every party_keys.previous secret must be at least 32 bytes'];
+        yield 'party key previous short' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 'short']]], 'must be at least 32 bytes'];
+        yield 'party key previous type' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 5]]], 'must be at least 32 bytes'];
         yield 'csv header' => [['engines' => ['csv' => ['mappings' => ['bank' => ['columns' => []]]]]], 'header'];
     }
 

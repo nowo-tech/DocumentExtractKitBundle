@@ -21,6 +21,10 @@ use function strlen;
  * Off when no secret is configured (no keys are written, party search is refused). The secret is env-only (at least
  * 32 bytes); `keyId` is stored with every key so a rotation can tell old rows apart, and `previous` secrets (key id =>
  * secret) keep old keys searchable until the documents are processed again or erased.
+ *
+ * A configured secret is checked when the object is built (the bundle's configuration already refuses literal secrets
+ * that are too short at container build; env values are checked here, when the container first builds the store),
+ * never at the first write: a short current or previous secret, or a bad key id, fails at once.
  */
 final readonly class PartyKeys
 {
@@ -32,6 +36,9 @@ final readonly class PartyKeys
 
     /**
      * @param array<string, string> $previous key id => secret of earlier keys, searched but never written
+     *
+     * @throws UnexpectedValueException when enabled with a secret (current or previous) shorter than
+     *                                  {@see self::MIN_SECRET} bytes or a key id that is not 1..16 of [A-Za-z0-9_.-]
      */
     public function __construct(
         #[SensitiveParameter]
@@ -40,6 +47,17 @@ final readonly class PartyKeys
         #[SensitiveParameter]
         private array $previous = [],
     ) {
+        if (!$this->enabled()) {
+            return;
+        }
+        if (preg_match('/\A[A-Za-z0-9_.-]{1,16}\z/D', $keyId) !== 1) {
+            throw new UnexpectedValueException('The party key id must be 1..16 characters of [A-Za-z0-9_.-].');
+        }
+        foreach ([$keyId => (string) $secret, ...$previous] as $id => $value) {
+            if (strlen($value) < self::MIN_SECRET) {
+                throw new UnexpectedValueException('The party key secret "' . $id . '" must be at least ' . self::MIN_SECRET . ' bytes.');
+            }
+        }
     }
 
     /**
@@ -61,8 +79,6 @@ final readonly class PartyKeys
     /**
      * The search keys of a party, for the current key (empty when disabled).
      *
-     * @throws UnexpectedValueException when the configured secret is unusable
-     *
      * @return list<string>
      */
     public function ofParty(TenantId $tenant, Party $party): array
@@ -72,7 +88,7 @@ final readonly class PartyKeys
         }
         $keys = [];
         foreach ($party->searchValues() as $value) {
-            $keys[] = $this->hash($this->current(), $tenant, $value);
+            $keys[] = $this->hash((string) $this->secret, $tenant, $value);
         }
 
         return $keys;
@@ -81,7 +97,7 @@ final readonly class PartyKeys
     /**
      * The keys to look for when an operator types a tax id, IBAN or e-mail (current and previous secrets).
      *
-     * @throws UnexpectedValueException when party keys are off or a secret is unusable
+     * @throws UnexpectedValueException when party keys are off
      *
      * @return list<string>
      */
@@ -91,32 +107,12 @@ final readonly class PartyKeys
             throw new UnexpectedValueException('Party keys are off: configure party_keys.secret.');
         }
         $value = Party::normalise($value);
-        $keys  = [$this->hash($this->current(), $tenant, $value)];
+        $keys  = [$this->hash((string) $this->secret, $tenant, $value)];
         foreach ($this->previous as $secret) {
-            $keys[] = $this->hash(self::checked($secret), $tenant, $value);
+            $keys[] = $this->hash($secret, $tenant, $value);
         }
 
         return $keys;
-    }
-
-    /**
-     * The current secret, checked.
-     */
-    private function current(): string
-    {
-        return self::checked((string) $this->secret);
-    }
-
-    /**
-     * Fails closed on a secret too short to key the hash, or a key id that is not a short token.
-     */
-    private static function checked(#[SensitiveParameter] string $secret): string
-    {
-        if (strlen($secret) < self::MIN_SECRET) {
-            throw new UnexpectedValueException('The party key secret must be at least ' . self::MIN_SECRET . ' bytes.');
-        }
-
-        return $secret;
     }
 
     /**
@@ -124,10 +120,6 @@ final readonly class PartyKeys
      */
     private function hash(#[SensitiveParameter] string $secret, TenantId $tenant, string $value): string
     {
-        if (preg_match('/\A[A-Za-z0-9_.-]{1,16}\z/D', $this->keyId) !== 1) {
-            throw new UnexpectedValueException('The party key id must be 1..16 characters of [A-Za-z0-9_.-].');
-        }
-
         return hash_hmac('sha256', self::LABEL . "\0" . $tenant->value . "\0" . $value, $secret);
     }
 }

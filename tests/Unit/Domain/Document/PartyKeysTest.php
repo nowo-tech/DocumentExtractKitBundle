@@ -61,27 +61,36 @@ final class PartyKeysTest extends TestCase
         $off->lookup(new TenantId('acme'), 'B12345678');
     }
 
-    public function testAShortSecretFailsClosed(): void
+    public function testAShortSecretFailsWhenBuiltNotAtTheFirstWrite(): void
     {
         $this->expectException(UnexpectedValueException::class);
-        $this->expectExceptionMessage('at least 32 bytes');
+        $this->expectExceptionMessage('"k1" must be at least 32 bytes');
 
-        (new PartyKeys('short'))->ofParty(new TenantId('acme'), new Party(taxId: 'B12345678'));
+        new PartyKeys('short');
     }
 
-    public function testAShortPreviousSecretFailsClosed(): void
+    public function testAShortPreviousSecretFailsWhenBuilt(): void
     {
         $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('"k1" must be at least 32 bytes');
 
-        (new PartyKeys(self::secret('a'), 'k2', ['k1' => 'short']))->lookup(new TenantId('acme'), 'B12345678');
+        new PartyKeys(self::secret('a'), 'k2', ['k1' => 'short']);
     }
 
-    public function testABadKeyIdFailsClosed(): void
+    public function testABadKeyIdFailsWhenBuilt(): void
     {
         $this->expectException(UnexpectedValueException::class);
         $this->expectExceptionMessage('key id');
 
-        (new PartyKeys(self::secret('a'), 'bad id!'))->lookup(new TenantId('acme'), 'B12345678');
+        new PartyKeys(self::secret('a'), 'bad id!');
+    }
+
+    public function testOffIgnoresTheOtherSettings(): void
+    {
+        $off = new PartyKeys(null, 'bad id!', ['k0' => 'short']);
+
+        self::assertFalse($off->enabled());
+        self::assertSame([], $off->ofParty(new TenantId('acme'), new Party(taxId: 'B12345678')));
     }
 
     private static function keys(string $seed): PartyKeys
