@@ -10,14 +10,29 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
+use function basename;
+use function chmod;
+use function dirname;
 use function fclose;
+use function file_get_contents;
+use function file_put_contents;
+use function fileperms;
 use function fopen;
 use function fwrite;
 use function glob;
+use function is_dir;
+use function is_writable;
+use function mkdir;
+use function preg_quote;
 use function rewind;
+use function rmdir;
+use function rtrim;
+use function sys_get_temp_dir;
+use function unlink;
 
 /**
- * Private scratch files: per-call directory, stream copies, safe removal.
+ * Private scratch files: a fresh 0700 directory per call and per copy, files created 0600 before writing, private
+ * work directory checks, safe removal.
  */
 #[CoversClass(TempFiles::class)]
 final class TempFilesTest extends TestCase
@@ -31,6 +46,12 @@ final class TempFilesTest extends TestCase
 
     protected function tearDown(): void
     {
+        if (is_dir($this->base)) {
+            chmod($this->base, 0700);
+        }
+        foreach (glob($this->base . '/*/*') ?: [] as $file) {
+            @unlink($file);
+        }
         foreach (glob($this->base . '/*') ?: [] as $file) {
             is_dir($file) ? @rmdir($file) : @unlink($file);
         }
@@ -39,17 +60,19 @@ final class TempFilesTest extends TestCase
 
     public function testWithGivesAPrivateFileAndRemovesItAfterwards(): void
     {
-        $temp = new TempFiles($this->base);
-        $file = '';
-        $dir  = '';
-        $mode = 0;
-        $body = '';
+        $temp     = new TempFiles($this->base);
+        $file     = '';
+        $dir      = '';
+        $mode     = 0;
+        $fileMode = 0;
+        $body     = '';
 
-        $result = $temp->with('BYTES', 'pdf', static function (string $f, string $d) use (&$file, &$dir, &$mode, &$body): string {
-            $file = $f;
-            $dir  = $d;
-            $mode = (int) fileperms($d) & 0777;
-            $body = (string) file_get_contents($f);
+        $result = $temp->with('BYTES', 'pdf', static function (string $f, string $d) use (&$file, &$dir, &$mode, &$fileMode, &$body): string {
+            $file     = $f;
+            $dir      = $d;
+            $mode     = (int) fileperms($d) & 0777;
+            $fileMode = (int) fileperms($f) & 0777;
+            $body     = (string) file_get_contents($f);
             file_put_contents($d . '/page-1.png', 'x');
 
             return 'done';
@@ -57,9 +80,20 @@ final class TempFilesTest extends TestCase
 
         self::assertSame('done', $result);
         self::assertSame('BYTES', $body);
-        self::assertStringEndsWith('/input.pdf', $file);
+        self::assertSame($this->base . '/input.pdf', dirname($dir) . '/' . basename($file));
+        self::assertMatchesRegularExpression('#/nowo-dx-[0-9a-f]{16}\z#', $dir);
         self::assertSame(0700, $mode);
+        self::assertSame(0600, $fileMode);
+        self::assertSame(0700, (int) fileperms($this->base) & 0777, 'a missing work directory is created private');
         self::assertDirectoryDoesNotExist($dir, 'leftovers are removed with the directory');
+    }
+
+    public function testWithoutAWorkDirectoryEachCallGetsAPrivateDirectoryInTheSystemTemp(): void
+    {
+        $dir = (new TempFiles())->with('x', 'png', static fn (string $file, string $d): string => $d);
+
+        self::assertMatchesRegularExpression('#\A' . preg_quote(rtrim(sys_get_temp_dir(), '/'), '#') . '/nowo-dx-[0-9a-f]{16}\z#', $dir);
+        self::assertDirectoryDoesNotExist($dir);
     }
 
     public function testWithRemovesTheDirectoryWhenTheWorkThrows(): void
@@ -96,16 +130,35 @@ final class TempFilesTest extends TestCase
     {
         mkdir($this->base, 0500);
 
-        try {
-            if (is_writable($this->base)) {
-                self::markTestSkipped('Running with privileges that ignore directory permissions.');
-            }
-            $this->expectException(RuntimeException::class);
-            $this->expectExceptionMessage('The temporary directory cannot be created.');
-            (new TempFiles($this->base))->with('x', 'pdf', static fn (): int => 1);
-        } finally {
-            chmod($this->base, 0700);
+        if (is_writable($this->base)) {
+            self::markTestSkipped('Running with privileges that ignore directory permissions.');
         }
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The temporary directory cannot be created.');
+        (new TempFiles($this->base))->with('x', 'pdf', static fn (): int => 1);
+    }
+
+    public function testRefusesAWorkDirectoryOpenToGroupOrOthers(): void
+    {
+        mkdir($this->base);
+        chmod($this->base, 0750);
+
+        try {
+            (new TempFiles($this->base . '/'))->with('x', 'pdf', static fn (): int => 1);
+            self::fail('expected failure');
+        } catch (RuntimeException $e) {
+            self::assertSame('The work directory is not private.', $e->getMessage());
+        }
+        self::assertSame([], glob($this->base . '/*') ?: [], 'the probe directory is removed');
+    }
+
+    public function testRefusesTheSharedSystemTempDirectoryAsAWorkDirectory(): void
+    {
+        // Configured explicitly, the system temporary directory (another owner, open to everyone) is refused.
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The work directory is not private.');
+
+        (new TempFiles(sys_get_temp_dir()))->with('x', 'pdf', static fn (): int => 1);
     }
 
     public function testWithFailsWhenTheFileCannotBeWritten(): void
@@ -127,28 +180,49 @@ final class TempFilesTest extends TestCase
 
         $path = $temp->fromStream($stream);
 
-        self::assertStringStartsWith($this->base . '/src-', $path);
+        self::assertMatchesRegularExpression('#\A' . preg_quote($this->base, '#') . '/nowo-dxs-[0-9a-f]{16}/source\z#', $path);
         self::assertSame('source bytes', file_get_contents($path));
         self::assertSame(0600, fileperms($path) & 0777);
+        self::assertSame(0700, fileperms(dirname($path)) & 0777);
         self::assertIsResource($stream, 'the stream is not closed');
         fclose($stream);
 
         $temp->remove($path);
         self::assertFileDoesNotExist($path);
+        self::assertDirectoryDoesNotExist(dirname($path));
         $temp->remove($path);
+    }
+
+    public function testFromStreamWithoutAWorkDirectory(): void
+    {
+        $temp   = new TempFiles();
+        $stream = fopen('php://memory', 'r');
+        self::assertIsResource($stream);
+
+        $path = $temp->fromStream($stream);
+        fclose($stream);
+
+        self::assertStringStartsWith(rtrim(sys_get_temp_dir(), '/') . '/nowo-dxs-', $path);
+        $temp->remove($path);
+        self::assertDirectoryDoesNotExist(dirname($path));
     }
 
     public function testRemoveIgnoresFilesOutsideItsOwnCopies(): void
     {
         $temp = new TempFiles($this->base);
         mkdir($this->base);
-        $foreign = $this->base . '/other-file';
+        mkdir($this->base . '/nowo-dxs-zz');
+        $foreign   = $this->base . '/other-file';
+        $lookAlike = $this->base . '/nowo-dxs-zz/source';
         file_put_contents($foreign, 'keep');
+        file_put_contents($lookAlike, 'keep');
 
         $temp->remove($foreign);
+        $temp->remove($lookAlike);
         $temp->remove('/etc/hostname');
 
         self::assertFileExists($foreign);
+        self::assertFileExists($lookAlike);
     }
 
     public function testFromStreamFailsAndCleansUpWhenTheStreamCannotBeRead(): void
@@ -166,7 +240,7 @@ final class TempFilesTest extends TestCase
             fclose($writeOnly);
             unlink($this->base . '-w');
         }
-        self::assertSame([], glob($this->base . '/src-*') ?: [], 'the half-written copy is removed');
+        self::assertSame([], glob($this->base . '/*') ?: [], 'the half-written copy and its directory are removed');
     }
 
     public function testFromStreamFailsWhenTheWorkDirectoryIsUnusable(): void
@@ -179,23 +253,5 @@ final class TempFilesTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         (new TempFiles($this->base . '/blocker/sub'))->fromStream($stream);
-    }
-
-    public function testFromStreamFailsWhenTheCopyCannotBeCreated(): void
-    {
-        mkdir($this->base, 0500);
-        $stream = fopen('php://memory', 'r');
-        self::assertIsResource($stream);
-
-        try {
-            if (is_writable($this->base)) {
-                self::markTestSkipped('Running with privileges that ignore directory permissions.');
-            }
-            $this->expectException(RuntimeException::class);
-            $this->expectExceptionMessage('The temporary copy cannot be created.');
-            (new TempFiles($this->base))->fromStream($stream);
-        } finally {
-            chmod($this->base, 0700);
-        }
     }
 }

@@ -417,7 +417,7 @@ final class ServiceDefinitions
      */
     private static function engines(ContainerBuilder $container, array $engines): void
     {
-        $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : rtrim(sys_get_temp_dir(), '/') . '/nowo-document-extract';
+        $workDir = is_string($engines['work_dir']) && $engines['work_dir'] !== '' ? $engines['work_dir'] : null;
         $container->setDefinition(TempFiles::class, new Definition(TempFiles::class, [$workDir]));
         $container->setAlias(ScratchFilesInterface::class, TempFiles::class);
         $container->setDefinition(SymfonyCommandRunner::class, new Definition(SymfonyCommandRunner::class, [rtrim(sys_get_temp_dir(), '/')]));

@@ -9,29 +9,50 @@ use RuntimeException;
 
 use function bin2hex;
 use function chmod;
+use function clearstatcache;
+use function dirname;
 use function fclose;
-use function file_put_contents;
+use function fileowner;
+use function fileperms;
 use function fopen;
+use function fwrite;
 use function glob;
 use function is_dir;
 use function is_file;
+use function is_string;
 use function mkdir;
+use function preg_match;
 use function random_bytes;
 use function rmdir;
+use function rtrim;
 use function str_starts_with;
 use function stream_copy_to_stream;
+use function strlen;
+use function substr;
+use function sys_get_temp_dir;
 use function unlink;
 
 /**
- * Private temporary files for one engine call (mode 0600 directory per call, removed afterwards). Never shared
- * between requests.
+ * Private temporary files for the engines. Every engine call and every source copy gets a fresh directory created
+ * with mode 0700 under a random name (`nowo-dx-…`, `nowo-dxs-…`), so nothing is ever written into a directory another
+ * user can read or pre-create; files are created exclusively (`x`) with mode 0600 before a byte is written. Without a
+ * configured work directory these private directories live directly in the system temporary directory (which must be
+ * sticky or not writable by others). A configured work directory is created 0700 when missing and refused when it
+ * is not owned by the process user or gives any right to group or others. Never shared between requests.
  */
 final readonly class TempFiles implements ScratchFilesInterface
 {
+    /** Name prefix of a per-call directory. */
+    private const CALL = 'nowo-dx-';
+
+    /** Name prefix of the directory of a source copy. */
+    private const COPY = 'nowo-dxs-';
+
     /**
-     * @param string $baseDir the bundle's work directory (`engines.work_dir`)
+     * @param string|null $baseDir the bundle's work directory (`engines.work_dir`); null: the system temporary
+     *                             directory holds the per-call private directories
      */
-    public function __construct(private string $baseDir)
+    public function __construct(private ?string $baseDir = null)
     {
     }
 
@@ -48,16 +69,10 @@ final readonly class TempFiles implements ScratchFilesInterface
      */
     public function with(string $bytes, string $extension, callable $work): mixed
     {
-        $this->ensureBase();
-        $dir = $this->baseDir . '/dx-' . bin2hex(random_bytes(8));
-        if (!@mkdir($dir, 0700)) {
-            throw new RuntimeException('The temporary directory cannot be created.');
-        }
+        $dir = $this->privateDir(self::CALL);
         try {
             $file = $dir . '/input.' . $extension;
-            if (@file_put_contents($file, $bytes) === false) {
-                throw new RuntimeException('The temporary file cannot be written.');
-            }
+            $this->write($file, $bytes, 'The temporary file cannot be written.');
 
             return $work($file, $dir);
         } finally {
@@ -75,19 +90,15 @@ final readonly class TempFiles implements ScratchFilesInterface
      */
     public function fromStream($stream): string
     {
-        $this->ensureBase();
-        $path = $this->baseDir . '/src-' . bin2hex(random_bytes(8));
-        $out  = @fopen($path, 'x');
-        if ($out === false) {
-            throw new RuntimeException('The temporary copy cannot be created.');
-        }
-        @chmod($path, 0600);
-        $copied = stream_copy_to_stream($stream, $out);
-        fclose($out);
-        if ($copied === false) {
+        $dir  = $this->privateDir(self::COPY);
+        $path = $dir . '/source';
+        try {
+            $this->write($path, $stream, 'The temporary copy cannot be written.');
+        } catch (RuntimeException $e) {
             @unlink($path);
+            @rmdir($dir);
 
-            throw new RuntimeException('The temporary copy cannot be written.');
+            throw $e;
         }
 
         return $path;
@@ -98,20 +109,68 @@ final readonly class TempFiles implements ScratchFilesInterface
      */
     public function remove(string $path): void
     {
-        if (str_starts_with($path, $this->baseDir . '/src-') && is_file($path)) {
+        $prefix = $this->parent() . '/' . self::COPY;
+        if (!str_starts_with($path, $prefix) || preg_match('#\A[0-9a-f]{16}/source\z#D', substr($path, strlen($prefix))) !== 1) {
+            return;
+        }
+        if (is_file($path)) {
             @unlink($path);
+        }
+        @rmdir(dirname($path));
+    }
+
+    /**
+     * Creates a fresh 0700 directory under the parent and checks the parent is private.
+     *
+     * @throws RuntimeException
+     */
+    private function privateDir(string $prefix): string
+    {
+        $parent = $this->parent();
+        if (is_string($this->baseDir) && !is_dir($parent) && !@mkdir($parent, 0700, true) && !is_dir($parent)) {
+            throw new RuntimeException('The work directory cannot be created.');
+        }
+        $dir = $parent . '/' . $prefix . bin2hex(random_bytes(8));
+        if (!@mkdir($dir, 0700)) {
+            throw new RuntimeException('The temporary directory cannot be created.');
+        }
+        clearstatcache(true, $parent);
+        $mode = (int) @fileperms($parent);
+        // A configured directory: ours and closed to group and others. The system one: sticky, or not writable by others.
+        $open = is_string($this->baseDir) ? ($mode & 0077) !== 0 || @fileowner($parent) !== @fileowner($dir) : ($mode & 0022) !== 0 && ($mode & 01000) === 0;
+        if ($open) {
+            @rmdir($dir);
+
+            throw new RuntimeException('The work directory is not private.');
+        }
+
+        return $dir;
+    }
+
+    /**
+     * Creates `$path` exclusively, restricts it to 0600 and only then writes the bytes or copies the stream.
+     *
+     * @param resource|string $source
+     *
+     * @throws RuntimeException
+     */
+    private function write(string $path, mixed $source, string $failure): void
+    {
+        $out     = @fopen($path, 'x');
+        $written = $out !== false && @chmod($path, 0600) && (is_string($source) ? @fwrite($out, $source) : @stream_copy_to_stream($source, $out)) !== false;
+        if ($out !== false) {
+            fclose($out);
+        }
+        if (!$written) {
+            throw new RuntimeException($failure);
         }
     }
 
     /**
-     * Creates the work directory when missing.
-     *
-     * @throws RuntimeException
+     * The directory the private directories are created in.
      */
-    private function ensureBase(): void
+    private function parent(): string
     {
-        if (!is_dir($this->baseDir) && !@mkdir($this->baseDir, 0700, true) && !is_dir($this->baseDir)) {
-            throw new RuntimeException('The work directory cannot be created.');
-        }
+        return is_string($this->baseDir) ? rtrim($this->baseDir, '/') : rtrim(sys_get_temp_dir(), '/');
     }
 }

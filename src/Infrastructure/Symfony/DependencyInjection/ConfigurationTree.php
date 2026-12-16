@@ -198,7 +198,7 @@ final class ConfigurationTree
             ->arrayNode('engines')
                 ->addDefaultsIfNotSet()
                 ->children()
-                    ->scalarNode('work_dir')->info('Private temporary directory of the OCR programs (null: the system temporary directory).')->defaultNull()->end()
+                    ->scalarNode('work_dir')->info('Private work directory of the engines: created 0700, refused when not owned by the process user or open to group/others (null: a fresh 0700 directory per call in the system temporary directory).')->defaultNull()->end()
                     ->arrayNode('disabled')->info('Engine names switched off.')->scalarPrototype()->end()->defaultValue([])->end()
                     ->arrayNode('pdf_text')
                         ->addDefaultsIfNotSet()

@@ -9,7 +9,7 @@ nowo_document_extract_kit:
     scanner:
         service: App\Scanner\EicarScanner
     engines:
-        work_dir: '%kernel.project_dir%/var/document-extract-work'
+        # No work_dir: every engine call gets a fresh private (0700) directory in the system temporary directory.
         tesseract:
             languages: 'spa+eng'
         anthropic:
