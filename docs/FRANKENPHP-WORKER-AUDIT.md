@@ -5,7 +5,7 @@
 - [Scope](#scope)
 - [Findings](#findings)
 - [No memo, no ResetInterface](#no-memo-no-resetinterface)
-- [Igor baseline](#igor-baseline)
+- [Igor findings](#igor-findings)
 - [Worker tests](#worker-tests)
 - [Static analysis](#static-analysis)
 - [Host rules](#host-rules)
@@ -40,10 +40,10 @@ The bundle keeps no per-process cache of settings, secrets, schemas or clients: 
 There is therefore no service that implements `ResetInterface` and no `kernel.reset` tag, and correctness never
 depends on a reset.
 
-## Igor baseline
+## Igor findings
 
 `composer igor` / `make igor` runs Igor over `src/` (configuration `igor.json`; `src/Testing`, tests, demos and
-vendors excluded). It reports four findings, all accepted in `igor-baseline.json` with their reason:
+vendors excluded). It reports four findings, each accepted with an inline `// @igor-ignore - <reason>` comment on the line above it (no baseline file):
 
 | File | Finding | Reason |
 | --- | --- | --- |
@@ -52,8 +52,7 @@ vendors excluded). It reports four findings, all accepted in `igor-baseline.json
 | `src/Application/PersonalData.php` | Closure capturing local state passed to a shared service | `WriteRunnerInterface::write()` runs the closure once inside a transaction and never keeps it |
 | `src/Infrastructure/Dbal/DbalBudgetGuard.php` | Closure capturing local state passed to a shared service | Same: the write runner runs the closure once and never keeps it |
 
-A new finding fails the gate. Add a baseline entry only with a reason that shows no state survives the call; line
-numbers in the baseline follow the code.
+A new finding fails the gate. Add an inline `@igor-ignore` only with a reason that shows no state survives the call.
 
 ## Worker tests
 

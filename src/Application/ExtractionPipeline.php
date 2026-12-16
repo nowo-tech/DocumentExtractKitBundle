@@ -259,6 +259,7 @@ final readonly class ExtractionPipeline
         try {
             return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects));
         } finally {
+            // @igor-ignore - ScratchFilesInterface::remove() deletes a temporary file on disk; the service holds no per-request state.
             $this->scratch->remove($path);
         }
     }

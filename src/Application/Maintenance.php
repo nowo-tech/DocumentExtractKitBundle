@@ -122,6 +122,7 @@ final readonly class Maintenance
     {
         $before = $this->clock->now()->sub(new DateInterval('PT' . Settings::IDEMPOTENCY_HOURS . 'H'));
 
+        // @igor-ignore - clearIdempotencyKeys() is a database write through the stateless store; nothing is kept in memory.
         return $this->writer->write(fn (): int => $this->store->clearIdempotencyKeys($before, max(1, $limit)));
     }
 }

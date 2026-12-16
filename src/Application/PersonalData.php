@@ -225,6 +225,7 @@ final readonly class PersonalData
      */
     private function erase(Extraction $extraction, ActorId $actor, string $reason): bool
     {
+        // @igor-ignore - WriteRunnerInterface::write() runs the closure once inside a transaction and never keeps it.
         $this->writer->write(function () use ($extraction): void {
             $this->store->delete($extraction->id);
         });

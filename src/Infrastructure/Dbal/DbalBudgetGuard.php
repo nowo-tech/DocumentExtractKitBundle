@@ -57,6 +57,7 @@ final readonly class DbalBudgetGuard implements ExtractionBudgetGuardInterface
         }
         $day = $now->format('Y-m-d');
 
+        // @igor-ignore - WriteRunnerInterface::write() runs the closure once inside a transaction and never keeps it.
         $granted = $this->writer->write(function () use ($request, $day, $calls, $pages): bool {
             DbalSql::insertIgnore($this->connection, $this->tables->usage(), ['tenant' => $request->tenant->value, 'usage_day' => $day, 'calls' => 0, 'pages' => 0], ['tenant', 'usage_day']);
             $changed = $this->connection->createQueryBuilder()->update($this->tables->usage())
