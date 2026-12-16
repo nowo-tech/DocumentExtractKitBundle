@@ -287,18 +287,30 @@ final class IntakeServiceTest extends TestCase
         self::assertSame($first->id->value, $other->duplicateOf?->value);
     }
 
-    public function testAnExpiredKeyIsNotHonouredButAConcurrentWinnerIsReturned(): void
+    public function testAnExpiredKeyIsFreedForANewUpload(): void
     {
-        // The key is older than a day (not cleared yet): no retry match, but the store keeps the first row for the
-        // key, as it does when a concurrent retry won the insert.
+        // The key is older than a day and not swept yet: the old row lets it go and the upload is a new extraction.
         $old = $this->store->put(Extractions::make(99, createdAt: '2025-12-31 09:00:00', idempotencyKey: 'k-1', content: 'old'));
+
+        $result = $this->service()->intake($this->request($this->files->pdf(), key: 'k-1'));
+
+        self::assertNotSame($old->id->value, $result->id->value);
+        self::assertSame('k-1', $result->idempotencyKey);
+        self::assertNull($this->store->get($old->id)?->idempotencyKey);
+        self::assertSame($result->id->value, $this->queue->queued[0][0] ?? null);
+    }
+
+    public function testAnExpiredKeyWhoseRowChangedConcurrentlyReturnsTheConcurrentWinner(): void
+    {
+        // Freeing the key lost a race: the insert then meets the key and returns the row that holds it.
+        $old                         = $this->store->put(Extractions::make(99, createdAt: '2025-12-31 09:00:00', idempotencyKey: 'k-1', content: 'old'));
+        $this->store->updateOutcomes = [false];
 
         $result = $this->service()->intake($this->request($this->files->pdf(), key: 'k-1'));
 
         self::assertSame($old, $result);
         self::assertSame(['put', 'delete:acme/' . SequentialIdGenerator::id(1)->value], $this->sources->calls);
         self::assertSame([], $this->queue->queued);
-        self::assertSame([], $this->audit->entries);
     }
 
     public function testADuplicateFileGetsANewExtractionMarkedAsDuplicate(): void

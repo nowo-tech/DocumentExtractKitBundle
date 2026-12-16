@@ -194,9 +194,19 @@ final readonly class IntakeService
             return null;
         }
         $earlier = $this->store->byIdempotencyKey($request->tenant, $request->actor, $request->idempotencyKey);
-        $since   = $this->clock->now()->sub(new DateInterval('PT' . Settings::IDEMPOTENCY_HOURS . 'H'));
+        if (!$earlier instanceof Extraction) {
+            return null;
+        }
+        $now = $this->clock->now();
+        if ($earlier->createdAt >= $now->sub(new DateInterval('PT' . Settings::IDEMPOTENCY_HOURS . 'H'))) {
+            return $earlier;
+        }
+        // Expired but not swept yet: free the key so this upload is stored as a new extraction (a lost race means a
+        // concurrent change of that row; the insert then reports the conflict).
+        $cleared = ExtractionChanges::apply($earlier, ['idempotencyKey' => null], $now);
+        $this->writer->write(fn (): bool => $this->store->update($cleared, $earlier->version));
 
-        return $earlier instanceof Extraction && $earlier->createdAt >= $since ? $earlier : null;
+        return null;
     }
 
     /**
