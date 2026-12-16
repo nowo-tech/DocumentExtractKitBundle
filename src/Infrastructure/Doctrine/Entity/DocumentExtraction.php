@@ -12,7 +12,15 @@ use Doctrine\ORM\Mapping as ORM;
  * `Resources/config/doctrine`. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
-#[ORM\Table(name: 'document_extraction', indexes: [new ORM\Index(name: 'document_extraction_list', columns: ['tenant', 'status', 'created_at']), new ORM\Index(name: 'document_extraction_file', columns: ['tenant', 'sha256', 'document_type']), new ORM\Index(name: 'document_extraction_waiting', columns: ['status', 'updated_at']), new ORM\Index(name: 'document_extraction_uploader', columns: ['uploaded_by']), new ORM\Index(name: 'document_extraction_reviewer', columns: ['reviewed_by']), new ORM\Index(name: 'document_extraction_source_due', columns: ['source_purge_after']), new ORM\Index(name: 'document_extraction_data_due', columns: ['data_purge_after'])], uniqueConstraints: [new ORM\UniqueConstraint(name: 'document_extraction_retry_key', columns: ['tenant', 'uploaded_by', 'idempotency_key'])])]
+#[ORM\Table(name: 'document_extraction')]
+#[ORM\Index(name: 'document_extraction_list', columns: ['tenant', 'status', 'created_at'])]
+#[ORM\Index(name: 'document_extraction_file', columns: ['tenant', 'sha256', 'document_type'])]
+#[ORM\Index(name: 'document_extraction_waiting', columns: ['status', 'updated_at'])]
+#[ORM\Index(name: 'document_extraction_uploader', columns: ['uploaded_by'])]
+#[ORM\Index(name: 'document_extraction_reviewer', columns: ['reviewed_by'])]
+#[ORM\Index(name: 'document_extraction_source_due', columns: ['source_purge_after'])]
+#[ORM\Index(name: 'document_extraction_data_due', columns: ['data_purge_after'])]
+#[ORM\UniqueConstraint(name: 'document_extraction_retry_key', columns: ['tenant', 'uploaded_by', 'idempotency_key'])]
 class DocumentExtraction
 {
     /**

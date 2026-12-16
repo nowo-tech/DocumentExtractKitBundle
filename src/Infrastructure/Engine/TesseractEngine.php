@@ -126,6 +126,8 @@ final readonly class TesseractEngine implements DocumentExtractorInterface
         $extension = self::IMAGES[$input->mediaType] ?? 'pdf';
         try {
             $text = $this->temp->with($input->bytes(), $extension, fn (string $file, string $dir): string => $extension === 'pdf' ? $this->pdf($file, $dir) : $this->ocr($file));
+        } catch (EngineFailedException $e) {
+            throw $e;
         } catch (RuntimeException $e) {
             throw new EngineFailedException('work_dir', true, $e);
         }

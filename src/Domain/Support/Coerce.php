@@ -96,7 +96,9 @@ final class Coerce
         $parts = explode($separator, $text);
         if (count($parts) > 2) {
             // 1.234.567 or 1,234,567: thousands only.
-            return self::grouped($text . $separator . '0', $separator, $separator === '.' ? ',' : '.') === null ? null : str_replace($separator, '', $text);
+            $other = $separator === '.' ? ',' : '.';
+
+            return self::grouped($text . $other . '0', $separator, $other) === null ? null : str_replace($separator, '', $text);
         }
         // One separator: decimal unless it groups exactly three digits after a short integer part (1.234 / 1,234 stay
         // ambiguous and are read as decimals only with a comma or dot followed by 1, 2 or 4 digits).
@@ -110,12 +112,12 @@ final class Coerce
 
     /**
      * Removes `$group` separators (checked to group by three) and turns `$decimal` into a dot.
+     *
+     * @param non-empty-string $group
+     * @param non-empty-string $decimal
      */
     private static function grouped(string $text, string $group, string $decimal): ?string
     {
-        if ($group === '' || $decimal === '') {
-            return null;
-        }
         $parts = explode($decimal, $text);
         if (count($parts) !== 2) {
             return null;

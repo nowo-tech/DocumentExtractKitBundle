@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Worker;
+
+use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
+use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+use function array_map;
+use function gc_collect_cycles;
+use function memory_get_usage;
+use function substr_count;
+
+/**
+ * Worker mode (FrankenPHP, kernel kept alive, no services reset): requests of different users and tenants on one
+ * booted kernel never see each other's actor, tenant or documents, and memory stays flat over many requests.
+ */
+#[CoversClass(DocumentExtractController::class)]
+#[CoversClass(DocumentExtractGuard::class)]
+#[CoversClass(SecurityActorResolver::class)]
+final class WorkerModeTest extends KernelTestCase
+{
+    #[Test]
+    public function requestsOnOneKernelDoNotLeakActorsOrTenants(): void
+    {
+        $this->boot(['ui' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver']], ['ui' => true]);
+        $this->seed(1, tenant: 'acme', uploader: 'alice');
+        $this->seed(2, tenant: 'acme', uploader: 'alice');
+        $this->seed(3, tenant: 'beta', uploader: 'bob');
+
+        $acme = $this->request('alice', 'acme', '/document-extract');
+        self::assertSame(200, $acme->getStatusCode());
+        self::assertSame(2, substr_count((string) $acme->getContent(), 'data-testid="document-extract-row-link"'));
+        $beta = $this->request('bob', 'beta', '/document-extract');
+        self::assertSame(1, substr_count((string) $beta->getContent(), 'data-testid="document-extract-row-link"'));
+        self::assertStringNotContainsString(self::docId(1)->value, (string) $beta->getContent());
+        self::assertSame(404, $this->request('bob', 'beta', '/document-extract/' . self::docId(1)->value)->getStatusCode());
+        self::assertSame(404, $this->request('bob', null, '/document-extract')->getStatusCode(), 'no tenant left over');
+        self::assertSame(401, $this->request(null, 'acme', '/document-extract')->getStatusCode(), 'no user left over');
+
+        $this->request('alice', 'acme', '/document-extract/' . self::docId(1)->value . '/source');
+        $this->request('bob', 'beta', '/document-extract/' . self::docId(3)->value . '/source');
+        $views = $this->audit()->of(AuditEntry::SOURCE_VIEW);
+        self::assertSame([['alice', 'acme'], ['bob', 'beta']], array_map(static fn (AuditEntry $e): array => [$e->actor->value, $e->tenant->value], $views));
+    }
+
+    #[Test]
+    public function memoryStaysFlatOverManyRequests(): void
+    {
+        // Production-like (no debug): the debug kernel keeps every request's logs and traces by design.
+        $this->boot(['ui' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver']], ['ui' => true, 'no_debug' => true]);
+        $this->seed(1, tenant: 'acme');
+        for ($i = 0; $i < 20; ++$i) {
+            $this->request('alice', 'acme', '/document-extract/' . self::docId(1)->value);
+        }
+        gc_collect_cycles();
+        $before = memory_get_usage();
+        for ($i = 0; $i < 100; ++$i) {
+            self::assertSame(200, $this->request($i % 2 === 0 ? 'alice' : 'bob', 'acme', '/document-extract/' . self::docId(1)->value)->getStatusCode());
+        }
+        gc_collect_cycles();
+
+        self::assertLessThan(512 * 1024, memory_get_usage() - $before);
+    }
+
+    private function request(?string $user, ?string $tenant, string $path): Response
+    {
+        self::assertNotNull($this->kernel);
+        $server = [];
+        if ($user !== null) {
+            $server += ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x'];
+        }
+        if ($tenant !== null) {
+            $server['HTTP_X_TENANT'] = $tenant;
+        }
+        $request  = Request::create($path, 'GET', server: $server);
+        $response = $this->kernel->handle($request);
+        $this->kernel->terminate($request, $response);
+
+        return $response;
+    }
+}

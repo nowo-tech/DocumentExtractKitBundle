@@ -78,7 +78,7 @@ final class Norma43Parser extends AbstractBankFileParser
                 $movements[] = $this->movement($line);
             } elseif ($code === '23' && $statement !== null && $movements !== []) {
                 $last                            = count($movements) - 1;
-                $extra                           = trim(substr($line, 4, 38) . ' ' . substr($line, 42, 38));
+                $extra                           = trim(trim(substr($line, 4, 38)) . ' ' . trim(substr($line, 42, 38)));
                 $previous                        = $movements[$last]['description'] ?? '';
                 $movements[$last]['description'] = trim((is_string($previous) ? $previous : '') . ' ' . $extra);
             } elseif ($code === '33' && $statement !== null) {

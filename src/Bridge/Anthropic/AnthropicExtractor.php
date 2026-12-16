@@ -148,7 +148,7 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
      */
     public function extract(ExtractionInput $input, DocumentTypeInterface $type): EngineCandidate
     {
-        $key    = $this->settings->anthropicApiKey($input->tenant) ?? throw new EngineFailedException('unavailable', false);
+        $key    = $this->settings->anthropicApiKey($input->tenant) ?? throw new EngineFailedException('unavailable', false, null, false);
         $data   = base64_encode($input->bytes());
         $source = $input->isPdf()
             ? DocumentBlockParam::with(source: Base64PDFSource::with(data: $data))

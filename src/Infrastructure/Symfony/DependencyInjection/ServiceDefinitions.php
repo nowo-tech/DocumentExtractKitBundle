@@ -86,6 +86,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ProcessCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\SettingsCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\CsrfProtectionPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\DecisionType;
@@ -437,7 +438,7 @@ final class ServiceDefinitions
         Requirement::check(class_exists(AnthropicClient::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs anthropic-ai/sdk.');
         Requirement::check(class_exists(Psr18Client::class) && interface_exists(RequestFactoryInterface::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs symfony/http-client and a PSR-17 implementation (nyholm/psr7).');
         $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['connect_timeout'], 'max_duration' => $anthropic['timeout']]]);
-        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url'], $anthropic['max_retries'], $anthropic['timeout']]));
+        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url'], $anthropic['max_retries']]));
         $container->setDefinition(AnthropicExtractor::class, (new Definition(AnthropicExtractor::class, [new Reference(AnthropicClientFactory::class), new Reference(Settings::class), $anthropic['max_tokens'], $anthropic['region'], $anthropic['retention']]))->addTag(self::ENGINE_TAG, ['priority' => 20]));
     }
 
@@ -577,7 +578,7 @@ final class ServiceDefinitions
 
     /**
      * The audit sink (log by default; the audit bundle's action log when `audit.auditkit` and its recorder exist,
-     * decided by {@see RuntimeSettingsPass}; a host sink with `audit.sink`) and the auditor.
+     * decided by {@see AuditSinkPass}; a host sink with `audit.sink`) and the auditor.
      *
      * @param array{auditkit: bool, sink: string|null, log_level: string} $audit
      */

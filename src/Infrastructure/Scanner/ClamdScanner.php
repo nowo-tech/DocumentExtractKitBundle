@@ -55,16 +55,16 @@ final readonly class ClamdScanner implements MalwareScannerInterface
         }
         stream_set_timeout($socket, $this->readTimeout);
         try {
-            if (@fwrite($socket, "zINSTREAM\0") === false) {
-                return ScanVerdict::Error;
-            }
+            // The command goes out with the first chunk (or the terminator of an empty file).
+            $command = "zINSTREAM\0";
             while (!feof($file)) {
                 $chunk = (string) fread($file, self::CHUNK);
-                if ($chunk !== '' && @fwrite($socket, pack('N', strlen($chunk)) . $chunk) === false) {
+                if ($chunk !== '' && @fwrite($socket, $command . pack('N', strlen($chunk)) . $chunk) === false) {
                     return ScanVerdict::Error;
                 }
+                $command = $chunk === '' ? $command : '';
             }
-            @fwrite($socket, pack('N', 0));
+            @fwrite($socket, $command . pack('N', 0));
             $answer = '';
             while (!feof($socket)) {
                 $read = fread($socket, 4096);

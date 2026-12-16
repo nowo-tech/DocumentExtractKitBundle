@@ -84,7 +84,7 @@ final class ReceiptType extends AbstractDocumentType
             'number'         => preg_match('/(?:ticket|factura\s+simplificada|receipt|n[º°o]\.?\s*(?:ticket|op))[^\n:#]{0,12}[:#]?\s*([A-Z0-9][A-Z0-9\/._-]{2,30})/iu', $text, $m) === 1 ? $m[1] : null,
             'date'           => $this->findDate($text, 'fecha|date'),
             'currency'       => $this->findCurrency($text),
-            'tax_total'      => $this->findAmountAfter($text, 'total\s+iva|cuota|\biva\b|\bvat\b'),
+            'tax_total'      => $this->findAmountAfter($text, 'total\s+iva|cuota|iva\s+\d{1,2}\s*%|\biva\b|\bvat\b'),
             'total'          => $this->findAmountAfter($text, 'total\s+a\s+pagar|importe\s+total|total\s+€|\btotal\b'),
             'payment_method' => preg_match('/tarjeta|visa|mastercard|card/iu', $text) === 1 ? 'card' : (preg_match('/efectivo|cash/iu', $text) === 1 ? 'cash' : null),
         ];

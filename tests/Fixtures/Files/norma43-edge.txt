@@ -1,0 +1,9 @@
+22 ignored before the header                                                    
+23 ignored before the header                                                    
+112100041802000513322601012601312000000001000009993NAME                         
+2301IGNORED, NO MOVEMENT YET                                                    
+22    0418XXXXXX260106010019ABCDEFGHIJKLMN                                      
+2301MORE                                                                        
+33210004180200051332                                                            
+112100041802000513322601012601312000000001000009993NAME                         
+22    041826010726010701001200000000000100                                      

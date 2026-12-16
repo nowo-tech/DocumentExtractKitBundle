@@ -22,12 +22,13 @@ final readonly class AnthropicClientFactory
      * @param ClientInterface $transport PSR-18 client with connect and total timeouts
      * @param string $baseUrl API base URL (env-only, https)
      * @param int $maxRetries SDK retries of a transient failure (0..5)
+     *
+     * The timeouts live on `$transport`: the SDK refuses its own `timeout` option with a transport it did not discover.
      */
     public function __construct(
         private ClientInterface $transport,
         private string $baseUrl = 'https://api.anthropic.com',
         private int $maxRetries = 2,
-        private float $timeout = 120.0,
     ) {
     }
 
@@ -39,7 +40,7 @@ final readonly class AnthropicClientFactory
         return new Client(
             apiKey: $apiKey,
             baseUrl: $this->baseUrl,
-            requestOptions: RequestOptions::with(timeout: $this->timeout, maxRetries: $this->maxRetries, transporter: $this->transport),
+            requestOptions: RequestOptions::with(maxRetries: $this->maxRetries, transporter: $this->transport),
             openTelemetry: false,
         );
     }

@@ -7,9 +7,9 @@
 {% block nowo_ui_list_filters %}
     {%- set _b = page.bundle -%}
     <nav class="{{ nowo_ui_class('toolbar', _b) }}" aria-label="{{ 'document_extract.ui.index.filter'|trans({}, 'NowoDocumentExtractKitBundle') }}" data-testid="document-extract-filters">
-        <a class="{{ nowo_ui_class('chip', _b) }}" href="{{ all_href }}">{{ 'document_extract.ui.index.all'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>
+        <a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ all_href }}">{{ 'document_extract.ui.index.all'|trans({}, 'NowoDocumentExtractKitBundle') }}</a>
         {% for status in statuses %}
-            <a class="{{ nowo_ui_class('chip', _b) }}" href="{{ status.href }}"{% if status.current %} aria-current="page"{% endif %} data-testid="document-extract-filter-{{ status.value }}">{{ status.label }}</a>
+            <a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ status.href }}"{% if status.current %} aria-current="page"{% endif %} data-testid="document-extract-filter-{{ status.value }}">{{ status.label }}</a>
         {% endfor %}
     </nav>
 {% endblock %}

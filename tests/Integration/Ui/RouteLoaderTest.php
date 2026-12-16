@@ -1,0 +1,56 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Ui;
+
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The route loader: no route while the pages are off, every page under the prefix with id / type / format patterns.
+ */
+#[CoversClass(DocumentExtractRouteLoader::class)]
+final class RouteLoaderTest extends TestCase
+{
+    #[Test]
+    public function noRouteWhileThePagesAreOff(): void
+    {
+        $loader = new DocumentExtractRouteLoader();
+
+        self::assertTrue($loader->supports('.', 'nowo_document_extract_kit'));
+        self::assertFalse($loader->supports('.', 'annotation'));
+        self::assertCount(0, $loader->load('.'));
+    }
+
+    #[Test]
+    public function everyPageIsRoutedUnderThePrefix(): void
+    {
+        $routes = (new DocumentExtractRouteLoader('/docs/', 'test'))->load('.', 'nowo_document_extract_kit');
+
+        self::assertCount(10, $routes);
+        $index = $routes->get('nowo_document_extract_kit_index');
+        self::assertSame('/docs', $index?->getPath());
+        self::assertSame(['GET'], $index->getMethods());
+        self::assertSame(DocumentExtractController::class . '::index', $index->getDefault('_controller'));
+        $upload = $routes->get('nowo_document_extract_kit_upload');
+        self::assertSame(['GET', 'POST'], $upload?->getMethods());
+        $export = $routes->get('nowo_document_extract_kit_export');
+        self::assertSame('/docs/export/{type}.{format}', $export?->getPath());
+        self::assertSame(['type' => '[a-z][a-z0-9_]{0,31}', 'format' => '[a-z][a-z0-9_]{0,31}'], $export->getRequirements());
+        self::assertSame(['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'], $routes->get('nowo_document_extract_kit_approve')?->getRequirements());
+        self::assertSame(['POST'], $routes->get('nowo_document_extract_kit_unlink')?->getMethods());
+    }
+
+    #[Test]
+    public function aRootPrefixMountsTheListAtTheRoot(): void
+    {
+        $routes = (new DocumentExtractRouteLoader('/'))->load('.');
+
+        self::assertSame('/', $routes->get('nowo_document_extract_kit_index')?->getPath());
+        self::assertSame('/{id}', $routes->get('nowo_document_extract_kit_show')?->getPath());
+    }
+}

@@ -12,7 +12,8 @@ use Doctrine\ORM\Mapping as ORM;
  * `Resources/config/doctrine`. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
-#[ORM\Table(name: 'document_extraction_movement', indexes: [new ORM\Index(name: 'document_extraction_movement_tenant', columns: ['tenant', 'booking_date'])])]
+#[ORM\Table(name: 'document_extraction_movement')]
+#[ORM\Index(name: 'document_extraction_movement_tenant', columns: ['tenant', 'booking_date'])]
 class DocumentExtractionMovement
 {
     /**
