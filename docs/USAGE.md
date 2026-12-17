@@ -28,6 +28,7 @@
 - [Validation issues](#validation-issues)
 - [Errors](#errors)
 - [Review pages](#review-pages)
+  - [Upload in a deferred modal (0.1.1)](#upload-in-a-deferred-modal-011)
 
 ## Concepts
 

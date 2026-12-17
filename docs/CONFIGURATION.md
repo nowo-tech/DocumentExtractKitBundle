@@ -23,6 +23,7 @@
 - [UI](#ui)
   - [Overriding templates](#overriding-templates)
 - [Doctrine](#doctrine)
+- [Page count, pixel and memory limits](#page-count-pixel-and-memory-limits)
 - [Timeouts](#timeouts)
 - [Rules checked at build time](#rules-checked-at-build-time)
 - [Translations](#translations)
@@ -416,8 +417,9 @@ wins. To override one, create the same relative path under `templates/bundles/No
 | `upload.html.twig` | Upload form |
 | `show.html.twig` | Review page (fields, issues, source preview, actions) |
 | `message.html.twig` | Notice page shown after an action |
+| `_upload_fragment.html.twig` | Dialog body of the upload form (form, root errors, actions row), answered instead of `upload.html.twig` when the request carries `X-Nowo-Dialog: 1` |
 
-The bundle ships no partials: every subpath above is a page that extends a UiKit page template, so a surgical override
+The bundle ships one partial, `_upload_fragment.html.twig`; every other subpath above is a page that extends a UiKit page template, so a surgical override
 can extend the vendor template (`{% extends '@!NowoDocumentExtractKitBundle/show.html.twig' %}`) and replace one block
 (`nowo_ui_list_filters`, `nowo_ui_list_row`, `nowo_ui_list_after`, `nowo_ui_show_after`) instead of copying the file.
 
