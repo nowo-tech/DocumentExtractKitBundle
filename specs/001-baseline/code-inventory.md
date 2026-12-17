@@ -2,7 +2,7 @@
 
 Every production file under `src/` mapped to the functional requirements of [spec.md](spec.md). Keep it in step with `src/` in every pull request (files added, moved or removed).
 
-**Last audited:** 2026-12-16 (after the host review, the independent security audit ZLA and the full REQ audit of 0.1.0).
+**Last audited:** 2026-12-17 (after 0.1.1, the deferred upload modal, and the full REQ audit of 2026-12-17).
 
 | File (under `src/`) | Requirements |
 |---|---|
@@ -194,9 +194,10 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/translations/NowoDocumentExtractKitBundle.it.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.nl.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.pt.yaml` | FR-UI-001 |
+| `Resources/views/_upload_fragment.html.twig` | FR-UI-001 |
 | `Resources/views/index.html.twig` | FR-UI-001 |
 | `Resources/views/message.html.twig` | FR-UI-001 |
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 
-**Total production sources: 192**
+**Total production sources: 193**

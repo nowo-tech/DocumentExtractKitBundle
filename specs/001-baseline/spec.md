@@ -277,7 +277,7 @@ make release-check           # all of the above + demo smoke and e2e
 - **SC-006**: the worker tests show no crossed actor, tenant or document and less than 512 KiB memory growth over 100
   requests.
 - **SC-007**: after an erasure nothing the GDPR export returned remains readable, and `DocumentErased` was dispatched.
-- **SC-008**: [code-inventory.md](code-inventory.md) maps **192/192** production files under `src/` (every file, none
+- **SC-008**: [code-inventory.md](code-inventory.md) maps **193/193** production files under `src/` (every file, none
   unmapped) to the requirements above.
 
 ## Key entities
