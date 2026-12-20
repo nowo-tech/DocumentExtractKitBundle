@@ -156,7 +156,7 @@ extractions of the same tenant, uploader and source file. Check:
   read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the
   digits until the row is next written (masked on read, not rewritten; a rewrite command is planned for 0.2.1, see
   ROADMAP). A host that needs full card numbers must not read them from this bundle. Unicode digits (full-width,
-  Arabic-Indic…) and Unicode dashes are read as ASCII before masking.
+  Arabic-Indic…) and Unicode dashes between digits are read as ASCII before masking.
 - **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
   to export it. JSON exports and the review page always show it.
 

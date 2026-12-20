@@ -8,6 +8,7 @@ use JsonException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\OutboundUrlGuardBundle\Exception\UnsafeOutboundUrlException;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuardInterface;
+use Nowo\OutboundUrlGuardBundle\Network\PrivateNetworkTarget;
 use SensitiveParameter;
 use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
@@ -25,8 +26,6 @@ use function strlen;
 use function strtolower;
 use function trim;
 
-use const FILTER_FLAG_NO_PRIV_RANGE;
-use const FILTER_FLAG_NO_RES_RANGE;
 use const FILTER_VALIDATE_IP;
 use const JSON_PRESERVE_ZERO_FRACTION;
 use const JSON_THROW_ON_ERROR;
@@ -176,8 +175,11 @@ final readonly class OpenAiCompatibleClient
 
     /**
      * Whether the call may go out: always over https; over plain http only when the address the guard checked (the
-     * pinned address, or the literal host) is private or loopback (ZNT-L2). `allow_private` only allows a private
-     * answer of the guard, it does not require one, so a public host is refused here even with both switches on.
+     * pinned address, or the literal host) is not globally reachable (private, loopback, unique-local…) and is no
+     * cloud metadata address (ZNT-L2). `allow_private` only allows a private answer of the guard, it does not require
+     * one, so a public host is refused here even with both switches on. The address is classified by the guard's own
+     * {@see PrivateNetworkTarget}, which reads IPv4 embedded in mapped (`::ffff:8.8.8.8`, `::ffff:808:808`), NAT64 and
+     * 6to4 IPv6 as that IPv4 (ZNT-v-L1).
      *
      * @param array<string, string> $resolve the guard's pin (`host => address`), empty for a literal address
      */
@@ -189,7 +191,8 @@ final readonly class OpenAiCompatibleClient
         $address = $resolve === [] ? trim((string) parse_url($url, PHP_URL_HOST), '[]') : reset($resolve);
 
         return filter_var($address, FILTER_VALIDATE_IP) !== false
-            && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
+            && PrivateNetworkTarget::isBlockedIp($address)
+            && !PrivateNetworkTarget::isCloudMetadataIp($address);
     }
 
     /**

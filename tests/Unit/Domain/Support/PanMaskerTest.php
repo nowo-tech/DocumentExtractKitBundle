@@ -56,7 +56,13 @@ final class PanMaskerTest extends TestCase
         yield 'minus sign 4-4-4-4' => ["4242\u{2212}4242\u{2212}4242\u{2212}4242", '****-****-****-4242'];
         yield 'non-breaking hyphen 4-4-4-4' => ["4111\u{2011}1111\u{2011}1111\u{2011}1111", '****-****-****-1111'];
         yield 'en dash 4-4-4-4-3' => ["6011\u{2013}0000\u{2013}0000\u{2013}0000\u{2013}001", '****-****-****-***0-001'];
-        yield 'en dash in a sentence with other text' => ["Tarjeta 4111\u{2013}1111\u{2013}1111\u{2013}1111 \u{2013} 25,00 \u{20AC}", "Tarjeta ****-****-****-1111 - 25,00 \u{20AC}"];
+        yield 'en dash in a sentence with other text' => ["Tarjeta 4111\u{2013}1111\u{2013}1111\u{2013}1111 \u{2013} 25,00 \u{20AC}", "Tarjeta ****-****-****-1111 \u{2013} 25,00 \u{20AC}"];
+        // ZNT-v-I1: a dash after a word is not folded, so it never glues the card to the word.
+        yield 'brand, en dash, spaced card' => ["VISA\u{2013}4111 1111 1111 1111", "VISA\u{2013}**** **** **** 1111"];
+        // Only the ASCII hyphen glues a run to a word; after a Unicode dash the run is masked (the safe side).
+        yield 'en dash after a word, compact run' => ["INV\u{2013}4111111111111111", "INV\u{2013}************1111"];
+        yield 'brand, em dash, compact card' => ["MC\u{2014}5555555555554444", "MC\u{2014}************4444"];
+        yield 'full-width digits around an en dash' => ["\u{FF14}\u{FF11}\u{FF11}\u{FF11}\u{2013}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{2013}1111\u{2013}1111", '****-****-****-1111'];
     }
 
     #[Test]
@@ -107,7 +113,6 @@ final class PanMaskerTest extends TestCase
         yield 'full-width digits, no card' => ["\u{FF11}\u{FF12}\u{FF13}\u{FF14}\u{FF15}\u{FF16}\u{FF17}\u{FF18}\u{FF19}\u{FF10}\u{FF11}\u{FF12}\u{FF13}"];
         yield 'Arabic-Indic date range' => ["\u{0662}\u{0660}\u{0662}\u{0666}\u{2013}\u{0662}\u{0660}\u{0662}\u{0667} \u{0661}\u{0662}\u{0663}\u{0664}\u{0665}\u{0666}\u{0667}\u{0668}\u{0669}"];
         yield 'en dash Luhn-invalid' => ["4111\u{2013}1111\u{2013}1111\u{2013}1112"];
-        yield 'en dash invoice number' => ["INV\u{2013}4111111111111111"];
         yield 'not valid UTF-8' => ["\xFF 4111\u{2013}1111\u{2013}1111\u{2013}1111"];
     }
 

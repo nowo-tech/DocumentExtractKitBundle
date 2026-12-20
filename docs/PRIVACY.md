@@ -43,8 +43,10 @@ whole groups that passes the Luhn check. When the card and the group after it pa
 are masked as one number and the last four shown are not the card's.
 
 Unicode spellings are read as ASCII before the scan: decimal digits of any script (full-width `４１１１…`, Arabic-Indic
-`٤١١١…`, Devanagari and the other `\p{Nd}` digits) and dashes (en dash, em dash, minus sign, non-breaking hyphen and
-the other dash punctuation). So `4111–1111–1111–1111` (4-4-4-4, also 4-4-4-4-3 and the other whole-group layouts) is
+`٤١١١…`, Devanagari and the other `\p{Nd}` digits) and dashes between two digits (en dash, em dash, minus sign,
+non-breaking hyphen and the other dash punctuation; a dash after a word, as in `VISA–4111 …`, is kept and does
+not glue the number to the word, so the number is masked; only the ASCII hyphen glues a reference such as
+`INV-4111…`). So `4111–1111–1111–1111` (4-4-4-4, also 4-4-4-4-3 and the other whole-group layouts) is
 masked like `4111-1111-1111-1111`. A text in which a card number was masked is stored with those digits and dashes in
 ASCII; a text without a card number is stored as it was.
 

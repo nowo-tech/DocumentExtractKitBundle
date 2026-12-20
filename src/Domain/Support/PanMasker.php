@@ -43,7 +43,8 @@ use const PREG_OFFSET_CAPTURE;
  * compact or in groups of four.
  *
  * Before the scan, Unicode decimal digits (`\p{Nd}`: full-width `４`, Arabic-Indic `٤`, Devanagari…) are read as ASCII
- * digits and Unicode dashes (en and em dash, minus sign, non-breaking hyphen and the other `\p{Pd}`) as `-`, so
+ * digits and Unicode dashes between two digits (en and em dash, minus sign, non-breaking hyphen and the other
+ * `\p{Pd}`) as `-`, so
  * `４１１１…` and `4111–1111–1111–1111` (4-4-4-4, or any whole-group layout) are masked like their ASCII spellings
  * (ZNT-L5). A text in which a card number was masked is returned in that folded form; any other text is returned
  * unchanged. Stateless.
@@ -59,8 +60,12 @@ final class PanMasker
     /** What may not come right after a chain whose last group ends a window. */
     private const GLUED_AFTER = '/^(?:[\p{L}_\/]|[.,]\p{N}|-\p{L})/u';
 
-    /** Unicode dashes read as `-`: dash punctuation (en and em dash, non-breaking hyphen…) and the minus sign. */
-    private const DASHES = '/[\p{Pd}\x{2212}]/u';
+    /**
+     * Unicode dashes read as `-` between two digits (any script): dash punctuation (en and em dash, non-breaking
+     * hyphen…) and the minus sign. A dash next to a letter or a space is kept, so `VISA–4111 …` still reads as a word
+     * followed by a card number (ZNT-v-I1).
+     */
+    private const DASHES = '/(?<=\p{Nd})[\p{Pd}\x{2212}](?=\p{Nd})/u';
 
     /** A decimal digit that is not ASCII. */
     private const WIDE_DIGIT = '/(?![0-9])\p{Nd}/u';

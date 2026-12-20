@@ -442,8 +442,9 @@ its usage events are flagged and nothing is counted).
   (unknown keys, missing keys or wrong types refuse the whole answer), then the type normalises and validates it as
   for every engine and a person reviews it. The recorded model is the configured one, never the endpoint's claim.
 - **Network**: `base_url` is env-only and must be https; plain http needs both `allow_http` and `allow_private`
-  and is sent only when the checked address is private or loopback (servers on your own network; a public host over
-  http fails with `unsafe_url` whatever the switches say). Every call is checked by a dedicated outbound URL guard: private and loopback
+  and is sent only when the checked address is private or loopback and not a metadata address (servers on your own
+  network; IPv4-mapped, NAT64 and 6to4 forms count as their IPv4; a public host over http fails with `unsafe_url`
+  even with both switches on). Every call is checked by a dedicated outbound URL guard: private and loopback
   addresses only with `allow_private`, cloud metadata never; the checked address is pinned for the connection, no
   redirect is followed, environment proxies are ignored, the whole call is bounded by `timeout` and the answer by
   `max_response_bytes`. There is no separate connect timeout: HttpClient has no option for it on every transport,

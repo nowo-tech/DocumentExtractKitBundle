@@ -14,6 +14,7 @@ use Nowo\OutboundUrlGuardBundle\Guard\RuntimeOutboundUrlGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use Symfony\Component\HttpClient\Exception\TimeoutException;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -48,7 +49,7 @@ final class OpenAiCompatibleClientTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->dns = new FakeDnsLookup(['models.example.net' => ['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], 'lan-model.example.net' => ['192.168.1.20'], 'metadata.example.net' => ['169.254.169.254']]);
+        $this->dns = new FakeDnsLookup(['models.example.net' => ['93.184.215.14', '2606:2800:21f:cb07:6820:80da:af6b:8b2c'], 'lan-model.example.net' => ['192.168.1.20'], 'mapped-model.example.net' => ['::ffff:8.8.8.8'], 'metadata.example.net' => ['169.254.169.254']]);
     }
 
     /**
@@ -147,6 +148,23 @@ final class OpenAiCompatibleClientTest extends TestCase
         yield 'public name' => ['http://models.example.net/v1'];
         yield 'public literal' => ['http://93.184.215.14:8080/v1'];
         yield 'public IPv6 literal' => ['http://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]:8080/v1'];
+        // ZNT-v-L1: IPv4-mapped, NAT64 and 6to4 forms of a public IPv4 are that public IPv4.
+        yield 'mapped public IPv4, dotted' => ['http://[::ffff:8.8.8.8]:8080/v1'];
+        yield 'mapped public IPv4, hex' => ['http://[::ffff:808:808]:8080/v1'];
+        yield 'NAT64 public IPv4' => ['http://[64:ff9b::808:808]:8080/v1'];
+        yield '6to4 public IPv4' => ['http://[2002:808:808::1]:8080/v1'];
+        yield 'name pinned to a mapped public AAAA' => ['http://mapped-model.example.net/v1'];
+    }
+
+    public function testPlainHttpNeverReachesAMetadataAddressEvenIfTheGuardLetItThrough(): void
+    {
+        $method = new ReflectionMethod(OpenAiCompatibleClient::class, 'cleartextAllowed');
+        self::assertFalse($method->invoke(null, 'http://metadata.example.net/v1', ['metadata.example.net' => '169.254.169.254']));
+        self::assertFalse($method->invoke(null, 'http://[fe80::1]/v1', []));
+        self::assertFalse($method->invoke(null, 'http://[::ffff:169.254.169.254]/v1', []));
+        self::assertFalse($method->invoke(null, 'http://model.example.net/v1', ['model.example.net' => 'not-an-ip']));
+        self::assertTrue($method->invoke(null, 'http://[::ffff:192.168.1.20]/v1', []), 'a mapped private address is private');
+        self::assertTrue($method->invoke(null, 'https://[::ffff:8.8.8.8]/v1', []), 'https is never limited');
     }
 
     /**

@@ -178,8 +178,10 @@ can skip the budget only (`count_in_budget: false`). Protections, all tested on 
   not carry user info, a query or a fragment. A dedicated outbound URL guard instance (not a shared one) checks it on
   every call: private and loopback addresses only with its own env-only `allow_private`, cloud metadata (literal, by
   name or by DNS answer) never. `https` is required; plain `http` only with `allow_http` **and** `allow_private`, and only
-  when the address the guard checked and pinned (or the literal host) is private or loopback: a public host over plain
-  http is refused with `unsafe_url` even with both switches on, before anything is sent.
+  when the address the guard checked and pinned (or the literal host) is private or loopback and not a metadata
+  address, classified with the guard's `PrivateNetworkTarget` (IPv4-mapped `::ffff:8.8.8.8` / `::ffff:808:808`, NAT64
+  and 6to4 forms count as the embedded IPv4): a public host over plain http is refused with `unsafe_url` even with
+  both switches on, before anything is sent.
 - **No redirects**: `max_redirects: 0`; a 3xx answer fails the call (`redirect`), so neither the document nor the key
   reaches another host.
 - **DNS rebinding**: the guard resolves the host once per call and the connection is pinned to the address it checked

@@ -186,8 +186,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   byte caps) before any engine reads it; a refusal fails the document with `image_unreadable` / `image_too_large`
   (ZNT-I3).
 - Local vision model engine: plain http is sent only when the address the guard checked (or the literal host) is
-  private or loopback; a public host over http is refused with `unsafe_url` even with `allow_http` and
-  `allow_private` on (ZNT-L2). There is no separate connect timeout (not portable across HttpClient transports):
+  private or loopback (classified by the guard's `PrivateNetworkTarget`, so IPv4-mapped, NAT64 and 6to4 IPv6 forms of
+  a public IPv4 count as public, ZNT-v-L1) and is not a cloud metadata address; a public host over http is refused
+  with `unsafe_url` even with `allow_http` and `allow_private` on (ZNT-L2). There is no separate connect timeout (not portable across HttpClient transports):
   `timeout` bounds an unreachable endpoint (documented, ZNT-I2).
 - REST API: new `api.allowed_auth_schemes` (default `[Bearer]`). An `Authorization` header of any other scheme
   answers 401 before the guard, whatever the firewall decided: browsers attach Basic, Digest and Negotiate
@@ -200,7 +201,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   engine that is not a bank-file parser; the read-confidence threshold is explained in CONFIGURATION, and the
   `min_confidence` help text says "read confidence (mean over filled fields)" (ZNT-I4).
 - Card-number masking reads Unicode decimal digits (`\p{Nd}`: full-width, Arabic-Indic, Devanagari…) as ASCII digits
-  and Unicode dashes (en and em dash, minus sign, non-breaking hyphen) as `-` before the scan, so
+  and Unicode dashes between two digits (en and em dash, minus sign, non-breaking hyphen) as `-` before the scan
+  (a dash after a word is kept, so `VISA–4111 1111 1111 1111` is masked too, ZNT-v-I1), so
   `4111–1111–1111–1111` and `４１１１…` are masked; a text with a masked card is stored in that ASCII form, any other
   text unchanged (ZNT-L5).
 - REST API: `split_group` (the first part's id) is null when the viewer may not view the first part, like
