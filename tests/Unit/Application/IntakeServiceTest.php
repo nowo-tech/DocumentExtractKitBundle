@@ -204,6 +204,15 @@ final class IntakeServiceTest extends TestCase
         $this->assertRefused(IntakeRefusedException::CONVERTER, $this->request($this->files->heic()));
     }
 
+    public function testTakesHeicInWhenTheConverterIsOn(): void
+    {
+        $extraction = $this->service(convertsImages: true)->intake($this->request($this->files->heic()));
+
+        self::assertSame('image/heic', $extraction->source->mediaType, 'stored as uploaded; converted by the pipeline');
+        self::assertCount(1, $this->scanner->scanned, 'the original file is scanned');
+        self::assertSame(['upload:allowed'], $this->audit->summary());
+    }
+
     public function testRefusesTooManyPages(): void
     {
         $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf(4)));
@@ -514,7 +523,7 @@ final class IntakeServiceTest extends TestCase
         return new IntakeRequest(new TenantId('acme'), new ActorId('alice'), 'fake', $path, $subjects, $key);
     }
 
-    private function service(?Settings $settings = null): IntakeService
+    private function service(?Settings $settings = null, bool $convertsImages = false): IntakeService
     {
         return new IntakeService(
             $this->store,
@@ -530,6 +539,7 @@ final class IntakeServiceTest extends TestCase
             $this->clock,
             $this->pdfs,
             $this->logger,
+            $convertsImages,
         );
     }
 }

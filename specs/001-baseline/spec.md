@@ -31,7 +31,7 @@ writes, read-only mapping).
 - **Given** an uploader with `upload` access, **when** they upload a PDF, image or bank file of an allowed type within
   the tenant's size and page caps, **then** it is scanned, stored privately, recorded as `queued` and processed (in
   the request, or through Messenger).
-- **Given** a file whose sniffed type is not allowed, too large, with too many pages, empty, or HEIC, **when** it is
+- **Given** a file whose sniffed type is not allowed, too large, with too many pages, empty, or HEIC without `engines.heic`, **when** it is
   uploaded, **then** it is refused with `DOCX_001` and a reason, the refusal is audited and nothing is stored.
 - **Given** the scanner reports `infected` or fails, **when** a file is uploaded, **then** it is refused (`infected`,
   `scan_failed`); there is no way to skip the scan.
@@ -137,7 +137,7 @@ Code paths are relative to `src/`.
 - **FR-TENANT-001**: opaque `TenantId`; `tenant.required` fails closed — `Domain/Model/TenantId.php`,
   `Infrastructure/Symfony/Security/DefaultTenantResolver.php`, `Infrastructure/Symfony/Command/TenantOption.php`.
 - **FR-INTAKE-001**: sniffed media type allow-list, size / page / subject caps (PDF pages counted with `pdfinfo`,
-  refused when unknown), HEIC refused, scan before store, audit of every outcome —
+  refused when unknown), HEIC refused unless `engines.heic.enabled` (FR-ENGINE-006), scan before store, audit of every outcome —
   `Application/{IntakeService,IntakeRequest,MediaTypes}.php`, `Domain/Port/{PdfInspectorInterface,PdfFacts}.php`,
   `Infrastructure/Engine/PdfInfoInspector.php`.
 - **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse; 0.2: the
@@ -165,6 +165,12 @@ Code paths are relative to `src/`.
   redirects, size and time caps, env-only `allow_private` / `allow_http`, strict schema shape check of the answer, PDF
   pages rendered out of process — `Bridge/OpenAiCompatible`, `Domain/Port/{PdfPageRendererInterface,OpenAiCompatibleSettingsInterface}.php`,
   `Domain/Type/SchemaConformance.php`, `Infrastructure/Engine/PopplerPageRenderer.php`.
+- **FR-ENGINE-006** (0.2): HEIC / HEIF converted to a private PNG copy before the engines, opt-in
+  (`engines.heic.enabled`), by the external libheif programs under `prlimit` from an argument list, in a private
+  directory always removed; size, declared-dimension and libheif-version checks before decoding, PNG magic and
+  dimension checks after; no in-process fallback (`converter`, `image_too_large`, `image_unreadable`,
+  `converter_failed`) — `Domain/Port/ImageConverterInterface.php`, `Infrastructure/Engine/HeifConverter.php`,
+  `Application/ExtractionPipeline.php`.
 - **FR-PIPE-001**: claim with lease (renewed atomically before every paid call), cascade in routing order with text
   chaining, accept threshold, best candidate, outcome fenced by the claimed version, a capped remote engine kept as a
   review note — `Application/{ExtractionPipeline,Claim,ClaimLostException}.php`.
@@ -186,6 +192,13 @@ Code paths are relative to `src/`.
   dates at decision; 0.2: rows of the lists a type opens (`AbstractDocumentType::editableCollections()`) added,
   changed, moved and removed on the version shown, whole payload re-validated, audit with counts, `DocumentCorrected`
   — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`, `Domain/Event/DocumentCorrected.php`.
+- **FR-AUTO-001** (0.2): fenced auto-approval, off by default (configuration switch, tenant, type), only listed engines
+  (bank-file parsers by default), no issue of any severity (a masked card number is a warning), no duplicate, no
+  ambiguous party, a clean split file, an optional amount ceiling, a read-confidence threshold of 0.90 at least; written
+  in the pipeline's write unit as a conditional status change on the `pending_review` version; audited as `approve` /
+  `automatic`, `DocumentApproved::$automatic`; reopen within `reopen_hours` by a reviewer with `approve` access
+  (audited, `DocumentReopened`) — `Application/AutoApproval.php`, `Application/ReviewService.php`,
+  `Domain/Port/{AbstractTenantPolicy,AutoApprovalSettingsInterface}.php`, `Domain/Event/DocumentReopened.php`.
 - **FR-UI-001**: review pages on UiKit + FormKit with CSRF (checked at build), source preview with CSP, translations —
   `Infrastructure/Symfony/{Controller,Form,Routing}`, `Infrastructure/Symfony/DependencyInjection/Compiler/CsrfProtectionPass.php`,
   `Resources/views`, `Resources/translations`.

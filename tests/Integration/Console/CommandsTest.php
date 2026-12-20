@@ -26,6 +26,7 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 
 use function dirname;
 use function file_get_contents;
+use function is_executable;
 use function json_decode;
 use function json_encode;
 use function substr;
@@ -201,6 +202,35 @@ final class CommandsTest extends KernelTestCase
         $healthy = $this->command('nowo:document-extract:engines', ['--check' => true]);
         self::assertSame(0, $healthy->getStatusCode());
         self::assertStringContainsString('External programs: all found.', $healthy->getDisplay());
+    }
+
+    #[Test]
+    public function enginesListsTheLibheifProgramsAndGatesOnTheMinimumVersion(): void
+    {
+        if (!is_executable('/usr/bin/prlimit')) {
+            self::markTestSkipped('prlimit is not installed.');
+        }
+        $base = ['memory_limit' => 0, 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh']];
+
+        // `/bin/echo --version` prints no version: unknown, below the default minimum (1.18.0).
+        $this->boot(['engines' => $base + ['prlimit' => '/usr/bin/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/bin/sh', 'heif_convert' => '/bin/echo']]]);
+        $below   = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        $display = $below->getDisplay();
+        self::assertSame(1, $below->getStatusCode());
+        self::assertMatchesRegularExpression('#heif-info\s+\|\s+/bin/sh\s+\|\s+yes\s+\|\s+reads the size of HEIC#', $display);
+        self::assertMatchesRegularExpression('#heif-convert\s+\|\s+/bin/echo\s+\|\s+yes\s+\|#', $display);
+        self::assertMatchesRegularExpression('#prlimit\s+\|\s+/usr/bin/prlimit\s+\|\s+yes\s+\|#', $display);
+        self::assertStringContainsString('libheif: unknown (below engines.heic.min_libheif: HEIC conversion is off)', $display);
+
+        $this->boot(['engines' => $base + ['prlimit' => '/usr/bin/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/bin/sh', 'heif_convert' => '/bin/echo', 'min_libheif' => null]]]);
+        $allowed = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(0, $allowed->getStatusCode());
+        self::assertStringContainsString('libheif: unknown (allowed)', $allowed->getDisplay());
+
+        $this->boot(['engines' => $base + ['prlimit' => '/nonexistent/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/nonexistent/heif-info', 'heif_convert' => '/nonexistent/heif-convert', 'min_libheif' => null]]]);
+        $missing = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(1, $missing->getStatusCode());
+        self::assertStringContainsString('External programs missing: prlimit, heif-info, heif-convert.', $missing->getDisplay());
     }
 
     #[Test]

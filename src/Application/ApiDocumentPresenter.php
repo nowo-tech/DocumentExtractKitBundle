@@ -56,7 +56,7 @@ final readonly class ApiDocumentPresenter
      * The status of one extraction for `$viewer`. `$duplicateOf` is the earlier extraction of the same file only when
      * the viewer may see it (else null, so the answer never tells that someone else uploaded the same file).
      *
-     * @return array{id: string, document_type: string, status: string, version: int, confidence: float|null, engine: string|null, failure: string|null, issues: list<array{code: string, field: string, severity: string}>, subjects: list<array{type: string, id: string, label: string}>, duplicate_of: string|null, split_group: string|null, split_part: int|null, data_purged: bool, created_at: string, updated_at: string, reviewed_at: string|null}
+     * @return array{id: string, document_type: string, status: string, version: int, confidence: float|null, engine: string|null, failure: string|null, issues: list<array{code: string, field: string, severity: string}>, subjects: list<array{type: string, id: string, label: string}>, duplicate_of: string|null, split_group: string|null, split_part: int|null, decided_automatically: bool, reopen_until: string|null, data_purged: bool, created_at: string, updated_at: string, reviewed_at: string|null}
      */
     public function detail(Extraction $extraction, ActorId $viewer, ?Extraction $duplicateOf = null): array
     {
@@ -81,10 +81,13 @@ final readonly class ApiDocumentPresenter
             'duplicate_of'  => $duplicateOf?->id->value,
             'split_group'   => $extraction->splitGroup?->value,
             'split_part'    => $extraction->splitPart,
-            'data_purged'   => $extraction->isDataPurged(),
-            'created_at'    => self::date($extraction->createdAt),
-            'updated_at'    => self::date($extraction->updatedAt),
-            'reviewed_at'   => $extraction->reviewedAt instanceof DateTimeImmutable ? self::date($extraction->reviewedAt) : null,
+            // An automatic approval (Q-DX2-7) and until when it may be reopened (Q-DX2-8).
+            'decided_automatically' => $extraction->decidedAutomatically,
+            'reopen_until'          => $extraction->reopenUntil instanceof DateTimeImmutable ? self::date($extraction->reopenUntil) : null,
+            'data_purged'           => $extraction->isDataPurged(),
+            'created_at'            => self::date($extraction->createdAt),
+            'updated_at'            => self::date($extraction->updatedAt),
+            'reviewed_at'           => $extraction->reviewedAt instanceof DateTimeImmutable ? self::date($extraction->reviewedAt) : null,
         ];
     }
 

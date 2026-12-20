@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Application;
 
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentExtracted;
 use Nowo\DocumentExtractKitBundle\Domain\Event\ExtractionUsageRecorded;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineBudgetExceededException;
@@ -27,6 +28,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfCopyFailure;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
@@ -45,12 +47,16 @@ use Throwable;
 
 use function count;
 use function fclose;
+use function fopen;
+use function fwrite;
 use function hrtime;
 use function in_array;
 use function intdiv;
+use function is_array;
 use function is_resource;
 use function is_string;
 use function preg_match;
+use function rewind;
 
 /**
  * Runs the engine cascade on one waiting document:
@@ -74,7 +80,17 @@ use function preg_match;
  * the file (`too_many_accounts`).
  *
  * Card numbers are masked ({@see PanMasker}) in every payload and in the text handed to the next engines, before
- * anything is stored.
+ * anything is stored; a payload that had one masked gets the warning `CARD_NUMBER_MASKED` (so it is never approved
+ * automatically).
+ *
+ * A HEIC / HEIF source (`engines.heic.enabled`, Q-DX2-10) is converted to PNG by {@see ImageConverterInterface} before
+ * the first engine; every engine reads the PNG, the source stays as uploaded. Without a usable converter the document
+ * fails with `converter` (never decoded in-process); a refused or failed conversion fails it with `image_too_large`,
+ * `image_unreadable` or `converter_failed`, a timeout is retried.
+ *
+ * With {@see AutoApproval} on, a document that reaches `pending_review` (and each part of a split file) may be approved
+ * automatically in the same write unit, as a separate conditional status change; {@see DocumentExtracted} then
+ * {@see DocumentApproved} (`automatic: true`) follow the commit.
  *
  * Each engine call is reported by {@see ExtractionUsageRecorded} right after it returns (before the outcome is
  * written), so a paid call is reported even when the run is then lost. A transient failure defers the document for a
@@ -86,6 +102,9 @@ use function preg_match;
  */
 final readonly class ExtractionPipeline
 {
+    /** The failure code of each final conversion refusal (anything else: `converter_failed`). */
+    private const CONVERSION_FAILURES = ['unavailable' => 'converter', 'too_large' => 'image_too_large', 'unreadable' => 'image_unreadable'];
+
     /**
      * Collaborators.
      */
@@ -107,6 +126,8 @@ final readonly class ExtractionPipeline
         private ClockInterface $clock,
         private LoggerInterface $logger = new NullLogger(),
         private ?PdfPageCopierInterface $pdfPages = null,
+        private ?AutoApproval $autoApproval = null,
+        private ?ImageConverterInterface $images = null,
     ) {
     }
 
@@ -150,7 +171,8 @@ final readonly class ExtractionPipeline
             $outcome  = [...$outcome, 'splitGroup' => $id, 'splitPart' => 1];
             $siblings = $this->siblings($claimed, $outcome, $found);
         }
-        $next = $this->rewrite($claim, $outcome, $siblings);
+        $approved = [];
+        $next     = $this->rewrite($claim, $outcome, $siblings, $approved);
         if (!$next instanceof Extraction) {
             // Erased, decided or re-queued after the lease meanwhile: its new state wins.
             return null;
@@ -162,6 +184,12 @@ final readonly class ExtractionPipeline
         $status = $this->extracted($id, $next);
         foreach ($siblings as $sibling) {
             $this->extracted($sibling->id, $sibling);
+        }
+        $this->autoApproval?->announce($approved);
+        foreach ($approved as $doc) {
+            if ($doc->id->value === $id->value) {
+                $status = $doc->status;
+            }
         }
 
         return $status;
@@ -227,18 +255,35 @@ final readonly class ExtractionPipeline
      * the run) does not lose the work: the changes are applied to the newer version. Anything else (erased, decided,
      * re-queued after the lease and claimed again) wins, and null is returned.
      *
-     * The siblings of a split file are inserted in the same write unit, only when the conditional write wins.
+     * The siblings of a split file are inserted in the same write unit, only when the conditional write wins; so are
+     * the automatic approvals of a `pending_review` outcome (`$approved` receives them).
      *
      * @param array{claimedAt: DateTimeImmutable}|Outcome $changes
      * @param list<Extraction> $siblings
+     * @param list<Extraction>|null $approved
+     *
+     * @param-out list<Extraction> $approved
      */
-    private function rewrite(Claim $claim, array $changes, array $siblings = []): ?Extraction
+    private function rewrite(Claim $claim, array $changes, array $siblings = [], ?array &$approved = null): ?Extraction
     {
-        $held = $claim->doc->claimedAt?->format('Y-m-d H:i:s.u');
+        $approved = [];
+        $held     = $claim->doc->claimedAt?->format('Y-m-d H:i:s.u');
         for ($try = 0; $try < 3; ++$try) {
             $base = $claim->doc;
             $next = ExtractionChanges::apply($base, $changes, $this->clock->now());
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $base->version) && $this->insertAll($siblings))) {
+            // @igor-ignore - WriteRunnerInterface::write() runs the closure (replayed on a deadlock) inside one transaction and never keeps it; $approved is this call's local.
+            if ($this->writer->write(function () use ($next, $base, $siblings, &$approved): bool {
+                // A replayed unit starts over: nothing it approved before the rollback counts.
+                $approved = [];
+                if (!$this->store->update($next, $base->version) || !$this->insertAll($siblings)) {
+                    return false;
+                }
+                if ($next->status === ExtractionStatus::PendingReview && $this->autoApproval instanceof AutoApproval) {
+                    $approved = $this->autoApproval->approve([$next, ...$siblings]);
+                }
+
+                return true;
+            })) {
                 $claim->doc = $next;
 
                 return $next;
@@ -367,12 +412,66 @@ final readonly class ExtractionPipeline
                 fclose($stream);
             }
         }
+        $png = null;
         try {
-            return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects), $found);
+            $mediaType = $doc->source->mediaType;
+            $read      = $path;
+            if (MediaTypes::needsConversion($mediaType)) {
+                $png = $this->converted($doc, $path);
+                if (is_array($png)) {
+                    return $png;
+                }
+                [$mediaType, $read] = ['image/png', $png];
+            }
+
+            return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $mediaType, $read, $doc->source->pages, $doc->subjects), $found);
         } finally {
             // @igor-ignore - ScratchFilesInterface::remove() deletes a temporary file on disk; the service holds no per-request state.
             $this->scratch->remove($path);
+            if (is_string($png)) {
+                // @igor-ignore - ScratchFilesInterface::remove() deletes a temporary file on disk; the service holds no per-request state.
+                $this->scratch->remove($png);
+            }
         }
+    }
+
+    /**
+     * The HEIC / HEIF source converted to a private PNG copy, or the outcome when it cannot be (no in-process
+     * fallback: without a usable converter the document fails).
+     *
+     * @return Outcome|string
+     */
+    private function converted(Extraction $doc, string $path): array|string
+    {
+        if (!$this->images instanceof ImageConverterInterface || !$this->images->available()) {
+            $this->logger->warning('Document extract: no image converter can read this HEIC / HEIF file.', ['document_id' => $doc->id->value]);
+
+            return ['status' => ExtractionStatus::Failed, 'failure' => 'converter'];
+        }
+        try {
+            $bytes = $this->images->toPng($path);
+        } catch (EngineFailedException $e) {
+            $this->logger->warning('Document extract: the image conversion failed.', ['document_id' => $doc->id->value, 'reason' => $e->reason, 'transient' => $e->transient]);
+
+            return $e->transient ? $this->retryOrFail($doc, $e->reason === 'work_dir' ? 'work_dir' : 'timeout') : ['status' => ExtractionStatus::Failed, 'failure' => self::CONVERSION_FAILURES[$e->reason] ?? 'converter_failed'];
+        }
+        $stream = fopen('php://temp', 'w+');
+        try {
+            if ($stream !== false) {
+                fwrite($stream, $bytes);
+                rewind($stream);
+
+                return $this->scratch->fromStream($stream);
+            }
+        } catch (Throwable $e) {
+            $this->logger->warning('Document extract: the converted image could not be written.', ['document_id' => $doc->id->value, 'exception_class' => $e::class]);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+
+        return $this->retryOrFail($doc, 'work_dir');
     }
 
     /**
@@ -537,19 +636,64 @@ final readonly class ExtractionPipeline
      */
     private function result(DocumentExtractorInterface $engine, DocumentTypeInterface $type, EngineCandidate $candidate, Extraction $doc): ExtractionResult
     {
-        $payload  = PanMasker::payload($type->normalise($candidate->fields));
-        $report   = $type->validate($payload, $candidate->fieldConfidence, $candidate->defaultConfidence);
-        $siblings = [];
+        [$payload, $report] = $this->masked($type, $candidate, $candidate->fields);
+        $siblings           = [];
         if ($candidate->siblings !== [] && !$this->settings->splitAccounts) {
             $report = new ValidationReport([...$report->issues, Issue::warning('ACCOUNTS_IGNORED', 'account')], $report->fieldConfidence);
         } else {
             foreach ($candidate->siblings as $fields) {
-                $sibling    = PanMasker::payload($type->normalise($fields));
-                $siblings[] = ['payload' => $sibling, 'report' => $type->validate($sibling, $candidate->fieldConfidence, $candidate->defaultConfidence)];
+                [$sibling, $siblingReport] = $this->masked($type, $candidate, $fields);
+                $siblings[]                = ['payload' => $sibling, 'report' => $siblingReport];
             }
         }
 
         return new ExtractionResult($engine->name(), $candidate->model, $payload, $report, $engine->region($doc->tenant), $engine->retention($doc->tenant), $siblings);
+    }
+
+    /**
+     * One document of a candidate normalised, masked and validated; when a card number was masked the report carries
+     * the warning `CARD_NUMBER_MASKED` on the first masked field.
+     *
+     * @param array<array-key, mixed> $fields
+     *
+     * @return array{array<string, mixed>, ValidationReport}
+     */
+    private function masked(DocumentTypeInterface $type, EngineCandidate $candidate, array $fields): array
+    {
+        $normalised = $type->normalise($fields);
+        $payload    = PanMasker::payload($normalised);
+        $report     = $type->validate($payload, $candidate->fieldConfidence, $candidate->defaultConfidence);
+        $field      = self::firstChange($normalised, $payload);
+        if ($field !== null) {
+            $report = new ValidationReport([...$report->issues, Issue::warning('CARD_NUMBER_MASKED', $field)], $report->fieldConfidence);
+        }
+
+        return [$payload, $report];
+    }
+
+    /**
+     * The dotted path of the first leaf that differs between two payloads of the same shape (masking changes string
+     * leaves only), or null.
+     *
+     * @param array<array-key, mixed> $before
+     * @param array<array-key, mixed> $after
+     */
+    private static function firstChange(array $before, array $after, string $prefix = ''): ?string
+    {
+        foreach ($before as $key => $value) {
+            $path = $prefix . $key;
+            $new  = $after[$key] ?? null;
+            if (is_array($value) && is_array($new)) {
+                $inner = self::firstChange($value, $new, $path . '.');
+                if ($inner !== null) {
+                    return $inner;
+                }
+            } elseif ($value !== $new) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     /**

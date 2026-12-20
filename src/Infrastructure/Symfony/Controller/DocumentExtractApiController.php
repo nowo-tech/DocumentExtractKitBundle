@@ -307,6 +307,20 @@ final readonly class DocumentExtractApiController
     }
 
     /**
+     * `POST /documents/{id}/reopen` (`If-Match`): reopen an automatic approval within its window (Q-DX2-8); access
+     * `approve`. A manual decision, a closed window or another status answers 422 `DOCX_004`.
+     */
+    public function reopen(Request $request, string $id): Response
+    {
+        return $this->run($request, DocumentAction::Approve, function (ActorId $actor, TenantId $tenant) use ($request, $id): Response {
+            $doc  = $this->document($actor, $tenant, $id, DocumentAction::Approve);
+            $next = $this->review->reopen($tenant, $doc->id, self::ifMatch($request), $actor);
+
+            return $this->json($this->detail($next, $actor, $tenant), Response::HTTP_OK, $next);
+        });
+    }
+
+    /**
      * `POST /documents/{id}/subjects` (`If-Match`, body `{type, id}`): link a host record.
      */
     public function link(Request $request, string $id): Response

@@ -88,8 +88,10 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
             'region'             => 'eu',
             'retention'          => '30d',
             // ZLA-v-I-3: the longest host guard code fits (strict MySQL / PostgreSQL refuse an overflow).
-            'remoteSkipped'    => str_repeat('q', 64),
-            'remoteRetryAfter' => self::at('2026-11-25 06:00:00'),
+            'remoteSkipped'        => str_repeat('q', 64),
+            'remoteRetryAfter'     => self::at('2026-11-25 06:00:00'),
+            'decidedAutomatically' => true,
+            'reopenUntil'          => self::at('2026-11-27 09:30:00'),
         ]);
 
         self::assertSame($extraction, $this->store->insert($extraction));
@@ -115,6 +117,16 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertEquals($extraction->dataPurgeAfter, $found->dataPurgeAfter);
         self::assertNull($found->dataPurgedAt);
         self::assertEquals($extraction->source, $found->source);
+        self::assertTrue($found->decidedAutomatically);
+        self::assertEquals($extraction->reopenUntil, $found->reopenUntil);
+        self::assertTrue($this->store->metadataOf(self::id(1))?->decidedAutomatically);
+
+        // A person's decision: false and no window, written over the automatic one.
+        self::assertTrue($this->store->update(ExtractionChanges::apply($found, ['decidedAutomatically' => false, 'reopenUntil' => null], $this->clock->now()), $found->version));
+        $manual = $this->store->find(self::id(1));
+        self::assertNotNull($manual);
+        self::assertFalse($manual->decidedAutomatically);
+        self::assertNull($manual->reopenUntil);
 
         self::assertSame($found->id->value, $this->store->findForTenant(new TenantId('default'), self::id(1))?->id->value);
         self::assertNull($this->store->findForTenant(new TenantId('other'), self::id(1)));

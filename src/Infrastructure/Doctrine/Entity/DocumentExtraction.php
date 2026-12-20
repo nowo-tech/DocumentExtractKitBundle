@@ -108,6 +108,11 @@ class DocumentExtraction
         public readonly ?string $splitGroup = null,
         #[ORM\Column(name: 'split_part', type: 'smallint', nullable: true)]
         public readonly ?int $splitPart = null,
+        // 0.2.0: the fenced auto-approval (Q-DX2-7) and the window to reopen it (Q-DX2-8).
+        #[ORM\Column(name: 'decided_automatically', type: 'boolean', options: ['default' => false])]
+        public readonly bool $decidedAutomatically = false,
+        #[ORM\Column(name: 'reopen_until', type: 'datetime_immutable', nullable: true)]
+        public readonly ?DateTimeImmutable $reopenUntil = null,
     ) {
     }
 }

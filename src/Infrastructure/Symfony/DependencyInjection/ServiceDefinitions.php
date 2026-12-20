@@ -8,6 +8,7 @@ use Anthropic\Client as AnthropicClient;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Application\ApiDocumentPresenter;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
@@ -41,6 +42,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfInspectorInterface;
@@ -70,6 +72,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\SchemaMetadataListener
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Camt053Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvStatementParser;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Norma43Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\OfxParser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfInfoInspector;
@@ -170,6 +173,7 @@ use function sys_get_temp_dir;
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
  *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, region: string|null, retention: string|null},
  *     norma43: array{split_accounts: bool, max_accounts: int},
+ *     heic: array{enabled: bool, heif_info: string, heif_convert: string, converter: string|null, timeout: float, cpu_seconds: int, memory_limit: int, max_bytes: int, min_libheif: string|null},
  *     openai_compatible: array{enabled: bool, base_url: string|null, allow_private: bool|string, allow_http: bool|string, api_key: string|null, model: string|null, structured_output: 'json_object'|'json_schema', count_in_budget: bool, max_pages: int, max_tokens: int, timeout: float, max_response_bytes: int, region: string|null, retention: string|null}
  * }
  * @phpstan-type Config array{
@@ -190,6 +194,7 @@ use function sys_get_temp_dir;
  *     audit: array{auditkit: bool, sink: string|null, log_level: string},
  *     engines: Engines,
  *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
+ *     auto_approval: array{enabled: bool|string, tenants: list<string>, document_types: list<string>, engines: list<string>, min_confidence: float, max_total: string|null, actor: string, reopen_hours: int},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
  *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, rate_limiter: string|null, per_page: int},
@@ -292,7 +297,25 @@ final class ServiceDefinitions
             $clock,
             new Reference(PdfInspectorInterface::class),
             $logger,
+            $config['engines']['heic']['enabled'],
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
+        $auto = $config['auto_approval'];
+        $container->setDefinition(AutoApproval::class, (new Definition(AutoApproval::class, [
+            new Reference(TenantPolicyInterface::class),
+            new Reference(Settings::class),
+            new Reference(ExtractionStoreInterface::class),
+            $ids,
+            $events,
+            $audit,
+            $clock,
+            $auto['enabled'],
+            $auto['document_types'],
+            $auto['engines'],
+            $auto['max_total'],
+            $auto['actor'],
+            $auto['reopen_hours'],
+            $logger,
+        ]))->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
@@ -311,6 +334,8 @@ final class ServiceDefinitions
             $clock,
             $logger,
             new Reference(PdfPageCopierInterface::class),
+            new Reference(AutoApproval::class),
+            $config['engines']['heic']['enabled'] ? new Reference(ImageConverterInterface::class) : null,
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -465,6 +490,7 @@ final class ServiceDefinitions
             new Reference($own),
             $config['engines']['norma43']['split_accounts'],
             $config['engines']['norma43']['max_accounts'],
+            $config['auto_approval']['min_confidence'],
         ]))->setPublic(true));
     }
 
@@ -503,6 +529,7 @@ final class ServiceDefinitions
         $container->setDefinition(TesseractEngine::class, (new Definition(TesseractEngine::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), new Reference(PdfInspectorInterface::class), $ocr['binary'], $ocr['pdftoppm'], $ocr['languages'], $ocr['timeout'], $ocr['idle_timeout'], $ocr['max_pages'], $ocr['dpi'], $ocr['max_megapixels']]))->addTag(self::ENGINE_TAG, ['priority' => 10]));
 
         self::localModel($container, $engines);
+        self::heic($container, $engines);
         $anthropic = $engines['anthropic'];
         if (!$anthropic['enabled']) {
             return;
@@ -564,6 +591,33 @@ final class ServiceDefinitions
     }
 
     /**
+     * The HEIC / HEIF converter (`engines.heic`): the libheif programs under prlimit, or the host's converter service.
+     *
+     * @param Engines $engines
+     */
+    private static function heic(ContainerBuilder $container, array $engines): void
+    {
+        $heic = $engines['heic'];
+        if (!$heic['enabled']) {
+            return;
+        }
+        $container->setDefinition(HeifConverter::class, new Definition(HeifConverter::class, [
+            new Reference(CommandRunnerInterface::class),
+            new Reference(TempFiles::class),
+            $heic['heif_info'],
+            $heic['heif_convert'],
+            $engines['prlimit'],
+            $heic['timeout'],
+            $engines['tesseract']['max_megapixels'],
+            $heic['max_bytes'],
+            $heic['memory_limit'],
+            $heic['cpu_seconds'],
+            $heic['min_libheif'],
+        ]));
+        $container->setAlias(ImageConverterInterface::class, $heic['converter'] ?? HeifConverter::class);
+    }
+
+    /**
      * Ports with a default implementation the host may replace.
      *
      * @param Config $config
@@ -581,7 +635,7 @@ final class ServiceDefinitions
         $container->setDefinition(ClamdScanner::class, new Definition(ClamdScanner::class, [$clamd['dsn'], $clamd['connect_timeout'], $clamd['read_timeout']]));
         $container->setAlias(MalwareScannerInterface::class, $config['scanner']['service'] ?? ClamdScanner::class);
 
-        $container->setDefinition(ConfiguredTenantPolicy::class, new Definition(ConfiguredTenantPolicy::class, [$config['remote']['tenants']]));
+        $container->setDefinition(ConfiguredTenantPolicy::class, new Definition(ConfiguredTenantPolicy::class, [$config['remote']['tenants'], $config['auto_approval']['tenants']]));
         $container->setAlias(TenantPolicyInterface::class, $config['remote']['tenant_policy'] ?? ConfiguredTenantPolicy::class);
 
         $container->setDefinition(DbalBudgetGuard::class, new Definition(DbalBudgetGuard::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(Settings::class), new Reference(WriteRunnerInterface::class), $clock]));
@@ -636,11 +690,16 @@ final class ServiceDefinitions
             'tesseract'   => $engines['tesseract']['binary'],
             'prlimit'     => $engines['prlimit'],
         ];
+        // The libheif programs are listed (and needed) only while the bundle's own converter is on.
+        $heic = $engines['heic']['enabled'] && $engines['heic']['converter'] === null;
+        if ($heic) {
+            $tools += ['heif-info' => $engines['heic']['heif_info'], 'heif-convert' => $engines['heic']['heif_convert']];
+        }
         $commands = [
             IntakeCommand::class       => [new Reference(IntakeService::class), $tenant],
             ProcessCommand::class      => [new Reference(ExtractionPipeline::class)],
             MaintenanceCommand::class  => [new Reference(Maintenance::class)],
-            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant, $tools, $engines['memory_limit']],
+            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant, $tools, $engines['memory_limit'], $heic ? new Reference(HeifConverter::class) : null],
             SettingsCommand::class     => [new Reference(Settings::class), $tenant],
             ExportCommand::class       => [new Reference(ExportService::class), $tenant],
             PersonalDataCommand::class => [new Reference(PersonalData::class), $tenant],
@@ -691,6 +750,7 @@ final class ServiceDefinitions
             new Reference(Auditor::class),
             new Reference(RemoteDialogResponder::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference('clock'),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
         foreach ([UploadType::class, ReviewType::class, RowType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));

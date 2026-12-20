@@ -38,6 +38,21 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame('document_extract.anthropic_api_key', self::at($config, 'runtime', 'anthropic_api_key', 'key'));
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
         self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'rate_limiter' => null, 'per_page' => 50], $config['api']);
+        self::assertSame(['enabled' => false, 'tenants' => [], 'document_types' => [], 'engines' => ['norma43', 'camt053', 'ofx', 'csv_mapping'], 'min_confidence' => 0.98, 'max_total' => null, 'actor' => 'system:auto-approval', 'reopen_hours' => 72], $config['auto_approval']);
+        self::assertFalse(self::at($config, 'engines', 'heic', 'enabled'));
+        self::assertSame(['1.18.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
+    }
+
+    #[Test]
+    public function autoApprovalAndHeicValuesAreKept(): void
+    {
+        $config = self::process([
+            'engines'       => ['heic' => ['enabled' => true, 'min_libheif' => null]],
+            'auto_approval' => ['enabled' => true, 'tenants' => ['acme'], 'document_types' => ['bank_statement'], 'min_confidence' => 0.9, 'max_total' => '5000.1234', 'actor' => 'bot:books', 'reopen_hours' => 0],
+        ]);
+
+        self::assertNull(self::at($config, 'engines', 'heic', 'min_libheif'));
+        self::assertSame(['5000.1234', 'bot:books', 0, 0.9], [self::at($config, 'auto_approval', 'max_total'), self::at($config, 'auto_approval', 'actor'), self::at($config, 'auto_approval', 'reopen_hours'), self::at($config, 'auto_approval', 'min_confidence')]);
     }
 
     #[Test]
@@ -85,6 +100,18 @@ final class ConfigurationTreeTest extends TestCase
      */
     public static function invalid(): iterable
     {
+        yield 'auto-approval threshold below the floor' => [['auto_approval' => ['min_confidence' => 0.89]], 'min_confidence'];
+        yield 'auto-approval threshold above 1' => [['auto_approval' => ['min_confidence' => 1.01]], 'min_confidence'];
+        yield 'auto-approval ceiling with a comma' => [['auto_approval' => ['max_total' => '5,000']], 'max_total must be a decimal string'];
+        yield 'auto-approval ceiling as a number' => [['auto_approval' => ['max_total' => 5000]], 'max_total must be a decimal string'];
+        yield 'auto-approval negative ceiling' => [['auto_approval' => ['max_total' => '-1']], 'max_total must be a decimal string'];
+        yield 'auto-approval actor' => [['auto_approval' => ['actor' => 'System Bot']], 'actor must be a short id'];
+        yield 'auto-approval actor type' => [['auto_approval' => ['actor' => 1]], 'actor must be a short id'];
+        yield 'auto-approval reopen window' => [['auto_approval' => ['reopen_hours' => 721]], 'reopen_hours'];
+        yield 'heic minimum version' => [['engines' => ['heic' => ['min_libheif' => 'latest']]], 'min_libheif must be a version'];
+        yield 'heic timeout' => [['engines' => ['heic' => ['timeout' => 0]]], 'timeout'];
+        yield 'heic memory' => [['engines' => ['heic' => ['memory_limit' => 1024]]], 'memory_limit'];
+        yield 'heic size' => [['engines' => ['heic' => ['max_bytes' => 104857601]]], 'max_bytes'];
         yield 'norma43 max accounts low' => [['engines' => ['norma43' => ['max_accounts' => 0]]], 'max_accounts'];
         yield 'norma43 max accounts high' => [['engines' => ['norma43' => ['max_accounts' => 201]]], 'max_accounts'];
         yield 'prefix' => [['doctrine' => ['table_prefix' => 'Bad-Prefix']], 'table_prefix must match'];

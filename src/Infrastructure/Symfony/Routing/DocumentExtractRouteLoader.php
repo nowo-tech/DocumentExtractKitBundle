@@ -49,6 +49,7 @@ final class DocumentExtractRouteLoader extends Loader
         'row_remove' => ['/{id}/rows/{collection}/{index}/remove', 'removeRow', ['GET', 'POST']],
         'approve'    => ['/{id}/approve', 'approve', ['POST']],
         'reject'     => ['/{id}/reject', 'reject', ['POST']],
+        'reopen'     => ['/{id}/reopen', 'reopen', ['POST']],
         'link'       => ['/{id}/link', 'link', ['POST']],
         'unlink'     => ['/{id}/unlink', 'unlink', ['POST']],
     ];
@@ -62,6 +63,7 @@ final class DocumentExtractRouteLoader extends Loader
         'result'  => ['/documents/{id}/result', 'result', ['GET']],
         'approve' => ['/documents/{id}/approve', 'approve', ['POST']],
         'reject'  => ['/documents/{id}/reject', 'reject', ['POST']],
+        'reopen'  => ['/documents/{id}/reopen', 'reopen', ['POST']],
         'link'    => ['/documents/{id}/subjects', 'link', ['POST']],
         'unlink'  => ['/documents/{id}/subjects', 'unlink', ['DELETE']],
     ];

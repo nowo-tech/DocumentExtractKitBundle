@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection;
 
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
@@ -26,6 +27,9 @@ use function strlen;
  */
 final class ConfigurationTree
 {
+    /** Default `engines.heic.min_libheif`: the first libheif release with the fix of CVE-2024-41311. */
+    public const MIN_LIBHEIF = '1.18.0';
+
     /** Role list of the defaults. */
     private const ADMIN = ['ROLE_ADMIN'];
 
@@ -52,6 +56,7 @@ final class ConfigurationTree
         self::core($children);
         self::engines($children);
         self::remote($children);
+        self::autoApproval($children);
         self::security($children);
         self::ui($children);
         self::api($children);
@@ -395,6 +400,68 @@ final class ConfigurationTree
                             ->integerNode('max_accounts')->info('Most accounts of one file; a file with more fails (too_many_accounts).')->min(1)->max(200)->defaultValue(20)->end()
                         ->end()
                     ->end()
+                    ->arrayNode('heic')
+                        ->info('HEIC / HEIF conversion to PNG before OCR with the external libheif programs under prlimit (Q-DX2-10); off: HEIC uploads are refused (converter).')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->booleanNode('enabled')->info('Take HEIC / HEIF uploads in and convert them before the engines (needs heif-info, heif-convert and prlimit, or a converter service).')->defaultFalse()->end()
+                            ->scalarNode('heif_info')->info('heif-info (libheif; env-only): reads the image size from the container, nothing decoded.')->defaultValue('/usr/bin/heif-info')->end()
+                            ->scalarNode('heif_convert')->info('heif-convert (libheif; env-only): decodes the primary image to PNG.')->defaultValue('/usr/bin/heif-convert')->end()
+                            ->scalarNode('converter')->info('Service id of an ImageConverterInterface instead of the libheif programs.')->defaultNull()->end()
+                            ->floatNode('timeout')->info('Wall-clock seconds of each program.')->min(1)->max(600)->defaultValue(30.0)->end()
+                            ->integerNode('cpu_seconds')->info('CPU-time cap of each program (prlimit --cpu).')->min(1)->max(600)->defaultValue(30)->end()
+                            ->integerNode('memory_limit')->info('Address-space cap of each program, bytes (prlimit --as; 64 MiB..8 GiB).')->min(67108864)->max(8589934592)->defaultValue(1073741824)->end()
+                            ->integerNode('max_bytes')->info('Largest HEIC / HEIF file converted, bytes.')->min(1024)->max(104857600)->defaultValue(52428800)->end()
+                            ->scalarNode('min_libheif')
+                                ->info('Lowest libheif version allowed (older: the converter is unavailable and engines --check fails); null: no minimum.')
+                                ->defaultValue(self::MIN_LIBHEIF)
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || preg_match('/\A\d{1,3}\.\d{1,3}\.\d{1,4}\z/D', $v) !== 1))
+                                    ->thenInvalid('nowo_document_extract_kit.engines.heic.min_libheif must be a version such as 1.18.0, or null.')
+                                ->end()
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `auto_approval` (Q-DX2-7 / Q-DX2-8).
+     */
+    private static function autoApproval(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('auto_approval')
+                ->info('Fenced automatic approval of extractions without issues above a confidence threshold, per tenant and document type (off by default).')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->info('Switch of the auto-approval (configuration only, never the database; accepts %env(bool:…)%).')->defaultFalse()->end()
+                    ->arrayNode('tenants')->info('Tenants that opted in (default tenant policy; a tenant_policy service answers autoApproval() instead).')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->arrayNode('document_types')->info('Document types that may be approved automatically (empty: none).')->scalarPrototype()->end()->defaultValue([])->end()
+                    ->arrayNode('engines')
+                        ->info('Engines whose results may be approved automatically (default: the bank-file parsers; OCR and model engines only when listed).')
+                        ->scalarPrototype()->end()
+                        ->defaultValue(AutoApproval::DEFAULT_ENGINES)
+                    ->end()
+                    ->floatNode('min_confidence')->info('Lowest document confidence (0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
+                    ->scalarNode('max_total')
+                        ->info('Largest total, amount or sum of movement amounts approved automatically (a decimal string such as 5000.00); null: no ceiling.')
+                        ->defaultNull()
+                        ->validate()
+                            ->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || preg_match('/\A\d{1,12}(?:\.\d{1,4})?\z/D', $v) !== 1))
+                            ->thenInvalid('nowo_document_extract_kit.auto_approval.max_total must be a decimal string such as "5000.00", or null.')
+                        ->end()
+                    ->end()
+                    ->scalarNode('actor')
+                        ->info('Reviewer id stored on automatic decisions.')
+                        ->defaultValue(AutoApproval::DEFAULT_ACTOR)
+                        ->validate()
+                            ->ifTrue(static fn (mixed $v): bool => !is_string($v) || preg_match('/\A[a-z][a-z0-9_.:-]{2,63}\z/D', $v) !== 1)
+                            ->thenInvalid('nowo_document_extract_kit.auto_approval.actor must be a short id such as system:auto-approval.')
+                        ->end()
+                    ->end()
+                    ->integerNode('reopen_hours')->info('Hours an automatic approval may be reopened (0: never).')->min(0)->max(AutoApproval::MAX_REOPEN_HOURS)->defaultValue(72)->end()
                 ->end()
             ->end();
     }

@@ -9,6 +9,7 @@
 - [Data-subject requests](#data-subject-requests)
 - [Remote processors](#remote-processors)
 - [Encryption at rest](#encryption-at-rest)
+- [Automated decisions](#automated-decisions)
 - [Events and the audit trail](#events-and-the-audit-trail)
 - [Host checklist](#host-checklist)
 
@@ -27,7 +28,7 @@ IBANs, e-mail addresses and, in bank statements, a person's movements.
 | Where | Data | Personal data |
 | --- | --- | --- |
 | Source store (`storage.directory` or the host store) | The uploaded file, as uploaded | Everything printed on the document |
-| `document_extraction` | Ids, tenant, type, status, version, source reference, media type, size, SHA-256 of the file, pages, uploader and reviewer ids, engine, model, confidence, `payload` (the extracted fields), `issues` (codes and field paths), `field_confidence`, `party_matches` (host record references, confidence, reason), failure code, attempts, `duplicate_of`, idempotency key and request fingerprint (24 h; SHA-256 of the file hash, type and record references, no content), provider region and retention, dates | Uploader / reviewer ids; the payload holds the parties' names, tax ids, IBANs, e-mails, addresses |
+| `document_extraction` | Ids, tenant, type, status, version, source reference, media type, size, SHA-256 of the file, pages, uploader and reviewer ids, engine, model, confidence, `payload` (the extracted fields), `issues` (codes and field paths), `field_confidence`, `party_matches` (host record references, confidence, reason), failure code, attempts, `duplicate_of`, idempotency key and request fingerprint (24 h; SHA-256 of the file hash, type and record references, no content), provider region and retention, `decided_automatically` and `reopen_until` (automatic approvals), dates | Uploader / reviewer ids; the payload holds the parties' names, tax ids, IBANs, e-mails, addresses |
 | `document_extraction_subject` | Links to host records (type, id) | Pseudonymous references |
 | `document_extraction_party_key` | Only with `party_keys.enabled`: HMAC-SHA256 (env-only secret, tenant-bound) of each party's normalised tax id, IBAN and e-mail, with the key id, for search | Pseudonymous (keyed; without the secret a reader cannot test guesses) |
 | `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
@@ -150,6 +151,17 @@ secrets, so formatting differences and a rotation do not matter.
 - Source files are **not** encrypted by the bundle: they are stored as uploaded. Encrypt them through your own
   `SourceFileStoreInterface` (for example over your storage bundle) or an encrypted volume.
 
+## Automated decisions
+
+Auto-approval (`auto_approval`, off by default) approves some documents without a person (Q-DX2-7). It decides on
+the extracted document, not on a person, but its result may feed the host's accounting. If an approval can produce
+legal or similarly significant effects on someone (GDPR Art. 22), the host must have a lawful basis, inform the people
+concerned and let them obtain human review. The bundle helps with that: each automatic approval is stored with
+`decided_automatically`, audited as `approve` / `automatic` with the engine and confidence, flagged on
+`DocumentApproved`, and can be reopened for human review within `auto_approval.reopen_hours`
+(`DocumentReopened`). HEIC / HEIF conversion (`engines.heic`) works on a private PNG copy that is removed after the
+engines ran; the copy is not stored.
+
 ## Events and the audit trail
 
 - Events carry ids, tenant, type, status, subject references and counts, never extracted values.
@@ -165,3 +177,5 @@ secrets, so formatting differences and a rotation do not matter.
 - [ ] Wire your data-subject process to `PersonalData` (actor, subject, party, document, tenant) and listen to
       `DocumentErased`.
 - [ ] Alias a payload cipher if extracted data must be encrypted at rest.
+- [ ] Before turning auto-approval on, check the GDPR Art. 22 duties above and keep `auto_approval.tenants` and
+      `max_total` narrow.

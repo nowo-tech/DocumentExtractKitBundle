@@ -62,6 +62,34 @@ final class ExtractionTest extends TestCase
         self::assertFalse($e->isDataPurged());
     }
 
+    public function testOnlyAnAutomaticApprovalInItsWindowIsReopenable(): void
+    {
+        $now   = new DateTimeImmutable('2026-01-02T00:00:00+00:00');
+        $until = new DateTimeImmutable('2026-01-03T00:00:00+00:00');
+        $make  = static fn (ExtractionStatus $status = ExtractionStatus::Approved, bool $automatic = true, ?DateTimeImmutable $reopenUntil = null, ?DateTimeImmutable $dataPurged = null): Extraction => new Extraction(
+            new DocumentId(self::ID),
+            new TenantId('t'),
+            'invoice',
+            $status,
+            new SourceFile('ref', 'application/pdf', 10, str_repeat('b', 64), 1),
+            new ActorId('u'),
+            $now,
+            $now,
+            dataPurgedAt: $dataPurged,
+            decidedAutomatically: $automatic,
+            reopenUntil: $reopenUntil,
+        );
+
+        self::assertFalse($this->make()->decidedAutomatically);
+        self::assertNull($this->make()->reopenUntil);
+        self::assertTrue($make(reopenUntil: $until)->isReopenable($now));
+        self::assertFalse($make(reopenUntil: $until)->isReopenable($until), 'the window end is excluded');
+        self::assertFalse($make()->isReopenable($now), 'no window');
+        self::assertFalse($make(automatic: false, reopenUntil: $until)->isReopenable($now), 'a person decided');
+        self::assertFalse($make(ExtractionStatus::Rejected, reopenUntil: $until)->isReopenable($now));
+        self::assertFalse($make(reopenUntil: $until, dataPurged: $now)->isReopenable($now), 'nothing left to review');
+    }
+
     public function testPurgeFlags(): void
     {
         $at = new DateTimeImmutable('2026-02-01');

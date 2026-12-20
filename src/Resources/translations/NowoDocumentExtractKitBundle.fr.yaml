@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Toutes les tentatives ont été utilisées ; le document ne sera plus traité.'
     review_expired: 'Personne ne l''a révisée à temps ; son fichier et ses données ont été purgés.'
     too_many_accounts: 'Le fichier contient plus de comptes que permis ; divisez-le ou demandez à l''administrateur d''augmenter la limite.'
+    converter: 'Ce format d''image (HEIC / HEIF) ne peut pas être converti sur ce serveur.'
+    image_too_large: 'L''image est trop grande pour être convertie.'
+    image_unreadable: 'L''image n''a pas pu être lue.'
+    converter_failed: 'La conversion de l''image a échoué.'
   issue:
     FIELD_MISSING: Un champ obligatoire est manquant.
     TAX_ID_INVALID: Le numéro fiscal n'est pas valide.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "Le BIC n'est pas valide."
     AMOUNT_DUE_EXCEEDS_BALANCE: "Le montant à payer dépasse le nouveau solde."
     CUPS_INVALID: "Le code du point de fourniture (CUPS) n'est pas valide."
+    CARD_NUMBER_MASKED: 'Un numéro de carte a été masqué ; seuls ses quatre derniers chiffres sont conservés.'
   field:
     invoice:
       kind: Nature
@@ -331,6 +336,10 @@ document_extract:
       save: Enregistrer les corrections
       approve: Approuver
       reject: Rejeter
+      automatic: 'Approbation automatique'
+      automatic_until: 'Approuvé automatiquement ; peut être rouvert pour revue jusqu''au %date%.'
+      automatic_final: 'Approuvé automatiquement.'
+      reopen: 'Rouvrir pour revue'
     export:
       json: Exporter %type% (JSON)
     rows:

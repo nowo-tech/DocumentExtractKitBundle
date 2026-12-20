@@ -8,6 +8,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentCorrected;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentReopened;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\InvalidReviewDataException;
@@ -47,7 +48,7 @@ use function strlen;
 
 /**
  * Human review: correct fields, add, change, move and remove rows of the lists a type opens to editing (lines, taxes,
- * movements), approve, reject, link to and unlink from host records. Each action names the version the reviewer saw;
+ * movements), approve, reject, reopen an automatic approval, link to and unlink from host records. Each action names the version the reviewer saw;
  * when the extraction changed since (another reviewer, a re-run), nothing is written and
  * {@see StaleExtractionException} tells the reviewer to reload, so two reviewers never overwrite each other (a row is
  * addressed by its position, which is only meaningful at that version). Corrections are normalised and validated again
@@ -270,6 +271,44 @@ final readonly class ReviewService
         $next = $this->decide($tenant, $id, $version, $actor, ExtractionStatus::Rejected);
         $this->audit->record(AuditEntry::REJECT, AuditEntry::OUTCOME_ALLOWED, $tenant, $actor, $id);
         $this->events->dispatch(new DocumentRejected($this->ids->uuid(), $this->clock->now(), $id, $tenant, $next->version, $next->documentType, $actor, $next->subjects));
+
+        return $next;
+    }
+
+    /**
+     * Reopens an automatic approval (Q-DX2-8) at that version: only a document approved by the auto-approval, while
+     * its `reopenUntil` window is open and its data not purged; manual decisions stay final. The document goes back to
+     * `pending_review` (no reviewer, not automatic, the unreviewed retention again), is audited as `reopen` and
+     * {@see DocumentReopened} follows the commit so the host can undo what it did on the approval. A refused reopen is
+     * audited as denied (`not_reopenable`). The caller checks the actor may approve the document.
+     *
+     * @throws ExtractionNotFoundException|InvalidReviewDataException|StaleExtractionException
+     */
+    public function reopen(TenantId $tenant, DocumentId $id, int $version, ActorId $actor): Extraction
+    {
+        $current = $this->store->findForTenant($tenant, $id) ?? throw new ExtractionNotFoundException();
+        if ($current->version !== $version) {
+            throw new StaleExtractionException();
+        }
+        $now = $this->clock->now();
+        if (!$current->isReopenable($now)) {
+            $this->audit->record(AuditEntry::REOPEN, AuditEntry::OUTCOME_DENIED, $tenant, $actor, $id, 'not_reopenable');
+
+            throw new InvalidReviewDataException(['status']);
+        }
+        $expires = $this->settings->reviewExpiresAfter($tenant, $now);
+        $next    = ExtractionChanges::apply($current, [
+            'status'               => ExtractionStatus::PendingReview,
+            'reviewedBy'           => null,
+            'reviewedAt'           => null,
+            'decidedAutomatically' => false,
+            'reopenUntil'          => null,
+            'sourcePurgeAfter'     => $expires,
+            'dataPurgeAfter'       => $expires,
+        ], $now);
+        $this->save($next, $current->version);
+        $this->audit->record(AuditEntry::REOPEN, AuditEntry::OUTCOME_ALLOWED, $tenant, $actor, $id, null, ['approved_version' => $current->version]);
+        $this->events->dispatch(new DocumentReopened($this->ids->uuid(), $this->clock->now(), $id, $tenant, $next->version, $next->documentType, $actor, $current->version, $next->subjects));
 
         return $next;
     }

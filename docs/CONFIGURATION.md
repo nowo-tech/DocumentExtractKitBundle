@@ -24,6 +24,8 @@
 - [UI](#ui)
   - [Overriding templates](#overriding-templates)
 - [REST API](#rest-api)
+- [Auto-approval](#auto-approval)
+- [HEIC / HEIF conversion](#heic--heif-conversion)
 - [Doctrine](#doctrine)
 - [Page count, pixel and memory limits](#page-count-pixel-and-memory-limits)
 - [Timeouts](#timeouts)
@@ -156,6 +158,25 @@ nowo_document_extract_kit:
         norma43:
             split_accounts: true        # one extraction per account of a file; false: first account + warning ACCOUNTS_IGNORED
             max_accounts: 20            # 1..200; a file with more accounts fails with too_many_accounts
+        heic:                           # 0.2.0: HEIC / HEIF to PNG before OCR (see below)
+            enabled: false              # take HEIC / HEIF in; off: refused with converter
+            heif_info: /usr/bin/heif-info       # env-only (libheif); reads the image size, decodes nothing
+            heif_convert: /usr/bin/heif-convert # env-only (libheif); decodes the primary image to PNG
+            converter: null             # ImageConverterInterface service id instead of the libheif programs
+            timeout: 30.0               # wall-clock seconds of each program, 1..600
+            cpu_seconds: 30             # CPU seconds of each program (prlimit), 1..600
+            memory_limit: 1073741824    # address space of each program (prlimit), 64 MiB..8 GiB
+            max_bytes: 52428800         # largest HEIC / HEIF file converted, 1 KiB..100 MiB
+            min_libheif: 1.18.0         # lowest libheif allowed (CVE-2024-41311); null: no minimum
+    auto_approval:                      # 0.2.0: fenced automatic approval, off by default (see below)
+        enabled: false                  # switch (configuration only, never the database); accepts %env(bool:…)%
+        tenants: []                     # tenants that opted in (default tenant policy)
+        document_types: []              # types that may be approved automatically (empty: none)
+        engines: [norma43, camt053, ofx, csv_mapping]   # engines whose results may be approved automatically
+        min_confidence: 0.98            # lowest read confidence, 0.90..1 (AutoApprovalSettingsInterface per tenant)
+        max_total: null                 # largest amount approved automatically, a decimal string such as "5000.00"
+        actor: system:auto-approval     # reviewer id stored on automatic decisions
+        reopen_hours: 72                # hours an automatic approval may be reopened, 0..720 (0: never)
     remote:
         enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
@@ -526,6 +547,41 @@ what stops a cross-site form from riding a session cookie. `rate_limiter` names 
 example `limiter.document_extract_api` from `framework.rate_limiter`); each request consumes one token of the key
 tenant + actor, a refusal answers 429 with `Retry-After` and is audited. Reference and examples:
 [API.md](API.md).
+
+## Auto-approval
+
+Off on three levels (Q-DX2-7): `auto_approval.enabled`, the tenant (`auto_approval.tenants`, or
+`autoApproval(TenantId, string $type): bool` of a host `remote.tenant_policy` that extends `AbstractTenantPolicy`) and
+the type (`auto_approval.document_types`). A document that reaches `pending_review` is approved without a person only
+when, in addition:
+
+- the engine that read it is in `auto_approval.engines` (the bank-file parsers by default);
+- it has no issue of any severity, including the warning `CARD_NUMBER_MASKED`;
+- it is not a duplicate, no party matched more than one host record, and every part of a split file is clean;
+- with `max_total`, neither `total`, `amount` nor the sum of the absolute movement amounts is above it;
+- its read confidence reaches `min_confidence`. The read confidence is the mean confidence of the fields that hold a
+  value. The document confidence shown on the pages counts empty fields as 0: a complete bank file without optional
+  data stays near 0.6 there, while its read confidence is 1.0.
+
+A `settings_provider` that implements `AutoApprovalSettingsInterface` answers `autoApprovalMinConfidence(TenantId)`
+per tenant (clamped to 0.90..1; a failure turns auto-approval off for the document). The approval is written in the
+same write unit as the `pending_review` result, audited as `approve` / `automatic` with the engine and both
+confidences, and announced with `DocumentApproved::$automatic`. Within `reopen_hours` a reviewer with `approve`
+access may reopen it (page button, `POST /documents/{id}/reopen`): it goes back to `pending_review` and
+`DocumentReopened` is dispatched.
+
+## HEIC / HEIF conversion
+
+`engines.heic.enabled: true` takes HEIC / HEIF uploads in and converts each to a private PNG copy before the engines
+(Q-DX2-10). The bundle's converter runs `heif-info` (the image size, nothing decoded) then `heif-convert` (the primary
+image only), both under `prlimit` (`memory_limit`, `cpu_seconds`, a file size cap) and `timeout`, in a fresh private
+directory removed after the call. The file is refused before decoding above `max_bytes`, without a HEIF `ftyp`
+brand, or when any image it declares is above `engines.tesseract.max_megapixels` or 32768 pixels a side; the output
+must be a PNG within the same caps. Without `prlimit`, either program, or with libheif older than `min_libheif`, the
+converter is unavailable and HEIC documents fail with `converter` (there is no in-process fallback). Install
+`libheif-examples` (Debian/Ubuntu) or `libheif-tools` (Alpine) and check with `nowo:document-extract:engines --check`.
+Distributions that backport fixes to older libheif releases need `min_libheif: null` after checking their
+advisories. `converter` names a host `ImageConverterInterface` instead.
 
 ## Doctrine
 

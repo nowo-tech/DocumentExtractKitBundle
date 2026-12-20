@@ -8,6 +8,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
 use Nowo\DocumentExtractKitBundle\NowoDocumentExtractKitBundle;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakeImageConverter;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingLogger;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\NowoRuntimeSettingBundle;
@@ -131,6 +132,7 @@ final class TestKernel extends Kernel
         }
         $container->register('test.audit', RecordingAuditSink::class)->setPublic(true);
         $container->register('test.scanner', CleanScanner::class)->setPublic(true);
+        $container->register('test.image_converter', FakeImageConverter::class)->setPublic(true);
         $container->register('test.subject_access', HostSubjectAccess::class)->setPublic(true);
         $container->register('test.access_checker', HostAccessChecker::class)->setPublic(true);
         $container->register('test.host_settings', HostSettingsProvider::class)->setPublic(true);

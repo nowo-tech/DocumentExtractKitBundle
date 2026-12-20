@@ -190,6 +190,37 @@ final class WorkerModeTest extends KernelTestCase
         self::assertStringNotContainsString($acme->id->value, $list);
     }
 
+    /**
+     * Auto-approval on one kernel for a tenant that opted in and one that did not: the decision is taken per document
+     * from its own tenant (nothing of the previous run is kept), audited as automatic for the first tenant only.
+     */
+    #[Test]
+    public function autoApprovalOfTwoTenantsOnOneKernelStaysApart(): void
+    {
+        $this->boot(['tenant' => ['resolver' => 'test.tenant_resolver'], 'auto_approval' => ['enabled' => true, 'tenants' => ['acme'], 'document_types' => ['bank_statement']]]);
+        $intake = $this->service(IntakeService::class, IntakeService::class);
+        $store  = $this->service(ExtractionStoreInterface::class, ExtractionStoreInterface::class);
+        $upload = static fn (string $tenant, string $actor, string $file): Extraction => $intake->intake(new IntakeRequest(new TenantId($tenant), new ActorId($actor), 'bank_statement', dirname(__DIR__, 2) . '/Fixtures/Files/' . $file));
+
+        $acme  = $upload('acme', 'alice', 'norma43.txt');
+        $beta  = $upload('beta', 'bob', 'norma43.txt');
+        $again = $upload('acme', 'carol', 'norma43.txt');
+        $multi = $upload('acme', 'alice', 'norma43-multi.txt');
+
+        foreach ([[$acme, ExtractionStatus::Approved], [$beta, ExtractionStatus::PendingReview], [$again, ExtractionStatus::PendingReview], [$multi, ExtractionStatus::PendingReview]] as [$doc, $status]) {
+            $stored = $store->find($doc->id);
+            self::assertSame([$status, $status === ExtractionStatus::Approved], [$stored?->status, $stored?->decidedAutomatically], $doc->tenant->value . ' ' . $doc->uploadedBy->value);
+        }
+        self::assertNotNull($store->find($again->id)?->duplicateOf, 'the re-upload is a duplicate: never automatic');
+        foreach ($store->splitGroup(new TenantId('acme'), $multi->id) as $part) {
+            self::assertSame(ExtractionStatus::PendingReview, $part->status, 'a multi-account file with a warning in any part waits for a person');
+        }
+        $automatic = $this->audit()->of(AuditEntry::APPROVE, AuditEntry::OUTCOME_AUTOMATIC);
+        self::assertCount(1, $automatic);
+        self::assertSame(['acme', $acme->id->value, 'system:auto-approval', 'norma43', 1.0], [$automatic[0]->tenant->value, $automatic[0]->documentId?->value, $automatic[0]->actor->value, $automatic[0]->context['engine'] ?? null, $automatic[0]->context['confidence'] ?? null]);
+        self::assertLessThan(0.9, $automatic[0]->context['document_confidence'] ?? 1.0, 'empty optional fields lower only the document confidence');
+    }
+
     #[Test]
     public function memoryStaysFlatOverManyRequests(): void
     {

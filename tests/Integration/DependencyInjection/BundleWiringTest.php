@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use LogicException;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
@@ -27,6 +28,7 @@ use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProv
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
@@ -36,6 +38,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageRendererInterface;
@@ -47,6 +50,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageRenderer;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
@@ -67,6 +71,8 @@ use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\CleanScanner;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HeaderTenantResolver;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HostSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakeImageConverter;
 use Nowo\OutboundUrlGuardBundle\Guard\RuntimeOutboundUrlGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -256,6 +262,43 @@ final class BundleWiringTest extends KernelTestCase
         self::assertInstanceOf(RuntimeOutboundUrlGuard::class, $container->get('nowo_document_extract_kit.openai_compatible.url_guard'));
         self::assertInstanceOf(PopplerPageRenderer::class, $container->get(PdfPageRendererInterface::class));
         self::assertSame('local-vision', $this->service(Settings::class, Settings::class)->openAiCompatibleModel(new TenantId('default')), 'the bundle source answers when the provider does not');
+    }
+
+    #[Test]
+    public function heicConversionAndAutoApprovalAreOffByDefault(): void
+    {
+        $container = $this->boot();
+
+        self::assertFalse($container->has(HeifConverter::class));
+        self::assertFalse($container->has(ImageConverterInterface::class));
+        $auto = $this->service(AutoApproval::class, AutoApproval::class);
+        self::assertSame('disabled', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, engine: 'norma43', confidence: 1.0)));
+        self::assertSame(0.98, $this->service(Settings::class, Settings::class)->autoApprovalMinConfidence(new TenantId('default')));
+    }
+
+    #[Test]
+    public function heicConversionUsesTheBundleConverterOrTheHostOne(): void
+    {
+        $container = $this->boot(['engines' => ['prlimit' => '/usr/bin/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/bin/sh', 'heif_convert' => '/bin/sh']]]);
+        self::assertInstanceOf(HeifConverter::class, $container->get(ImageConverterInterface::class));
+        self::assertInstanceOf(ExtractionPipeline::class, $container->get(ExtractionPipeline::class));
+
+        $container = $this->boot(['engines' => ['heic' => ['enabled' => true, 'converter' => 'test.image_converter']]]);
+        self::assertInstanceOf(FakeImageConverter::class, $container->get(ImageConverterInterface::class));
+    }
+
+    #[Test]
+    public function autoApprovalIsWiredFromItsSection(): void
+    {
+        $this->boot(['auto_approval' => ['enabled' => true, 'tenants' => ['default'], 'document_types' => ['bank_statement'], 'min_confidence' => 0.95, 'max_total' => '5000.00', 'actor' => 'bot:books', 'reopen_hours' => 0]]);
+
+        $auto = $this->service(AutoApproval::class, AutoApproval::class);
+        $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '10.00'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95);
+        self::assertNull($auto->refusal($doc));
+        self::assertSame('amount', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '5000.01'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95)));
+        self::assertSame('tenant', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'other', documentType: 'bank_statement', engine: 'norma43', confidence: 0.95)));
+        self::assertSame('engine', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', engine: 'tesseract', confidence: 0.95)));
+        self::assertTrue($this->service(TenantPolicyInterface::class, TenantPolicyInterface::class)->autoApproval(new TenantId('default'), 'bank_statement'));
     }
 
     #[Test]

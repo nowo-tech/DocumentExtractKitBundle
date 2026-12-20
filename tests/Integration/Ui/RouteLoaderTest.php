@@ -32,7 +32,8 @@ final class RouteLoaderTest extends TestCase
     {
         $routes = (new DocumentExtractRouteLoader('/docs/', 'test'))->load('.', 'nowo_document_extract_kit');
 
-        self::assertCount(13, $routes);
+        self::assertCount(14, $routes);
+        self::assertSame(['/docs/{id}/reopen', ['POST']], [$routes->get('nowo_document_extract_kit_reopen')?->getPath(), $routes->get('nowo_document_extract_kit_reopen')?->getMethods()]);
         $index = $routes->get('nowo_document_extract_kit_index');
         self::assertSame('/docs', $index?->getPath());
         self::assertSame(['GET'], $index->getMethods());
@@ -70,7 +71,8 @@ final class RouteLoaderTest extends TestCase
         self::assertCount(0, $loader->load('.', 'nowo_document_extract_kit'), 'the pages stay off');
 
         $routes = $loader->load('.', 'nowo_document_extract_kit_api');
-        self::assertCount(9, $routes);
+        self::assertCount(10, $routes);
+        self::assertSame('/api/document-extract/v1/documents/{id}/reopen', $routes->get('nowo_document_extract_kit_api_reopen')?->getPath());
         $list = $routes->get('nowo_document_extract_kit_api_list');
         self::assertSame('/api/document-extract/v1/documents', $list?->getPath());
         self::assertSame(['GET'], $list->getMethods());

@@ -185,6 +185,24 @@ final class SettingsTest extends TestCase
         self::assertSame('host-key', $both->openAiCompatibleApiKey($this->tenant));
     }
 
+    public function testTheAutoApprovalThresholdComesFromTheProviderOrTheConfigurationAndFailsClosed(): void
+    {
+        self::assertSame(0.98, (new Settings(new ConfiguredConfigProvider()))->autoApprovalMinConfidence($this->tenant), 'the default');
+        self::assertSame(0.95, (new Settings(new ConfiguredConfigProvider(), autoApprovalMinConfidence: 0.95))->autoApprovalMinConfidence($this->tenant), 'a provider without the port: the configuration');
+
+        $host                                 = new FakeConfigProvider();
+        $host->autoApprovalThresholds['acme'] = 0.9912;
+        self::assertSame(0.991, (new Settings($host, autoApprovalMinConfidence: 0.95))->autoApprovalMinConfidence($this->tenant), 'the provider answers, 3 decimals');
+        $host->autoApprovalThresholds['acme'] = 0.1;
+        self::assertSame(Settings::AUTO_APPROVAL_FLOOR, (new Settings($host))->autoApprovalMinConfidence($this->tenant), 'never below the floor');
+        $host->autoApprovalThresholds['acme'] = 7.0;
+        self::assertSame(1.0, (new Settings($host))->autoApprovalMinConfidence($this->tenant));
+        $host->autoApprovalThresholds['acme'] = NAN;
+        self::assertNull((new Settings($host))->autoApprovalMinConfidence($this->tenant), 'not a number: off');
+        $host->fail = true;
+        self::assertNull((new Settings($host))->autoApprovalMinConfidence($this->tenant), 'a failing provider: off');
+    }
+
     /**
      * @return iterable<string, array{string|null, string|null}>
      */

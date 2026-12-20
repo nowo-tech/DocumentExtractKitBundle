@@ -51,7 +51,7 @@ Application layer, so the same calls work in a controller, a command handler, a 
 ## Taking a document in
 
 `Nowo\DocumentExtractKitBundle\Application\IntakeService::intake(IntakeRequest)` checks the type, size and pages
-against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF, scans the file (mandatory),
+against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF (unless `engines.heic.enabled`), scans the file (mandatory),
 asks your subject access whether the uploader may link it to the given records, stores it, inserts the extraction and
 queues it after the commit. It returns the `Extraction` or throws `IntakeRefusedException` (`DOCX_001`, with a
 `reason`). The file at `path` is copied by the store: delete your temporary file afterwards. PDF pages are counted by
@@ -842,7 +842,7 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 
 | Code | Exception | HTTP (pages) | Meaning |
 | --- | --- | --- | --- |
-| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages` (too many), `pdf_unreadable` (broken, encrypted or ambiguous PDF), `pdf_inspector_missing` (`pdfinfo` not installed), `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF), `subject`, `idempotency_key` |
+| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages` (too many), `pdf_unreadable` (broken, encrypted or ambiguous PDF), `pdf_inspector_missing` (`pdfinfo` not installed), `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF without `engines.heic`), `subject`, `idempotency_key` |
 | `DOCX_002` | `ExtractionNotFoundException` | 404 | Unknown id, or another tenant's (ids cannot be probed) |
 | `DOCX_003` | `StaleExtractionException` | 409 | Changed since loaded: reload, do not repeat |
 | `DOCX_004` | `InvalidReviewDataException` | 422 | Corrections do not fit the type (`fields` lists the paths) |

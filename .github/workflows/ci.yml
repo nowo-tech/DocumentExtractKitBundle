@@ -90,13 +90,14 @@ jobs:
 
       # The real-pdfinfo tests (object-stream page count, forged Pages line in the Title: ZLA-v-M-1) and the prlimit
       # test run instead of skipping.
-      - name: Install pdfinfo (poppler-utils) and prlimit (util-linux)
+      - name: Install pdfinfo (poppler-utils), prlimit (util-linux) and heif-convert (libheif-examples)
         if: env.HEAVY == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends poppler-utils util-linux
+          sudo apt-get install -y -qq --no-install-recommends poppler-utils util-linux libheif-examples
           pdfinfo -v
           prlimit --version
+          heif-convert --version || true
 
       - name: Validate composer.json
         if: env.HEAVY == 'true'

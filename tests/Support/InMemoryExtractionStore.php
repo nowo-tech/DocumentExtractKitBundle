@@ -430,6 +430,8 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
             $e->requestFingerprint,
             $e->splitGroup,
             $e->splitPart,
+            $e->decidedAutomatically,
+            $e->reopenUntil,
         );
     }
 

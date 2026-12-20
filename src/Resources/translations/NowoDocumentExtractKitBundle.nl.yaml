@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Alle pogingen zijn gebruikt; het document wordt niet opnieuw verwerkt.'
     review_expired: 'Niemand heeft haar op tijd beoordeeld; bestand en gegevens zijn verwijderd.'
     too_many_accounts: 'Het bestand bevat meer rekeningen dan toegestaan; splits het of vraag de beheerder de limiet te verhogen.'
+    converter: 'Dit afbeeldingsformaat (HEIC / HEIF) kan op deze server niet worden geconverteerd.'
+    image_too_large: 'De afbeelding is te groot om te converteren.'
+    image_unreadable: 'De afbeelding kon niet worden gelezen.'
+    converter_failed: 'Het converteren van de afbeelding is mislukt.'
   issue:
     FIELD_MISSING: Een verplicht veld ontbreekt.
     TAX_ID_INVALID: Het fiscaal nummer is ongeldig.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "De BIC is ongeldig."
     AMOUNT_DUE_EXCEEDS_BALANCE: "Het te betalen bedrag is hoger dan het nieuwe saldo."
     CUPS_INVALID: "De code van het leveringspunt (CUPS) is ongeldig."
+    CARD_NUMBER_MASKED: 'Een kaartnummer is gemaskeerd; alleen de laatste vier cijfers worden bewaard.'
   field:
     invoice:
       kind: Soort
@@ -331,6 +336,10 @@ document_extract:
       save: Correcties opslaan
       approve: Goedkeuren
       reject: Afwijzen
+      automatic: 'Automatische goedkeuring'
+      automatic_until: 'Automatisch goedgekeurd; kan tot %date% opnieuw voor beoordeling worden geopend.'
+      automatic_final: 'Automatisch goedgekeurd.'
+      reopen: 'Opnieuw openen voor beoordeling'
     export:
       json: '%type% exporteren (JSON)'
     rows:

@@ -202,6 +202,27 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '428': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: reopenDocument
+      summary: Reopen an automatic approval for review.
+      description: >-
+        Only a document approved by the auto-approval (`decided_automatically: true`) while `reopen_until` has not
+        passed; it goes back to `pending_review`. A manual decision, a closed window or another status answers 422
+        `DOCX_004`. Access `approve`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
   /documents/{id}/subjects:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -313,7 +334,7 @@ components:
         next_cursor: { type: [string, 'null'] }
     Document:
       type: object
-      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, split_group, split_part, data_purged, created_at, updated_at, reviewed_at]
+      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, split_group, split_part, decided_automatically, reopen_until, data_purged, created_at, updated_at, reviewed_at]
       properties:
         id: { type: string, format: uuid }
         document_type: { type: string }
@@ -349,6 +370,8 @@ components:
             A file that held several documents (a Norma 43 file with several accounts) is stored as one extraction per
             document; every one carries the id of the first. Null for a file read as one document.
         split_part: { type: [integer, 'null'], minimum: 1, description: 'Position of this document in its file (1 for the first); null when not split.' }
+        decided_automatically: { type: boolean, description: 'Whether the auto-approval decided (no person reviewed it).' }
+        reopen_until: { type: [string, 'null'], format: date-time, description: 'Until when an automatic approval may be reopened; null for manual decisions and when reopening is off.' }
         data_purged: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Se agotaron todos los intentos; el documento no se volverá a procesar.'
     review_expired: 'Nadie la revisó a tiempo; se purgaron su archivo y sus datos.'
     too_many_accounts: 'El fichero contiene más cuentas de las permitidas; divídalo o pida al administrador que amplíe el límite.'
+    converter: 'Este formato de imagen (HEIC / HEIF) no se puede convertir en este servidor.'
+    image_too_large: 'La imagen es demasiado grande para convertirla.'
+    image_unreadable: 'No se ha podido leer la imagen.'
+    converter_failed: 'La conversión de la imagen ha fallado.'
   issue:
     FIELD_MISSING: Falta un campo obligatorio.
     TAX_ID_INVALID: El NIF no es válido.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "El BIC no es válido."
     AMOUNT_DUE_EXCEEDS_BALANCE: "El importe a pagar es mayor que el nuevo saldo."
     CUPS_INVALID: "El código de punto de suministro (CUPS) no es válido."
+    CARD_NUMBER_MASKED: 'Se ha ocultado un número de tarjeta; solo se conservan sus cuatro últimas cifras.'
   field:
     invoice:
       kind: Tipo
@@ -331,6 +336,10 @@ document_extract:
       save: Guardar correcciones
       approve: Aprobar
       reject: Rechazar
+      automatic: 'Aprobación automática'
+      automatic_until: 'Aprobado automáticamente; se puede reabrir para revisión hasta el %date%.'
+      automatic_final: 'Aprobado automáticamente.'
+      reopen: 'Reabrir para revisión'
     export:
       json: Exportar %type% (JSON)
     rows:

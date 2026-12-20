@@ -8,6 +8,9 @@
   - [Row corrections](#row-corrections)
   - [Database schema: split Norma 43 files](#database-schema-split-norma-43-files)
   - [New document types and card number masking](#new-document-types-and-card-number-masking)
+  - [Database schema: automatic approvals](#database-schema-automatic-approvals)
+  - [Auto-approval (opt-in)](#auto-approval-opt-in)
+  - [HEIC / HEIF conversion (opt-in)](#heic--heif-conversion-opt-in)
 - [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
@@ -144,6 +147,56 @@ extractions of the same tenant, uploader and source file. Check:
   host that needs full card numbers must not read them from this bundle.
 - **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
   to export it. JSON exports and the review page always show it.
+
+### Database schema: automatic approvals
+
+Two new columns on the extraction table (Q-DX2-8). Generate the migration with `doctrine:migrations:diff`, or write it
+by hand (default prefix `nowo_`):
+
+```php
+public function up(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD decided_automatically BOOLEAN DEFAULT false NOT NULL');
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD reopen_until DATETIME DEFAULT NULL'); // PostgreSQL: TIMESTAMP(0) WITHOUT TIME ZONE
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP reopen_until');
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP decided_automatically');
+}
+```
+
+Existing rows keep `false` / `NULL`: every earlier decision stays a person's decision.
+
+### Auto-approval (opt-in)
+
+Off unless `auto_approval.enabled` is true, the tenant opted in and the document type is listed (Q-DX2-7). Before you
+turn it on:
+
+- **Tenant policy.** The default policy approves for the tenants in `auto_approval.tenants`. A host `tenant_policy`
+  service decides through `autoApproval(TenantId $tenant, string $type): bool`: extend the new
+  `AbstractTenantPolicy` (it answers `false`) and override it. A policy that implements `TenantPolicyInterface`
+  directly and has no such method never auto-approves.
+- **Threshold.** `auto_approval.min_confidence` (0.90 to 1, default 0.98) is compared with the read confidence, the
+  mean confidence of the fields that hold a value (empty optional fields are left out; the stored document confidence
+  still counts them as 0). A `settings_provider` that implements `AutoApprovalSettingsInterface` answers it per tenant.
+- **Engines.** Only the bank-file parsers by default. List OCR or model engines in `auto_approval.engines` only if
+  you accept their error rate without review.
+- **Ceiling.** `auto_approval.max_total` (a decimal string) keeps large documents for a person.
+- **Listeners of `DocumentApproved`** see the new `automatic` flag; the reviewer is `auto_approval.actor`. A reopened
+  approval dispatches the new `DocumentReopened`: a host that booked an automatic approval must undo or hold it.
+- **Host extraction stores** must keep the new `decidedAutomatically` / `reopenUntil` fields.
+- The new warning `CARD_NUMBER_MASKED` appears on documents whose text held a card number; hosts that count warnings
+  will see it.
+
+### HEIC / HEIF conversion (opt-in)
+
+`engines.heic.enabled: true` needs `heif-info`, `heif-convert` (Debian/Ubuntu `libheif-examples`, Alpine
+`libheif-tools`) and `prlimit`, or a converter service of the host (`engines.heic.converter`). Run
+`nowo:document-extract:engines --check` after the install. `engines.heic.min_libheif` defaults to 1.18.0 (the fix of
+CVE-2024-41311): a distribution that backports security fixes to an older version (Debian 12 ships 1.15) must set it to
+`null` after checking its advisories, or the converter stays unavailable and HEIC uploads fail with `converter`.
 
 ## To 0.1.1
 

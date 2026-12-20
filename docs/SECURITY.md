@@ -16,6 +16,8 @@
   - [Local vision model endpoint](#local-vision-model-endpoint)
   - [Prompt injection](#prompt-injection)
   - [Local engines and external programs](#local-engines-and-external-programs)
+  - [HEIC / HEIF conversion](#heic--heif-conversion)
+  - [Auto-approval](#auto-approval)
   - [Exports](#exports)
   - [Secrets](#secrets)
   - [Logging and audit](#logging-and-audit)
@@ -70,7 +72,8 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
 ### Uploads
 
 - The media type is sniffed from the content (`finfo`), never taken from the file name or the client. Allow-list:
-  PDF, JPEG, PNG, WebP, GIF, TIFF, plain text, CSV, XML. HEIC / HEIF are recognised and refused (`converter`).
+  PDF, JPEG, PNG, WebP, GIF, TIFF, plain text, CSV, XML. HEIC / HEIF are recognised and refused (`converter`) unless
+  `engines.heic.enabled` is on (see *HEIC / HEIF conversion* below).
 - Caps per tenant: `intake.max_bytes` (default 20 MiB, 1 KiB..100 MiB) and `intake.max_pages` (default 20, 1..500).
   Empty files are refused.
 - Up to `intake.max_subjects` host records per document; each one is checked with
@@ -253,6 +256,38 @@ dimensions are read from the header and refused above `engines.tesseract.max_meg
 resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), and every program runs under the
 memory cap. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` or an
 `ENTITY` declaration is refused and the rest is parsed with `LIBXML_NONET` (no network access, no entity expansion).
+
+### HEIC / HEIF conversion
+
+HEIC decoders (libheif and its HEVC decoder) have had memory-safety flaws, so nothing is decoded in PHP (a crash would
+take a long-running worker down) and the conversion is opt-in (`engines.heic.enabled`, Q-DX2-10):
+
+- The programs run from an argument list (never a shell), always under `prlimit` (address space, CPU seconds, largest
+  written file) with a wall-clock timeout; without `prlimit` the converter is unavailable.
+- Before any decoding: at most `engines.heic.max_bytes`, a HEIF `ftyp` brand, and every image size the container
+  declares (`ispe`, read in PHP from the headers; a crop box cannot hide the coded size) and the primary image size
+  from `heif-info` within `engines.tesseract.max_megapixels` and 32768 pixels a side.
+- The output must start with the PNG signature and an `IHDR` within the same caps; a link or a missing output is a
+  failure.
+- Input and output live in a fresh 0700 directory with a random name, removed whatever happens; the PNG copy goes to
+  the scratch store and is removed after the engines ran.
+- libheif older than `engines.heic.min_libheif` (default 1.18.0, CVE-2024-41311) is refused at run time and by
+  `nowo:document-extract:engines --check`.
+- Any refusal fails the document with a code (`converter`, `image_too_large`, `image_unreadable`,
+  `converter_failed`); there is no fallback decoder.
+
+### Auto-approval
+
+Auto-approval removes the human check for the documents it approves, so it is off on three levels (configuration
+switch, tenant, type) and fenced (Q-DX2-7): only listed engines (the deterministic bank-file parsers by default), no
+issue of any severity (a masked card number is a warning), no duplicate, no ambiguous party match, a clean split file,
+an optional amount ceiling, and a read-confidence threshold that cannot go below 0.90. A failing tenant policy or
+settings provider means no auto-approval. The decision is a conditional write on the `pending_review` version inside
+the same write unit, so a reviewer acting at the same time either wins (the approval is dropped) or gets `DOCX_003`.
+Each automatic approval is audited as `approve` / `automatic` with the engine and the confidence, flagged on
+`DocumentApproved`, stored with `decided_automatically`, and may be reopened within `reopen_hours` by a reviewer with
+`approve` access (audited, allowed or denied). Risk left to the host: a well-formed file with wrong content (for
+example a forged bank file) passes every check; keep `max_total` and the tenant list narrow.
 
 ### Exports
 

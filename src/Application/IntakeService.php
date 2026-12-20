@@ -46,7 +46,8 @@ use const FILEINFO_MIME_TYPE;
 use const SORT_STRING;
 
 /**
- * Takes a document in: checks type and size against the tenant's limits, sniffs the media type, scans it
+ * Takes a document in: checks type and size against the tenant's limits, sniffs the media type (HEIC / HEIF only when
+ * the image converter is on; the scan then runs on the original file), scans it
  * (mandatory, fail closed), counts the pages of a scanned PDF with {@see PdfInspectorInterface} (refused when they
  * cannot be counted or exceed the limit), checks the uploader may link it to the given host records, stores it and queues it
  * after the commit. Every outcome is audited.
@@ -63,6 +64,9 @@ final readonly class IntakeService
 {
     /**
      * Collaborators.
+     *
+     * @param bool $convertsImages whether HEIC / HEIF uploads are taken in for conversion before OCR
+     *                             (`engines.heic.enabled`, Q-DX2-10); off: refused with `converter`
      */
     public function __construct(
         private ExtractionStoreInterface $store,
@@ -78,6 +82,7 @@ final readonly class IntakeService
         private ClockInterface $clock,
         private PdfInspectorInterface $pdfs,
         private LoggerInterface $logger = new NullLogger(),
+        private bool $convertsImages = false,
     ) {
     }
 
@@ -146,8 +151,8 @@ final readonly class IntakeService
         if (!MediaTypes::accepts($sniffed)) {
             throw new IntakeRefusedException(IntakeRefusedException::TYPE);
         }
-        if (MediaTypes::needsConversion($mediaType)) {
-            // HEIC / HEIF: no engine reads them; the uploader converts to JPEG or PDF first.
+        if (!$this->convertsImages && MediaTypes::needsConversion($mediaType)) {
+            // HEIC / HEIF without the converter: no engine reads them; the uploader converts to JPEG or PDF first.
             throw new IntakeRefusedException(IntakeRefusedException::CONVERTER);
         }
         $sha256      = (string) hash_file('sha256', $request->path);

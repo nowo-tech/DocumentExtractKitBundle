@@ -117,9 +117,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `ACCOUNTS_IGNORED`) and `engines.norma43.max_accounts` (1 to 200, default 20; more accounts fail the document with
   `too_many_accounts`). Configuration `export.include_address` (default `false`): the utility bill supply address is
   left out of CSV exports unless it is on (Q-DX2-12).
+- **Fenced auto-approval** (0.2.0 slice S6, Q-DX2-7; off by default). New configuration section `auto_approval`
+  (`enabled`, `tenants`, `document_types`, `engines` (default the bank-file parsers `norma43`, `camt053`, `ofx`,
+  `csv_mapping`), `min_confidence` (0.90 to 1, default 0.98), `max_total`, `actor` (default `system:auto-approval`),
+  `reopen_hours`). A document that reaches `pending_review` is approved without a person only when the switch, the
+  tenant (new `AbstractTenantPolicy::autoApproval()`) and the type all allow it, its engine is listed, it has no issue
+  of any severity, it is no duplicate, no party matched more than one host record, every part of a split file is
+  clean, no amount is above `max_total` and its read confidence (new `AutoApproval::readConfidence()`, the mean
+  confidence of the fields that hold a value) reaches the tenant's threshold. The approval is written in the same
+  write unit as the `pending_review` result, as a conditional status change on that version, so a reviewer never acts
+  on the pending version and a lost write leaves the document for a person. It is audited as `approve` with the new
+  outcome `automatic` and the context `engine`, `confidence`, `document_confidence`; `DocumentApproved` gains
+  `automatic`. A settings provider implementing the new `AutoApprovalSettingsInterface` answers the threshold per
+  tenant (a failing provider: no auto-approval). New `Application\AutoApproval`, `Settings::autoApprovalMinConfidence()`.
+- **Reopen an automatic approval** (Q-DX2-8) within `auto_approval.reopen_hours` (default 72, 0: never): new
+  `ReviewService::reopen()`, API `POST /documents/{id}/reopen` (`If-Match`; 422 `DOCX_004` for a manual decision or a
+  closed window), page action `POST {prefix}/{id}/reopen` (button on the review page, with a note naming the window).
+  Access `approve`; audited as the new action `reopen` (allowed with `approved_version`, or denied `not_reopenable`);
+  new event `DocumentReopened`. New columns `document_extraction.decided_automatically` and `reopen_until`; the API
+  document carries `decided_automatically` and `reopen_until`. New `Extraction::isReopenable()`.
+- **Card numbers masked at extraction are flagged**: the new warning `CARD_NUMBER_MASKED` names the first masked field,
+  so a reviewer sees it and auto-approval never approves such a document.
+- **HEIC / HEIF before OCR** (0.2.0 slice S7, Q-DX2-10; `engines.heic.enabled: false` by default). Uploads are taken
+  in and converted to a private PNG copy by the external libheif programs (`heif-info` reads the size, `heif-convert`
+  decodes the primary image), always under `prlimit` (address space `engines.heic.memory_limit`, CPU
+  `engines.heic.cpu_seconds`, file size) with a wall-clock `engines.heic.timeout`, from an argument list, in a fresh
+  private directory that is always removed. Nothing is decoded in PHP. The file is refused before decoding when it is
+  larger than `engines.heic.max_bytes`, has no HEIF `ftyp` brand, or declares an image larger than
+  `engines.tesseract.max_megapixels` or 32768 pixels a side; the output must be a PNG (magic bytes and `IHDR`) within
+  the same caps. libheif older than `engines.heic.min_libheif` (default 1.18.0) is refused. Without a usable converter
+  the document fails with `converter`, a refused image with `image_too_large` / `image_unreadable`, a failed run with
+  `converter_failed`; a timeout retries. A host converter replaces it (`engines.heic.converter`, new
+  `ImageConverterInterface`). `nowo:document-extract:engines` lists `heif-info` / `heif-convert` and the libheif
+  version (`--check` fails below the minimum). New `Infrastructure\Engine\HeifConverter`.
 
 ### Changed
 
+- HEIC / HEIF uploads are refused with `converter` only while `engines.heic.enabled` is off (as before by default).
+- The review page shows HEIC sources as a download, not inline.
+- `ConfiguredTenantPolicy` extends the new `AbstractTenantPolicy` and takes the auto-approval tenants as a second
+  argument; `TenantPolicyInterface` documents `autoApproval()` as an optional method (unchanged signature).
 - Card statement movements put the merchant in the movement query row's `description` column.
 - `ExtractionStoreInterface::latestOfFile()` (the earlier upload of the same file) returns the first part of a split
   file only. Host stores must implement the new `splitGroup()` and keep the new `split_group` / `split_part` fields.

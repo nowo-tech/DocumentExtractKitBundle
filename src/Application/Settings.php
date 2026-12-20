@@ -8,6 +8,7 @@ use DateInterval;
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AutoApprovalSettingsInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExportOptions;
 use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
@@ -46,6 +47,12 @@ final readonly class Settings
     /** Default accept confidence. */
     public const DEFAULT_ACCEPT = 0.85;
 
+    /** Lowest auto-approval threshold, enforced at build and on every runtime answer (Q-DX2-7). */
+    public const AUTO_APPROVAL_FLOOR = 0.9;
+
+    /** Default auto-approval threshold. */
+    public const DEFAULT_AUTO_APPROVAL = 0.98;
+
     /** Hours an idempotency key is honoured. */
     public const IDEMPOTENCY_HOURS = 24;
 
@@ -64,6 +71,8 @@ final readonly class Settings
      *                            (`engines.norma43.split_accounts`, Q-DX2-6); false keeps the first account only and
      *                            warns `ACCOUNTS_IGNORED`
      * @param int $maxAccounts most accounts of one file; a file with more fails with `too_many_accounts`
+     * @param float $autoApprovalMinConfidence `auto_approval.min_confidence`, the threshold when the settings provider
+     *                                         does not implement {@see AutoApprovalSettingsInterface}
      */
     public function __construct(
         private DocumentExtractKitConfigProviderInterface $provider,
@@ -77,6 +86,7 @@ final readonly class Settings
         private ?OpenAiCompatibleSettingsInterface $engineSettings = null,
         public bool $splitAccounts = true,
         public int $maxAccounts = 20,
+        private float $autoApprovalMinConfidence = self::DEFAULT_AUTO_APPROVAL,
     ) {
     }
 
@@ -175,6 +185,25 @@ final readonly class Settings
         }
 
         return is_finite($value) ? round(max(0.0, min(1.0, $value)), 3) : self::DEFAULT_ACCEPT;
+    }
+
+    /**
+     * The confidence an automatic approval needs for the tenant, clamped to 0.90..1 with 3 decimals; null when the
+     * settings provider fails or answers something that is not a finite number (auto-approval off for the document:
+     * fail closed). Asked from the provider when it implements {@see AutoApprovalSettingsInterface}.
+     */
+    public function autoApprovalMinConfidence(TenantId $tenant): ?float
+    {
+        $value = $this->autoApprovalMinConfidence;
+        if ($this->provider instanceof AutoApprovalSettingsInterface) {
+            try {
+                $value = $this->provider->autoApprovalMinConfidence($tenant);
+            } catch (Throwable) {
+                return null;
+            }
+        }
+
+        return is_finite($value) ? round(max(self::AUTO_APPROVAL_FLOOR, min(1.0, $value)), 3) : null;
     }
 
     /**

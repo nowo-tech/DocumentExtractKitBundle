@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Every attempt was used; the document will not be processed again.'
     review_expired: 'Nobody reviewed it in time; its file and data were purged.'
     too_many_accounts: 'The file holds more accounts than allowed; split it or ask the administrator to raise the limit.'
+    converter: 'This image format (HEIC / HEIF) cannot be converted on this server.'
+    image_too_large: 'The image is too large to convert.'
+    image_unreadable: 'The image could not be read.'
+    converter_failed: 'The image conversion failed.'
   issue:
     FIELD_MISSING: A required field is missing.
     TAX_ID_INVALID: The tax id is not valid.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "The BIC is not valid."
     AMOUNT_DUE_EXCEEDS_BALANCE: "The amount due is greater than the new balance."
     CUPS_INVALID: "The supply point code (CUPS) is not valid."
+    CARD_NUMBER_MASKED: 'A card number was masked; only its last four digits are kept.'
   field:
     invoice:
       kind: Kind
@@ -284,6 +289,10 @@ document_extract:
       save: Save corrections
       approve: Approve
       reject: Reject
+      automatic: 'Automatic approval'
+      automatic_until: 'Approved automatically; it can be reopened for review until %date%.'
+      automatic_final: 'Approved automatically.'
+      reopen: 'Reopen for review'
     export:
       json: 'Export %type% (JSON)'
     rows:

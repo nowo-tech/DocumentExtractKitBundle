@@ -16,6 +16,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AbstractTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractAuditSinkInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
@@ -46,6 +47,7 @@ use Symfony\Component\Clock\MockClock;
  */
 #[CoversClass(UuidV7IdGenerator::class)]
 #[CoversClass(ConfiguredTenantPolicy::class)]
+#[CoversClass(AbstractTenantPolicy::class)]
 #[CoversClass(PsrLogAuditSink::class)]
 #[CoversClass(OpenSubjectAccess::class)]
 #[CoversClass(NullPartyResolver::class)]
@@ -72,6 +74,30 @@ final class DefaultsTest extends TestCase
         self::assertTrue($policy->allowsRemote(new TenantId('0'), 'anthropic'), 'strict comparison');
         self::assertFalse($policy->allowsRemote(new TenantId('globex'), 'anthropic'));
         self::assertFalse((new ConfiguredTenantPolicy())->allowsRemote(new TenantId('acme'), 'anthropic'));
+    }
+
+    public function testAutoApprovalOnlyForTenantsListedForIt(): void
+    {
+        $policy = new ConfiguredTenantPolicy(['acme'], ['globex', '0']);
+
+        self::assertFalse($policy->autoApproval(new TenantId('acme'), 'bank_statement'), 'remote engines do not imply auto-approval');
+        self::assertTrue($policy->autoApproval(new TenantId('globex'), 'bank_statement'));
+        self::assertTrue($policy->autoApproval(new TenantId('0'), 'bank_statement'));
+        self::assertFalse($policy->autoApproval(new TenantId('00'), 'bank_statement'), 'strict comparison');
+        self::assertFalse((new ConfiguredTenantPolicy())->autoApproval(new TenantId('acme'), 'bank_statement'));
+    }
+
+    public function testAHostPolicyExtendingTheBaseNeverAutoApproves(): void
+    {
+        $policy = new class extends AbstractTenantPolicy {
+            public function allowsRemote(TenantId $tenant, string $engine): bool
+            {
+                return true;
+            }
+        };
+
+        self::assertTrue($policy->allowsRemote(new TenantId('acme'), 'anthropic'));
+        self::assertFalse($policy->autoApproval(new TenantId('acme'), 'bank_statement'));
     }
 
     public function testAuditSinkLogsTheEntryContextAtTheConfiguredLevel(): void

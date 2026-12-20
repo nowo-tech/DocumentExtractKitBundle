@@ -6,18 +6,25 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Support;
 
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AutoApprovalSettingsInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use RuntimeException;
 
 use function array_key_exists;
 
 /**
- * {@see DocumentExtractKitConfigProviderInterface} with public values (per-tenant overrides of the API key and
- * model) and a switch that makes every method throw.
+ * {@see DocumentExtractKitConfigProviderInterface} and {@see AutoApprovalSettingsInterface} with public values
+ * (per-tenant overrides of the API key, model and auto-approval threshold) and a switch that makes every method throw.
  */
-final class FakeConfigProvider implements DocumentExtractKitConfigProviderInterface
+final class FakeConfigProvider implements DocumentExtractKitConfigProviderInterface, AutoApprovalSettingsInterface
 {
     public bool $fail = false;
+
+    /** Lowest confidence of an automatic approval. */
+    public float $autoApprovalMinConfidence = 0.98;
+
+    /** @var array<string, float> tenant => auto-approval threshold */
+    public array $autoApprovalThresholds = [];
 
     /** @var array<string, string|null> tenant => API key */
     public array $apiKeys = [];
@@ -126,6 +133,13 @@ final class FakeConfigProvider implements DocumentExtractKitConfigProviderInterf
         $this->check();
 
         return array_key_exists($tenant->value, $this->apiKeys) ? $this->apiKeys[$tenant->value] : $this->anthropicApiKey;
+    }
+
+    public function autoApprovalMinConfidence(TenantId $tenant): float
+    {
+        $this->check();
+
+        return $this->autoApprovalThresholds[$tenant->value] ?? $this->autoApprovalMinConfidence;
     }
 
     private function check(): void

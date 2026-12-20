@@ -5,12 +5,19 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Database;
 
 use Doctrine\DBAL\Connection;
+use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionChanges;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalWriteRunner;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestDatabase;
+use Nowo\DocumentExtractKitBundle\Tests\Support\AutoApprovalTenantPolicy;
+use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingAuditSink;
+use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingEventDispatcher;
+use Nowo\DocumentExtractKitBundle\Tests\Support\SequentialIdGenerator;
 use Nowo\TransactionContract\ConcurrencyConflict;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
@@ -53,6 +60,33 @@ final class ConcurrencyTest extends DatabaseTestCase
         self::assertFalse($second->update(ExtractionChanges::apply($seenB, ['status' => ExtractionStatus::Rejected], $this->clock->now()), $seenB->version));
 
         self::assertSame(ExtractionStatus::Approved, $second->find(self::id(1))?->status);
+    }
+
+    #[Test]
+    public function anAutomaticApprovalLosesToAReviewerOnAnotherConnection(): void
+    {
+        $this->store->insert(self::extraction(1, ExtractionStatus::PendingReview, extra: ['engine' => 'norma43', 'confidence' => 0.6, 'fieldConfidence' => ['total' => 1.0], 'payload' => ['total' => '10.00'], 'version' => 3]));
+        $reviewer = $this->storeOn($this->other);
+        $seen     = $reviewer->find(self::id(1));
+        self::assertNotNull($seen);
+        self::assertTrue($reviewer->update(ExtractionChanges::apply($seen, ['status' => ExtractionStatus::Rejected, 'reviewedBy' => new ActorId('bob')], $this->clock->now()), 3));
+
+        $policy = new AutoApprovalTenantPolicy(['default']);
+        $auto   = new AutoApproval($policy, self::settings(), $this->store, new SequentialIdGenerator(), new RecordingEventDispatcher(), new Auditor(new RecordingAuditSink()), $this->clock, true, ['receipt']);
+        $stale  = self::extraction(1, ExtractionStatus::PendingReview, extra: ['engine' => 'norma43', 'confidence' => 0.6, 'fieldConfidence' => ['total' => 1.0], 'payload' => ['total' => '10.00'], 'version' => 3]);
+        $result = $this->writer($this->connection)->write(static fn (): array => $auto->approve([$stale]));
+
+        self::assertSame([], $result, 'the approval is conditional on the version it saw');
+        $stored = $this->store->find(self::id(1));
+        self::assertSame([ExtractionStatus::Rejected, false, 'bob'], [$stored?->status, $stored?->decidedAutomatically, $stored?->reviewedBy?->value]);
+
+        $this->store->insert(self::extraction(2, ExtractionStatus::PendingReview, extra: ['engine' => 'norma43', 'confidence' => 0.6, 'fieldConfidence' => ['total' => 1.0], 'payload' => ['total' => '10.00']]));
+        $fresh = $this->store->find(self::id(2));
+        self::assertNotNull($fresh);
+        self::assertCount(1, $this->writer($this->connection)->write(static fn (): array => $auto->approve([$fresh])));
+        $approved = $reviewer->find(self::id(2));
+        self::assertSame([ExtractionStatus::Approved, true, 'system:auto-approval'], [$approved?->status, $approved?->decidedAutomatically, $approved?->reviewedBy?->value]);
+        self::assertEquals(self::at('2026-11-27 10:00:00'), $approved?->reopenUntil);
     }
 
     #[Test]

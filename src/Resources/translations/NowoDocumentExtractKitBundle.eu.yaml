@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Saiakera guztiak erabili dira; dokumentua ez da berriro prozesatuko.'
     review_expired: 'Inork ez zuen garaiz berrikusi; fitxategia eta datuak garbitu dira.'
     too_many_accounts: 'Fitxategiak baimendutakoak baino kontu gehiago ditu; zatitu ezazu edo eskatu administratzaileari muga handitzeko.'
+    converter: 'Irudi-formatu hau (HEIC / HEIF) ezin da zerbitzari honetan bihurtu.'
+    image_too_large: 'Irudia handiegia da bihurtzeko.'
+    image_unreadable: 'Ezin izan da irudia irakurri.'
+    converter_failed: 'Irudiaren bihurketak huts egin du.'
   issue:
     FIELD_MISSING: Derrigorrezko eremu bat falta da.
     TAX_ID_INVALID: IFZ ez da baliozkoa.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "BIC kodea ez da baliozkoa."
     AMOUNT_DUE_EXCEEDS_BALANCE: "Ordaintzeko zenbatekoa saldo berria baino handiagoa da."
     CUPS_INVALID: "Hornidura-puntuaren kodea (CUPS) ez da baliozkoa."
+    CARD_NUMBER_MASKED: 'Txartel-zenbaki bat ezkutatu da; azken lau zifrak bakarrik gordetzen dira.'
   field:
     invoice:
       kind: Mota
@@ -331,6 +336,10 @@ document_extract:
       save: Gorde zuzenketak
       approve: Onartu
       reject: Baztertu
+      automatic: 'Onarpen automatikoa'
+      automatic_until: 'Automatikoki onartua; berrikusteko berriro ireki daiteke %date% arte.'
+      automatic_final: 'Automatikoki onartua.'
+      reopen: 'Berriro ireki berrikusteko'
     export:
       json: Esportatu %type% (JSON)
     rows:

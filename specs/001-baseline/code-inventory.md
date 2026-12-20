@@ -2,12 +2,13 @@
 
 Every production file under `src/` mapped to the functional requirements of [spec.md](spec.md). Keep it in step with `src/` in every pull request (files added, moved or removed).
 
-**Last audited:** 2026-12-17 (after 0.1.1, the deferred upload modal, and the full REQ audit of 2026-12-17).
+**Last audited:** 2026-12-20 (0.2.0 slices S6 auto-approval and S7 HEIC conversion added; earlier: the full REQ audit of 2026-12-17).
 
 | File (under `src/`) | Requirements |
 |---|---|
 | `Application/ApiDocumentPresenter.php` | FR-API-001 |
 | `Application/Auditor.php` | FR-AUDIT-001 |
+| `Application/AutoApproval.php` | FR-AUTO-001 |
 | `Application/Claim.php` | FR-PIPE-001 |
 | `Application/ClaimLostException.php` | FR-PIPE-001 |
 | `Application/DocumentTypeRegistry.php` | FR-TYPE-001 |
@@ -52,6 +53,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/UtilityBill.php` | FR-TYPE-001 |
 | `Domain/Event/DocumentApproved.php` | FR-EVT-001 |
 | `Domain/Event/DocumentCorrected.php` | FR-EVT-001, FR-REVIEW-001 |
+| `Domain/Event/DocumentReopened.php` | FR-EVT-001, FR-AUTO-001 |
 | `Domain/Event/DocumentErased.php` | FR-EVT-001 |
 | `Domain/Event/DocumentExtracted.php` | FR-EVT-001 |
 | `Domain/Event/DocumentRejected.php` | FR-EVT-001 |
@@ -82,8 +84,10 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Model/SourceFile.php` | FR-TENANT-001 |
 | `Domain/Model/SubjectRef.php` | FR-SUBJ-001 |
 | `Domain/Model/TenantId.php` | FR-TENANT-001 |
+| `Domain/Port/AbstractTenantPolicy.php` | FR-AUTO-001, FR-ENGINE-001 |
 | `Domain/Port/AccessCheckerInterface.php` | FR-ACCESS-001 |
 | `Domain/Port/ActorResolverInterface.php` | FR-ENGINE-001 |
+| `Domain/Port/AutoApprovalSettingsInterface.php` | FR-AUTO-001, FR-SET-001 |
 | `Domain/Port/BudgetDecision.php` | FR-BUDGET-001 |
 | `Domain/Port/BudgetRequest.php` | FR-BUDGET-001 |
 | `Domain/Port/DocumentAction.php` | FR-ACCESS-001 |
@@ -98,6 +102,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/ExtractionReaderInterface.php` | FR-READ-001 |
 | `Domain/Port/ExtractionStoreInterface.php` | FR-ENGINE-001 |
 | `Domain/Port/IdGeneratorInterface.php` | FR-ENGINE-001 |
+| `Domain/Port/ImageConverterInterface.php` | FR-ENGINE-006 |
 | `Domain/Port/MalwareScannerInterface.php` | FR-SCAN-001 |
 | `Domain/Port/OpenAiCompatibleSettingsInterface.php` | FR-ENGINE-005, FR-SET-001 |
 | `Domain/Port/PartyResolverInterface.php` | FR-PARTY-001 |
@@ -154,6 +159,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Engine/Camt053Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/CsvMapping.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/CsvStatementParser.php` | FR-ENGINE-002 |
+| `Infrastructure/Engine/HeifConverter.php` | FR-ENGINE-006 |
 | `Infrastructure/Engine/Norma43Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/OfxParser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/PdfInfoInspector.php` | FR-INTAKE-001, FR-ENGINE-003 |

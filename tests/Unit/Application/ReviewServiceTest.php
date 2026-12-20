@@ -13,6 +13,7 @@ use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentCorrected;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentReopened;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\InvalidReviewDataException;
@@ -387,6 +388,83 @@ final class ReviewServiceTest extends TestCase
             return;
         }
         self::fail('Expected ' . $class . '.');
+    }
+
+    public function testReopensAnAutomaticApprovalWithinTheWindow(): void
+    {
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::Approved, version: 4, subjects: [new SubjectRef('client', '7')], reviewedBy: 'system:auto-approval', reviewedAt: new DateTimeImmutable('2026-01-05 08:00:00'), sourcePurgeAfter: new DateTimeImmutable('2026-02-04 08:00:00'), decidedAutomatically: true, reopenUntil: new DateTimeImmutable('2026-01-08 08:00:00')));
+
+        $next = $this->service()->reopen($this->tenant, SequentialIdGenerator::id(1), 4, $this->bob);
+
+        self::assertSame([ExtractionStatus::PendingReview, 5, false], [$next->status, $next->version, $next->decidedAutomatically]);
+        self::assertNull($next->reviewedBy);
+        self::assertNull($next->reviewedAt);
+        self::assertNull($next->reopenUntil);
+        self::assertEquals(new DateTimeImmutable('2026-07-04 09:00:00'), $next->sourcePurgeAfter, 'back on the pending-review retention');
+        self::assertEquals($next->sourcePurgeAfter, $next->dataPurgeAfter);
+        self::assertSame($next, $this->store->get(SequentialIdGenerator::id(1)));
+        self::assertSame(['reopen:allowed'], $this->audit->summary());
+        self::assertSame(['approved_version' => 4], $this->audit->entries[0]->context);
+        self::assertSame('bob', $this->audit->entries[0]->actor->value);
+        $event = $this->events->events[0];
+        self::assertInstanceOf(DocumentReopened::class, $event);
+        self::assertMatchesRegularExpression(self::UUID_V7, $event->eventId);
+        self::assertSame([5, 4, 'fake', 'bob', 'acme'], [$event->extractionVersion, $event->approvedVersion, $event->documentType, $event->actor->value, $event->tenant->value]);
+        self::assertEquals([new SubjectRef('client', '7')], $event->subjects);
+    }
+
+    /**
+     * @return iterable<string, array{Extraction}>
+     */
+    public static function notReopenable(): iterable
+    {
+        $until = new DateTimeImmutable('2026-01-08 08:00:00');
+        yield 'a person approved it' => [Extractions::make(1, status: ExtractionStatus::Approved, version: 4, reviewedBy: 'carol', reopenUntil: $until)];
+        yield 'no window (reopen_hours 0)' => [Extractions::make(1, status: ExtractionStatus::Approved, version: 4, decidedAutomatically: true)];
+        yield 'the window closed' => [Extractions::make(1, status: ExtractionStatus::Approved, version: 4, decidedAutomatically: true, reopenUntil: new DateTimeImmutable('2026-01-05 09:00:00'))];
+        yield 'the data was purged' => [Extractions::make(1, status: ExtractionStatus::Approved, version: 4, dataPurgedAt: new DateTimeImmutable('2026-01-05 08:00:00'), decidedAutomatically: true, reopenUntil: $until)];
+        yield 'not approved' => [Extractions::make(1, status: ExtractionStatus::Rejected, version: 4, decidedAutomatically: true, reopenUntil: $until)];
+    }
+
+    #[DataProvider('notReopenable')]
+    public function testOnlyAnAutomaticApprovalInItsWindowReopensAndARefusalIsAudited(Extraction $doc): void
+    {
+        $this->store->put($doc);
+
+        try {
+            $this->service()->reopen($this->tenant, SequentialIdGenerator::id(1), 4, $this->bob);
+            self::fail('Expected a refusal.');
+        } catch (InvalidReviewDataException $e) {
+            self::assertSame(['status'], $e->fields);
+        }
+        self::assertSame(['reopen:denied'], $this->audit->summary());
+        self::assertSame('not_reopenable', $this->audit->entries[0]->reason);
+        self::assertSame([], $this->events->events);
+        self::assertSame(4, $this->store->get(SequentialIdGenerator::id(1))?->version);
+    }
+
+    public function testReopenChecksTheTenantAndTheVersion(): void
+    {
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::Approved, version: 4, decidedAutomatically: true, reopenUntil: new DateTimeImmutable('2026-01-08 08:00:00')));
+
+        try {
+            $this->service()->reopen(new TenantId('globex'), SequentialIdGenerator::id(1), 4, $this->bob);
+            self::fail('Another tenant cannot see it.');
+        } catch (ExtractionNotFoundException) {
+        }
+        try {
+            $this->service()->reopen($this->tenant, SequentialIdGenerator::id(1), 3, $this->bob);
+            self::fail('A stale version is refused.');
+        } catch (StaleExtractionException) {
+        }
+        $this->store->updateOutcomes = [false];
+        try {
+            $this->service()->reopen($this->tenant, SequentialIdGenerator::id(1), 4, $this->bob);
+            self::fail('A lost write is stale.');
+        } catch (StaleExtractionException) {
+        }
+        self::assertSame([], $this->audit->entries);
+        self::assertSame(ExtractionStatus::Approved, $this->store->get(SequentialIdGenerator::id(1))?->status);
     }
 
     /**

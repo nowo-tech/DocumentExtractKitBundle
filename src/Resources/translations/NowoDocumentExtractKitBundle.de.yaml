@@ -55,6 +55,10 @@ document_extract:
     attempts: 'Alle Versuche sind aufgebraucht; das Dokument wird nicht erneut verarbeitet.'
     review_expired: 'Niemand hat sie rechtzeitig geprüft; Datei und Daten wurden gelöscht.'
     too_many_accounts: 'Die Datei enthält mehr Konten als erlaubt; teilen Sie sie auf oder bitten Sie die Administration, das Limit zu erhöhen.'
+    converter: 'Dieses Bildformat (HEIC / HEIF) kann auf diesem Server nicht umgewandelt werden.'
+    image_too_large: 'Das Bild ist zu groß für die Umwandlung.'
+    image_unreadable: 'Das Bild konnte nicht gelesen werden.'
+    converter_failed: 'Die Umwandlung des Bildes ist fehlgeschlagen.'
   issue:
     FIELD_MISSING: Ein Pflichtfeld fehlt.
     TAX_ID_INVALID: Die Steuernummer ist ungültig.
@@ -82,6 +86,7 @@ document_extract:
     BIC_INVALID: "Die BIC ist ungültig."
     AMOUNT_DUE_EXCEEDS_BALANCE: "Der fällige Betrag ist höher als der neue Saldo."
     CUPS_INVALID: "Der Code der Lieferstelle (CUPS) ist ungültig."
+    CARD_NUMBER_MASKED: 'Eine Kartennummer wurde maskiert; nur die letzten vier Ziffern bleiben erhalten.'
   field:
     invoice:
       kind: Art
@@ -331,6 +336,10 @@ document_extract:
       save: Korrekturen speichern
       approve: Freigeben
       reject: Ablehnen
+      automatic: 'Automatische Freigabe'
+      automatic_until: 'Automatisch freigegeben; kann bis %date% zur Prüfung wieder geöffnet werden.'
+      automatic_final: 'Automatisch freigegeben.'
+      reopen: 'Zur Prüfung wieder öffnen'
     export:
       json: '%type% exportieren (JSON)'
     rows:

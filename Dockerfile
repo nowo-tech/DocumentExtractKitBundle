@@ -8,6 +8,9 @@ RUN apk add --no-cache \
     libzip-dev \
     libpq
 
+# heif-info / heif-convert (libheif) and prlimit: the real HEIC conversion test (engines.heic, HeifConverterRealTest)
+RUN apk add --no-cache libheif-tools util-linux-misc
+
 # pdo_mysql / pdo_pgsql: Database suite on the MySQL, MariaDB and PostgreSQL services (make test-with-db, REQ-TEST-005)
 RUN apk add --no-cache --virtual .pg-build postgresql-dev \
     && docker-php-ext-install -j2 zip pdo_mysql pdo_pgsql \

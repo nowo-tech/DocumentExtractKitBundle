@@ -44,6 +44,9 @@ final readonly class Extraction
      *                                    with several accounts, Q-DX2-6): every sibling, the first included, carries
      *                                    its id; null for a file read as one document
      * @param int|null $splitPart the position of this document in its file, 1 for the first; null when not split
+     * @param bool $decidedAutomatically whether the decision was the fenced auto-approval (Q-DX2-7), not a person
+     * @param DateTimeImmutable|null $reopenUntil until when an automatic approval may be reopened (Q-DX2-8); null for
+     *                                            manual decisions and when reopening is off
      */
     public function __construct(
         public DocumentId $id,
@@ -82,7 +85,18 @@ final readonly class Extraction
         public ?string $requestFingerprint = null,
         public ?DocumentId $splitGroup = null,
         public ?int $splitPart = null,
+        public bool $decidedAutomatically = false,
+        public ?DateTimeImmutable $reopenUntil = null,
     ) {
+    }
+
+    /**
+     * Whether an automatic approval may still be reopened at `$now` (approved automatically, inside the window, data
+     * not purged). Manual decisions are final.
+     */
+    public function isReopenable(DateTimeImmutable $now): bool
+    {
+        return $this->status === ExtractionStatus::Approved && $this->decidedAutomatically && $this->reopenUntil instanceof DateTimeImmutable && $now < $this->reopenUntil && !$this->isDataPurged();
     }
 
     /**

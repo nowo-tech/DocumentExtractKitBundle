@@ -24,12 +24,14 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 - **Local vision LLM** over an OpenAI-compatible endpoint (for example a self-hosted model), behind an outbound URL
   guard (the private-address switch env-only; on the branch for 0.2.0:
   [CONFIGURATION.md](CONFIGURATION.md#local-vision-model-engine)).
-- **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default).
+- **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default; on
+  the branch for 0.2.0, with a reopen window: [CONFIGURATION.md](CONFIGURATION.md#auto-approval)).
 - **More document types**: transfer / SEPA receipt, card statement, utility bill (on the branch for 0.2.0, with card
   number masking in every type), purchase order and delivery note (with a three-way match against the invoice).
 - **Corrections of lines and movements** in the review UI (0.1 corrects scalar fields only).
 - **Norma 43 files with several accounts** (on the branch for 0.2.0: one extraction per account).
-- HEIC / HEIF conversion before OCR.
+- HEIC / HEIF conversion before OCR (on the branch for 0.2.0, opt-in, external libheif under prlimit:
+  [CONFIGURATION.md](CONFIGURATION.md#heic--heif-conversion)).
 
 ## 0.3.0
 

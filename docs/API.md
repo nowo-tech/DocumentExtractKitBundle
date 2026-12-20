@@ -19,6 +19,7 @@ that). The machine-readable contract is [openapi/v1.yaml](openapi/v1.yaml) (Open
   - [Read the result](#read-the-result)
   - [Correct fields and rows](#correct-fields-and-rows)
   - [Approve or reject](#approve-or-reject)
+  - [Reopen an automatic approval](#reopen-an-automatic-approval)
   - [Link or unlink a host record](#link-or-unlink-a-host-record)
 - [A full review from a script](#a-full-review-from-a-script)
 - [Worker mode](#worker-mode)
@@ -45,7 +46,7 @@ nowo_document_extract_kit_api:
 
 The API needs SecurityBundle (unless `security.allow_unauthenticated`, demos only). It reuses `security.*` (roles or
 your access checker), `tenant.*`, `subject_access`, `intake.*` and `audit.*`: nothing is configured twice. The routes
-are named `nowo_document_extract_kit_api_<list|create|show|patch|result|approve|reject|link|unlink>` and are stateless
+are named `nowo_document_extract_kit_api_<list|create|show|patch|result|approve|reject|reopen|link|unlink>` and are stateless
 (`_stateless`).
 
 The container parameter `nowo_document_extract_kit.api_prefix` holds the full path (`/api/document-extract/v1`), so
@@ -229,6 +230,8 @@ Pass `next_cursor` as `cursor` for the next page; `null` means the end. The curs
     "duplicate_of": null,
     "split_group": null,
     "split_part": null,
+    "decided_automatically": false,
+    "reopen_until": null,
     "data_purged": false,
     "created_at": "2026-12-20T09:00:00+00:00",
     "updated_at": "2026-12-20T09:00:41+00:00",
@@ -238,7 +241,9 @@ Pass `next_cursor` as `cursor` for the next page; `null` means the end. The curs
 
 `duplicate_of` names an earlier extraction of the same file only when you may view it. A Norma 43 file with several
 accounts gives one document per account: they share `split_group` (the first part's id) and number themselves with
-`split_part` (1, 2, …); the other parts are listed with `GET /documents` (each is `pending_review` from the start). `ETag: "v3"` comes with it.
+`split_part` (1, 2, …); the other parts are listed with `GET /documents` (each is `pending_review` from the start).
+`decided_automatically` is true for an approval made by `auto_approval`; `reopen_until` is the end of its reopen window
+(null when it cannot be reopened). `ETag: "v3"` comes with it.
 
 ### Read the result
 
@@ -307,6 +312,17 @@ curl -sS -X POST "$API/documents/$ID/reject"  -H "Authorization: Bearer $TOKEN" 
 
 `200` with the decided status and `ETag: "v5"`; `DocumentApproved` / `DocumentRejected` follow the commit. A decided
 document answers `409 DOCX_003`.
+
+### Reopen an automatic approval
+
+```bash
+curl -sS -X POST "$API/documents/$ID/reopen" -H "Authorization: Bearer $TOKEN" -H 'If-Match: "v4"'
+```
+
+Only an approval made by `auto_approval` and only before its `reopen_until` (`auto_approval.reopen_hours`, default 72):
+the document goes back to `pending_review` (`200`, new `ETag`), the reopen is audited and `DocumentReopened` follows
+the commit. Access `approve`. A manual decision, a closed window or another status answers `422 DOCX_004` (audited as
+a denied `reopen`); another version answers `409 DOCX_003`.
 
 ### Link or unlink a host record
 

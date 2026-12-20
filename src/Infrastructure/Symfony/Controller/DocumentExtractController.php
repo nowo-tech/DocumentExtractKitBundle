@@ -53,6 +53,8 @@ use Nowo\UiKitBundle\View\Label;
 use Nowo\UiKitBundle\View\ListPage;
 use Nowo\UiKitBundle\View\PageHeader;
 use Nowo\UiKitBundle\View\ShowPage;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormInterface;
@@ -134,6 +136,7 @@ final readonly class DocumentExtractController
         private Auditor $audit,
         private RemoteDialogResponder $dialog,
         private ?TranslatorInterface $translator = null,
+        private ClockInterface $clock = new NativeClock(),
     ) {
     }
 
@@ -370,6 +373,28 @@ final readonly class DocumentExtractController
     public function reject(Request $request, string $id): Response
     {
         return $this->decide($request, $id, false);
+    }
+
+    /**
+     * `POST <prefix>/{id}/reopen`: reopen an automatic approval within its window (Q-DX2-8); access `approve`.
+     */
+    public function reopen(Request $request, string $id): Response
+    {
+        return $this->handle(function () use ($request, $id): Response {
+            [$actor, $tenant] = $this->guard->enter(DocumentAction::Approve);
+            $extraction       = $this->queries->get($tenant, self::id($id));
+            $this->guard->document($actor, $tenant, DocumentAction::Approve, $extraction);
+            $form = $this->forms->createNamed('document_extract_decision', DecisionType::class);
+            $form->handleRequest($request);
+            if (!$form->isSubmitted() || !$form->isValid()) {
+                return $this->showPage($extraction, $actor, $tenant, null, Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            /** @var array<string, mixed> $data */
+            $data = $form->getData();
+            $this->review->reopen($tenant, $extraction->id, self::version($data), $actor);
+
+            return new Response('', Response::HTTP_SEE_OTHER, ['Location' => $this->url('show', ['id' => $extraction->id->value])]);
+        });
     }
 
     /**
@@ -610,6 +635,11 @@ final readonly class DocumentExtractController
                 $items[] = new DetailItem($this->label('document_extract.ui.show.matched', ['%role%' => $this->trans('document_extract.role.' . $role)]), implode(' · ', $labels), attributes: ['data-testid' => 'document-extract-match-' . $role]);
             }
         }
+        if ($extraction->decidedAutomatically) {
+            $items[] = new DetailItem($this->label('document_extract.ui.show.automatic'), $extraction->reopenUntil instanceof DateTimeImmutable
+                ? $this->trans('document_extract.ui.show.automatic_until', ['%date%' => $extraction->reopenUntil->format('Y-m-d H:i')])
+                : $this->trans('document_extract.ui.show.automatic_final'), badge: 'info', attributes: ['data-testid' => 'document-extract-automatic']);
+        }
         if ($extraction->remoteSkipped !== null) {
             // A neutral note: the local result is shown, a capped remote engine was not called.
             $items[] = new DetailItem($this->label('document_extract.ui.show.remote'), $extraction->remoteRetryAfter instanceof DateTimeImmutable
@@ -653,6 +683,9 @@ final readonly class DocumentExtractController
                 $decisions[$decision] = $this->forms->createNamed('document_extract_decision', DecisionType::class, ['version' => (string) $extraction->version], ['action' => $this->url($decision, ['id' => $extraction->id->value])])->createView();
             }
         }
+        if ($extraction->isReopenable($this->clock->now()) && $this->guard->may($actor, $tenant, DocumentAction::Approve, $extraction)) {
+            $decisions['reopen'] = $this->forms->createNamed('document_extract_decision', DecisionType::class, ['version' => (string) $extraction->version], ['action' => $this->url('reopen', ['id' => $extraction->id->value])])->createView();
+        }
 
         $collections = $this->collections($extraction);
         $inRows      = $collections === [] ? null : '/\A(?:' . implode('|', array_map(static fn (string $c): string => preg_quote($c, '/'), array_keys($collections))) . ')\.\d+(?:\.|\z)/';
@@ -681,12 +714,13 @@ final readonly class DocumentExtractController
         );
 
         return $this->render('@NowoDocumentExtractKitBundle/show.html.twig', [
-            'page'         => $page,
-            'extraction'   => $extraction,
-            'issues'       => array_map(fn (Issue $issue): array => ['code' => $issue->code, 'field' => $issue->field, 'error' => $issue->severity === Severity::Error, 'message' => $this->trans('document_extract.issue.' . $issue->code)], $extraction->issues),
-            'fields'       => $rows,
-            'preview'      => $extraction->isSourcePurged() ? null : $this->url('source', ['id' => $extraction->id->value]),
-            'preview_kind' => str_starts_with($extraction->source->mediaType, 'image/') ? 'image' : ($extraction->source->mediaType === 'application/pdf' ? 'pdf' : 'download'),
+            'page'       => $page,
+            'extraction' => $extraction,
+            'issues'     => array_map(fn (Issue $issue): array => ['code' => $issue->code, 'field' => $issue->field, 'error' => $issue->severity === Severity::Error, 'message' => $this->trans('document_extract.issue.' . $issue->code)], $extraction->issues),
+            'fields'     => $rows,
+            'preview'    => $extraction->isSourcePurged() ? null : $this->url('source', ['id' => $extraction->id->value]),
+            // HEIC / HEIF (converted for the engines only) is not shown by browsers: it is a download.
+            'preview_kind' => in_array($extraction->source->mediaType, self::INLINE, true) ? (str_starts_with($extraction->source->mediaType, 'image/') ? 'image' : 'pdf') : 'download',
             'review_form'  => $review,
             'row_tables'   => $tables,
             'row_dialog'   => $canReview && $tables !== [] ? self::ROW_DIALOG : null,

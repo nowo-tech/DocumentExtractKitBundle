@@ -142,7 +142,7 @@ in Application by REQ-ARCH-002. The list may only shrink.
 ```
 page / command / host handler ─▶ IntakeService::intake(IntakeRequest)
     document type known · idempotency key format · subjects ≤ max_subjects and SubjectAccess::canLink()
-    ─▶ size ≤ max_bytes · media type sniffed (HEIC refused) · pages ≤ max_pages · SHA-256
+    ─▶ size ≤ max_bytes · media type sniffed (HEIC refused unless engines.heic) · pages ≤ max_pages · SHA-256
     ─▶ same idempotency key within 24 h? return it · reusable duplicate? return it
     ─▶ MalwareScanner::scan()  (not Clean ⇒ refused)
     ─▶ SourceFileStore::put() ─▶ write unit { store->insert() } ─▶ audit ─▶ queue->enqueue(id)

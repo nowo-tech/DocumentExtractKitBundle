@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Api;
 
+use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Application\ApiDocumentPresenter;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
@@ -369,6 +371,39 @@ final class ApiTest extends ApiTestCase
         $this->send('PATCH', $path, server: ['CONTENT_TYPE' => 'application/json', 'HTTP_IF_MATCH' => '"v1"'], content: '{"fields":{"total":"' . str_repeat('9', DocumentExtractApiController::MAX_JSON_BYTES) . '"}}');
         $this->assertProblem(413, ApiProblem::TOO_LARGE);
         self::assertSame(1, $this->stored(1)?->version);
+    }
+
+    #[Test]
+    public function anAutomaticApprovalReopensWithinItsWindowOnly(): void
+    {
+        $this->api();
+        $automatic = ['version' => 2, 'reviewedBy' => new ActorId('system:auto-approval'), 'reviewedAt' => new DateTimeImmutable('2026-11-24 09:30:00'), 'decidedAutomatically' => true, 'reopenUntil' => new DateTimeImmutable('2026-11-27 09:30:00')];
+        $this->seed(1, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: $automatic);
+        $this->seed(2, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: ['version' => 2, 'reviewedBy' => new ActorId('admin')]);
+        $this->seed(3, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: $automatic);
+
+        $this->send('GET', '/documents/' . self::docId(1)->value);
+        self::assertTrue($this->data()['decided_automatically']);
+        self::assertSame('2026-11-27T09:30:00+00:00', $this->data()['reopen_until']);
+
+        $this->send('POST', '/documents/' . self::docId(1)->value . '/reopen');
+        $this->assertProblem(428, ApiProblem::PRECONDITION_REQUIRED);
+        $this->send('POST', '/documents/' . self::docId(1)->value . '/reopen', server: ['HTTP_IF_MATCH' => '"v1"']);
+        $this->assertProblem(409, 'DOCX_003');
+        $this->send('POST', '/documents/' . self::docId(3)->value . '/reopen', 'noapprove', server: ['HTTP_IF_MATCH' => '"v2"']);
+        $this->assertProblem(403, 'DOCX_008');
+        $this->send('POST', '/documents/' . self::docId(2)->value . '/reopen', server: ['HTTP_IF_MATCH' => '"v2"']);
+        $this->assertProblem(422, 'DOCX_004');
+        self::assertCount(1, $this->audit()->of(AuditEntry::REOPEN, AuditEntry::OUTCOME_DENIED));
+
+        $this->send('POST', '/documents/' . self::docId(1)->value . '/reopen', server: ['HTTP_IF_MATCH' => '"v2"']);
+        self::assertSame(200, $this->code(), $this->body());
+        self::assertSame('pending_review', $this->data()['status']);
+        self::assertFalse($this->data()['decided_automatically']);
+        self::assertNull($this->data()['reopen_until']);
+        self::assertNull($this->data()['reviewed_at']);
+        self::assertSame('"v3"', $this->header('ETag'));
+        self::assertCount(1, $this->audit()->of(AuditEntry::REOPEN, AuditEntry::OUTCOME_ALLOWED));
     }
 
     #[Test]
