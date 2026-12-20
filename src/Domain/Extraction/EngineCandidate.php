@@ -17,6 +17,10 @@ final readonly class EngineCandidate
      * @param float $defaultConfidence confidence of fields the engine gave no figure for
      * @param string|null $text the document text the engine read (text layer, OCR), for the next engines
      * @param float|null $textConfidence 0..1 confidence of that text (OCR mean word confidence), when known
+     * @param list<array<array-key, mixed>> $siblings raw fields of the further documents the same file holds (one per
+     *                                                further account of a multi-account bank file, in file order), with
+     *                                                the same confidences; the pipeline stores each as a sibling
+     *                                                extraction (added in 0.2.0)
      */
     public function __construct(
         public array $fields,
@@ -26,6 +30,7 @@ final readonly class EngineCandidate
         public EngineUsage $usage = new EngineUsage(),
         public ?string $text = null,
         public ?float $textConfidence = null,
+        public array $siblings = [],
     ) {
     }
 }

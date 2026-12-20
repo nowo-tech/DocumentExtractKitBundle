@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use LogicException;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
@@ -116,6 +117,13 @@ final class BundleWiringTest extends KernelTestCase
         self::assertFalse($settings->remoteEnabled);
         self::assertSame(20, $settings->maxPages(new TenantId('default')));
         self::assertSame(1800, $settings->processingLease);
+        self::assertTrue($settings->splitAccounts);
+        self::assertSame(20, $settings->maxAccounts);
+        $types = $this->service(DocumentTypeRegistry::class, DocumentTypeRegistry::class);
+        foreach (['invoice', 'receipt', 'bank_statement', 'transfer_receipt', 'card_statement', 'utility_bill'] as $type) {
+            self::assertNotNull($types->get($type), $type);
+        }
+        self::assertNotContains('supply_address', $types->get('utility_bill')?->csvTables()['header'] ?? []);
 
         // The routes import stays valid while the UI is off: no route.
         $router = $this->service('router', RouterInterface::class);
@@ -137,6 +145,7 @@ final class BundleWiringTest extends KernelTestCase
             'remote'            => ['enabled' => true, 'tenants' => ['acme'], 'daily_calls' => 5, 'max_pages' => 4],
             'engines'           => ['disabled' => ['tesseract'], 'csv' => ['mappings' => ['bank' => ['header' => 'Date,Amount', 'columns' => ['date' => 0, 'amount' => 1]]]]],
             'routing'           => ['prefer' => 'remote'],
+            'export'            => ['include_address' => true],
         ]);
 
         self::assertInstanceOf(HeaderTenantResolver::class, $container->get(TenantResolverInterface::class));
@@ -150,6 +159,7 @@ final class BundleWiringTest extends KernelTestCase
         self::assertSame(3, $settings->maxSubjects);
         self::assertTrue($settings->reuseDuplicates);
         self::assertSame(4, $settings->remoteMaxPages);
+        self::assertContains('supply_address', $this->service(DocumentTypeRegistry::class, DocumentTypeRegistry::class)->get('utility_bill')?->csvTables()['header'] ?? []);
         $policy = $this->service(TenantPolicyInterface::class, TenantPolicyInterface::class);
         self::assertTrue($policy->allowsRemote(new TenantId('acme'), 'anthropic'));
         self::assertFalse($policy->allowsRemote(new TenantId('other'), 'anthropic'));

@@ -20,7 +20,8 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
  * false.
  *
  * Metadata reads (maintenance and erasure: {@see self::dueForSourcePurge()}, {@see self::dueForDataPurge()},
- * {@see self::stalled()}, {@see self::byActor()}, {@see self::linkedTo()}, {@see self::metadataOf()}) never read
+ * {@see self::stalled()}, {@see self::byActor()}, {@see self::linkedTo()}, {@see self::metadataOf()},
+ * {@see self::splitGroup()}) never read
  * the extracted data: payload, issues, field confidences and party candidates come back empty and are never
  * decrypted, so a row whose data cannot be decrypted is still listed, purged, re-queued and erased instead of
  * stopping the run for every tenant. Such an extraction is only ever written back with {@see self::writeMetadata()},
@@ -38,7 +39,8 @@ interface ExtractionStoreInterface
     public function insert(Extraction $extraction): Extraction;
 
     /**
-     * The most recent extraction of the same file (SHA-256) and document type in the tenant, or null.
+     * The most recent extraction of the same file (SHA-256) and document type in the tenant, or null. Siblings of a
+     * split file (part 2 and later) are never returned: the first part stands for the file.
      */
     public function latestOfFile(TenantId $tenant, string $sha256, string $documentType): ?Extraction;
 
@@ -164,6 +166,14 @@ interface ExtractionStoreInterface
      * @return list<DocumentId>
      */
     public function idsOfTenant(TenantId $tenant, int $limit, ?DocumentId $after = null): array;
+
+    /**
+     * Every extraction of a split file in the tenant (`splitGroup` = `$group`, the first part included), in part
+     * order, metadata only; empty for another tenant's group. Added in 0.2.0.
+     *
+     * @return list<Extraction>
+     */
+    public function splitGroup(TenantId $tenant, DocumentId $group): array;
 
     /**
      * Deletes the extraction with its links and rows.

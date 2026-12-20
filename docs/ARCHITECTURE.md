@@ -21,12 +21,15 @@
 src/Domain/Model/           value objects: TenantId, ActorId, DocumentId, SubjectRef, Extraction, ExtractionStatus,
                             SourceFile, PartyMatch, ApprovedDocument, ExactText (identifier rules), ListCursor
                             (keyset position of the API list)
-src/Domain/Document/        typed documents: Invoice, InvoiceLine, TaxLine, Receipt, BankStatement, Movement, Party
+src/Domain/Document/        typed documents: Invoice, InvoiceLine, TaxLine, Receipt, BankStatement, Movement, Party,
+                            TransferReceipt, CardStatement, CardMovement, UtilityBill
 src/Domain/Type/            DocumentTypeInterface, AbstractDocumentType, ReceiptType, InvoiceType, BankStatementType,
+                            TransferReceiptType, CardStatementType, UtilityBillType,
                             Schema (JSON schema helpers)
 src/Domain/Extraction/      engine SPI values: ExtractionInput, EngineCandidate, EngineUsage, ExtractionResult,
                             AbstractDocumentExtractor (optional base for engines)
-src/Domain/Validation/      ValidationReport, Issue, Severity, TaxIdValidator, IbanValidator
+src/Domain/Validation/      ValidationReport, Issue, Severity, TaxIdValidator, IbanValidator, BicValidator,
+                            CupsValidator
 src/Domain/Port/            ports (below) and their value types: BudgetRequest, BudgetDecision, DocumentAction,
                             EngineKind, ExportOptions, ScanVerdict, PdfFacts
 src/Domain/Event/           after-commit events (ids, codes and figures only)

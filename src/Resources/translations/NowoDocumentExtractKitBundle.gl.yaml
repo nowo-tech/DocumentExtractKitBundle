@@ -20,11 +20,19 @@ document_extract:
     invoice: Factura
     receipt: Recibo
     bank_statement: Extracto bancario
+    transfer_receipt: "Xustificante de transferencia"
+    card_statement: "Extracto de tarxeta"
+    utility_bill: "Factura de subministración"
   role:
     issuer: Emisor
     recipient: Destinatario
     merchant: Comercio
     account: Titular da conta
+    ordering_party: "Ordenante"
+    beneficiary: "Beneficiario"
+    holder: "Titular da tarxeta"
+    supplier: "Provedor"
+    customer: "Cliente"
   reason:
     tax_id_exact: mesmo NIF
     iban_exact: mesmo IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: O motor non admite este tipo de ficheiro.
     attempts: 'Esgotáronse todos os intentos; o documento non se volverá procesar.'
     review_expired: 'Ninguén a revisou a tempo; purgáronse o seu ficheiro e os seus datos.'
+    too_many_accounts: 'O ficheiro contén máis contas das permitidas; divídao ou pida ao administrador que amplíe o límite.'
   issue:
     FIELD_MISSING: Falta un campo obrigatorio.
     TAX_ID_INVALID: O NIF non é válido.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: O período remata antes de comezar.
     MOVEMENT_OUT_OF_PERIOD: Un movemento queda fóra do período do extracto.
     NO_MOVEMENTS: O extracto non ten movementos.
+    ACCOUNTS_IGNORED: 'O ficheiro contén outras contas que non se leron (a división está desactivada).'
+    AMOUNT_NOT_POSITIVE: "O importe debe ser maior que cero."
+    DATE_IN_FUTURE: "A data é futura."
+    BIC_INVALID: "O BIC non é válido."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "O importe a pagar é maior que o novo saldo."
+    CUPS_INVALID: "O código de punto de subministración (CUPS) non é válido."
   field:
     invoice:
       kind: Tipo
@@ -149,6 +164,76 @@ document_extract:
           description: Descrición do movemento
           reference: Referencia do movemento
           balance: Saldo tras o movemento
+    transfer_receipt:
+      ordering_party:
+        name: "Nome do ordenante"
+        tax_id: "NIF do ordenante"
+        iban: "IBAN do ordenante"
+        email: "Correo electrónico do ordenante"
+        country: "País do ordenante"
+      beneficiary:
+        name: "Nome do beneficiario"
+        tax_id: "NIF do beneficiario"
+        iban: "IBAN do beneficiario"
+        email: "Correo electrónico do beneficiario"
+        country: "País do beneficiario"
+        bic: "BIC do beneficiario"
+      amount: "Importe"
+      currency: "Moeda"
+      execution_date: "Data de execución"
+      remittance_info: "Concepto"
+      end_to_end_id: "Referencia end-to-end"
+      scheme: "Esquema"
+    card_statement:
+      issuer: "Emisor da tarxeta"
+      card_last_four: "Últimos catro díxitos da tarxeta"
+      holder_name: "Titular da tarxeta"
+      currency: "Moeda"
+      period_start: "Inicio do período"
+      period_end: "Fin do período"
+      previous_balance: "Saldo anterior"
+      new_balance: "Novo saldo"
+      amount_due: "Importe a pagar"
+      payment_due_date: "Data de cargo"
+      movements:
+        '*':
+          date: "Data do movemento"
+          merchant: "Comercio"
+          amount: "Importe do movemento"
+          currency: "Moeda orixinal"
+          original_amount: "Importe orixinal"
+    utility_bill:
+      supplier:
+        name: "Nome do provedor"
+        tax_id: "NIF do provedor"
+        iban: "IBAN do provedor"
+        email: "Correo electrónico do provedor"
+        country: "País do provedor"
+      customer:
+        name: "Nome do cliente"
+        tax_id: "NIF do cliente"
+        iban: "IBAN do cliente"
+        email: "Correo electrónico do cliente"
+        country: "País do cliente"
+      number: "Número"
+      issue_date: "Data de emisión"
+      due_date: "Data de vencemento"
+      currency: "Moeda"
+      supply_address: "Enderezo de subministración"
+      supply_point_id: "Identificador do punto de subministración"
+      period_start: "Inicio do período"
+      period_end: "Fin do período"
+      consumption:
+        value: "Consumo"
+        unit: "Unidade de consumo"
+      subtotal: "Base impoñible"
+      tax_total: "Total de impostos"
+      total: "Total"
+      taxes:
+        '*':
+          rate: "Tipo impositivo"
+          base: "Base do imposto"
+          amount: "Cota do imposto"
   error:
     subject: O rexistro vinculado non é válido.
     DOCX_001: Rexeitouse a subida.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Subido
       duplicate: Duplicado
       duplicate_of: O mesmo ficheiro subiuse antes; abre o documento anterior.
+      split: 'Conta %part%'
+      split_open: 'Outra conta do mesmo ficheiro: ábraa.'
       remote: 'Motor remoto'
       remote_skipped: 'Omitiuse un motor remoto (%reason%); este resultado vén dun motor local.'
       remote_skipped_until: 'Motor remoto omitido (%reason%) ata %date%; este resultado vén dun motor local.'

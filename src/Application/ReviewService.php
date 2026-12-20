@@ -22,6 +22,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Nowo\DocumentExtractKitBundle\Domain\Type\AbstractDocumentType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Psr\Clock\ClockInterface;
@@ -98,7 +99,7 @@ final readonly class ReviewService
         if ($refused !== []) {
             throw new InvalidReviewDataException($refused);
         }
-        $normalised = $type->normalise($payload);
+        $normalised = PanMasker::payload($type->normalise($payload));
         $confidence = $current->fieldConfidence;
         foreach ($changes as $path => $value) {
             $confidence[$path] = 1.0;
@@ -338,7 +339,7 @@ final readonly class ReviewService
     {
         $payload              = $current->payload;
         $payload[$collection] = $rows;
-        $normalised           = $type->normalise($payload);
+        $normalised           = PanMasker::payload($type->normalise($payload));
         $report               = $type->validate($normalised, $confidence, 0.5);
         $next                 = ExtractionChanges::apply($current, [
             'payload'         => $normalised,

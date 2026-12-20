@@ -84,7 +84,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   an `%env(…)%` placeholder (a literal key would show in config dumps). The processing lease check counts the engine's
   timeout.
 
+- **New document types** (0.2.0 slice S4): `transfer_receipt` (ordering party, beneficiary with IBAN and BIC, amount,
+  currency, execution date, remittance information, end-to-end id, scheme; checks: party IBANs and tax ids, BIC,
+  amount above zero, execution date not in the future), `card_statement` (issuer, last four card digits, holder,
+  period, previous and new balance, amount due and payment due date, `movements` with date, merchant, amount, currency
+  and original amount; checks: previous balance + movements = new balance, amount due not above the new balance,
+  period order, movement dates in the period) and `utility_bill` (supplier, customer with the direct-debit IBAN,
+  number, issue and due dates, supply address, supply point id (CUPS), billing period, consumption, subtotal, taxes,
+  total; checks: CUPS control letters, party tax ids and IBANs, taxes and totals, due date and period order). Editable
+  lists: card statement `movements`, utility bill `taxes`. Each type gives the JSON schema and prompt the model engines
+  use and its CSV tables. New `Domain\Validation\BicValidator` and `CupsValidator`; issue codes
+  `AMOUNT_NOT_POSITIVE`, `DATE_IN_FUTURE`, `BIC_INVALID`, `AMOUNT_DUE_EXCEEDS_BALANCE`, `CUPS_INVALID`; translations
+  in the 10 locales. The OpenAPI contract describes their data (`TransferReceiptData`, `CardStatementData`,
+  `UtilityBillData`).
+- **Card number masking** (Q-DX2-11): new `Domain\Support\PanMasker`. Every Luhn-valid run of 13 to 19 digits
+  (spaces or dashes allowed between digits) in any field of any document type keeps its last four digits only, before
+  the data is stored, logged, exported, put in the query rows or handed to the next engine. Valid IBANs, decimals,
+  dates and identifiers such as `INV-…` are left alone. Corrections are masked too, and rows written before 0.2 are
+  masked when read.
+- **Norma 43 files with several accounts** (0.2.0 slice S5, Q-DX2-6): the parser reads every account. The first
+  account stays the uploaded document; each further account becomes a sibling extraction (`pending_review`, same
+  tenant, uploader, source file and subjects) written in the same write unit as the first one's result, so a run that
+  lost its lease adds none. New columns `document_extraction.split_group` (the first part's id) and `split_part`
+  (1, 2, …) with the unique key `document_extraction_split` (tenant, split group, part). A re-upload of the same
+  file points each part at the same part of the earlier upload. The source file is purged once no part needs it, an
+  erasure of one part erases the whole group and a subject export covers every part. The review page links to the
+  other accounts (`ui.show.split`); the API document carries `split_group` and `split_part`. `DocumentExtracted` gains
+  `splitGroup`. New `ExtractionStoreInterface::splitGroup()`, `ExtractionQueries::siblings()`,
+  `EngineCandidate::$siblings`, `ExtractionResult::$siblings`, `Settings::$splitAccounts` / `$maxAccounts`.
+- Configuration `engines.norma43.split_accounts` (default `true`; `false` keeps the first account and adds the warning
+  `ACCOUNTS_IGNORED`) and `engines.norma43.max_accounts` (1 to 200, default 20; more accounts fail the document with
+  `too_many_accounts`). Configuration `export.include_address` (default `false`): the utility bill supply address is
+  left out of CSV exports unless it is on (Q-DX2-12).
+
 ### Changed
+
+- Card statement movements put the merchant in the movement query row's `description` column.
+- `ExtractionStoreInterface::latestOfFile()` (the earlier upload of the same file) returns the first part of a split
+  file only. Host stores must implement the new `splitGroup()` and keep the new `split_group` / `split_part` fields.
 
 - The review page's *Extracted fields* table no longer lists the rows of editable lists (they are in their own tables);
   scalar corrections are unchanged.

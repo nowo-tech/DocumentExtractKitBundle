@@ -216,6 +216,8 @@ final class ApiTest extends ApiTestCase
         self::assertSame('pdf_text', $data['engine']);
         self::assertSame([['type' => 'customer', 'id' => '7', 'label' => 'Customer 7']], $data['subjects']);
         self::assertSame(self::docId(2)->value, $data['duplicate_of']);
+        self::assertNull($data['split_group']);
+        self::assertNull($data['split_part']);
         self::assertFalse($data['data_purged']);
         self::assertNull($data['reviewed_at']);
         self::assertSame('2026-11-24T09:03:00+00:00', $data['created_at']);
@@ -224,6 +226,10 @@ final class ApiTest extends ApiTestCase
         self::assertNull($this->data()['duplicate_of'], 'an earlier copy of another uploader is never revealed');
         $this->send('GET', '/documents/' . self::docId(5)->value);
         self::assertNull($this->data()['duplicate_of']);
+
+        $this->seed(6, payload: ReviewPagesTest::receipt(), extra: ['splitGroup' => self::docId(5), 'splitPart' => 2]);
+        $this->send('GET', '/documents/' . self::docId(6)->value);
+        self::assertSame([self::docId(5)->value, 2], [$this->data()['split_group'], $this->data()['split_part']]);
     }
 
     #[Test]

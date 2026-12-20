@@ -20,11 +20,19 @@ document_extract:
     invoice: Fattura
     receipt: Ricevuta
     bank_statement: Estratto conto
+    transfer_receipt: "Ricevuta di bonifico"
+    card_statement: "Estratto conto della carta"
+    utility_bill: "Bolletta"
   role:
     issuer: Emittente
     recipient: Destinatario
     merchant: Esercente
     account: Intestatario del conto
+    ordering_party: "Ordinante"
+    beneficiary: "Beneficiario"
+    holder: "Titolare della carta"
+    supplier: "Fornitore"
+    customer: "Cliente"
   reason:
     tax_id_exact: stesso codice fiscale
     iban_exact: stesso IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: Il motore non supporta questo tipo di file.
     attempts: 'Tutti i tentativi sono stati usati; il documento non verrà più elaborato.'
     review_expired: 'Nessuno l''ha revisionata in tempo; file e dati sono stati eliminati.'
+    too_many_accounts: 'Il file contiene più conti di quelli consentiti; dividilo o chiedi all''amministratore di aumentare il limite.'
   issue:
     FIELD_MISSING: Manca un campo obbligatorio.
     TAX_ID_INVALID: Il codice fiscale non è valido.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: Il periodo termina prima di iniziare.
     MOVEMENT_OUT_OF_PERIOD: Un movimento è al di fuori del periodo dell'estratto.
     NO_MOVEMENTS: L'estratto non contiene movimenti.
+    ACCOUNTS_IGNORED: 'Il file contiene altri conti che non sono stati letti (la suddivisione è disattivata).'
+    AMOUNT_NOT_POSITIVE: "L'importo deve essere maggiore di zero."
+    DATE_IN_FUTURE: "La data è nel futuro."
+    BIC_INVALID: "Il BIC non è valido."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "L'importo da pagare supera il nuovo saldo."
+    CUPS_INVALID: "Il codice del punto di fornitura (CUPS) non è valido."
   field:
     invoice:
       kind: Tipo
@@ -149,6 +164,76 @@ document_extract:
           description: Descrizione del movimento
           reference: Riferimento del movimento
           balance: Saldo dopo il movimento
+    transfer_receipt:
+      ordering_party:
+        name: "Nome dell'ordinante"
+        tax_id: "Codice fiscale dell'ordinante"
+        iban: "IBAN dell'ordinante"
+        email: "E-mail dell'ordinante"
+        country: "Paese dell'ordinante"
+      beneficiary:
+        name: "Nome del beneficiario"
+        tax_id: "Codice fiscale del beneficiario"
+        iban: "IBAN del beneficiario"
+        email: "E-mail del beneficiario"
+        country: "Paese del beneficiario"
+        bic: "BIC del beneficiario"
+      amount: "Importo"
+      currency: "Valuta"
+      execution_date: "Data di esecuzione"
+      remittance_info: "Causale"
+      end_to_end_id: "Riferimento end-to-end"
+      scheme: "Schema"
+    card_statement:
+      issuer: "Emittente della carta"
+      card_last_four: "Ultime quattro cifre della carta"
+      holder_name: "Titolare della carta"
+      currency: "Valuta"
+      period_start: "Inizio del periodo"
+      period_end: "Fine del periodo"
+      previous_balance: "Saldo precedente"
+      new_balance: "Nuovo saldo"
+      amount_due: "Importo da pagare"
+      payment_due_date: "Data di addebito"
+      movements:
+        '*':
+          date: "Data del movimento"
+          merchant: "Esercente"
+          amount: "Importo del movimento"
+          currency: "Valuta originale"
+          original_amount: "Importo originale"
+    utility_bill:
+      supplier:
+        name: "Nome del fornitore"
+        tax_id: "Codice fiscale del fornitore"
+        iban: "IBAN del fornitore"
+        email: "E-mail del fornitore"
+        country: "Paese del fornitore"
+      customer:
+        name: "Nome del cliente"
+        tax_id: "Codice fiscale del cliente"
+        iban: "IBAN del cliente"
+        email: "E-mail del cliente"
+        country: "Paese del cliente"
+      number: "Numero"
+      issue_date: "Data di emissione"
+      due_date: "Data di scadenza"
+      currency: "Valuta"
+      supply_address: "Indirizzo di fornitura"
+      supply_point_id: "Identificativo del punto di fornitura"
+      period_start: "Inizio del periodo"
+      period_end: "Fine del periodo"
+      consumption:
+        value: "Consumo"
+        unit: "Unità di consumo"
+      subtotal: "Imponibile"
+      tax_total: "Totale imposte"
+      total: "Totale"
+      taxes:
+        '*':
+          rate: "Aliquota"
+          base: "Base imponibile"
+          amount: "Importo imposta"
   error:
     subject: Il record collegato non è valido.
     DOCX_001: Il caricamento è stato rifiutato.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Caricato
       duplicate: Duplicato
       duplicate_of: Lo stesso file è stato caricato in precedenza; apri il documento precedente.
+      split: 'Conto %part%'
+      split_open: 'Un altro conto dello stesso file: aprilo.'
       remote: 'Motore remoto'
       remote_skipped: 'Un motore remoto è stato saltato (%reason%); questo risultato proviene da un motore locale.'
       remote_skipped_until: 'Motore remoto saltato (%reason%) fino al %date%; questo risultato proviene da un motore locale.'

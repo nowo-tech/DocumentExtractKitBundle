@@ -102,6 +102,17 @@ final class ExtractionQueriesTest extends TestCase
         $this->queries()->get(new TenantId('other'), $doc->id);
     }
 
+    public function testListsTheOtherDocumentsOfASplitFile(): void
+    {
+        $first = $this->store->put(Extractions::make(1, splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(2, splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(3, splitGroup: 1, splitPart: 3));
+        $alone = $this->store->put(Extractions::make(4));
+
+        self::assertSame([2, 3], array_map(static fn (Extraction $e): ?int => $e->splitPart, $this->queries()->siblings($first)));
+        self::assertSame([], $this->queries()->siblings($alone));
+    }
+
     public function testStreamsTheSource(): void
     {
         $doc = $this->store->put(Extractions::make(1));

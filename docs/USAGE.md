@@ -41,7 +41,7 @@
 | **Tenant** | Opaque `TenantId` the extraction belongs to (`default` in single-tenant applications) |
 | **Actor** | Opaque `ActorId` of the uploader or reviewer (a user identifier, `cli:<name>`) |
 | **Subject** | A record of **your** application the document belongs to (`SubjectRef(type, id)`: a company, an expense report…), stored by reference only |
-| **Document type** | `receipt`, `invoice`, `bank_statement` or yours: the JSON schema, normalisation, validation and CSV tables |
+| **Document type** | `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill` or yours: the JSON schema, normalisation, validation and CSV tables |
 | **Engine** | Something that reads a document: a parser, the PDF text layer, OCR, a remote AI provider, or yours |
 | **Status** | `queued` → `processing` → `pending_review` → `approved` / `rejected`; `deferred` (retry or budget), `failed` |
 
@@ -176,7 +176,15 @@ to a private scratch file and runs the engine cascade. The outcome is one of:
 | `pending_review` | An engine produced a result | — |
 | `deferred` | A transient failure (retried after `routing.retry_delay`) | `engine_unavailable`, `source_unreadable` |
 | `deferred` | Every allowed remote engine was refused by a budget | `budget` (with `retryAfter`; no attempt spent) |
-| `failed` | Attempts exhausted, or nothing could read it | `engine_unavailable`, `no_engine`, `source_purged`, `document_type` |
+| `failed` | Attempts exhausted, or nothing could read it | `engine_unavailable`, `no_engine`, `source_purged`, `document_type`, `too_many_accounts` |
+
+A **Norma 43 file with several accounts** (Q-DX2-6) gives one extraction per account: the uploaded document is the
+first account, each further account a new `pending_review` extraction of the same tenant, uploader, source file and
+subjects, written in the same write unit (`split_group` = the first part's id, `split_part` 1, 2, …; one
+`DocumentExtracted` per part). `engines.norma43.split_accounts: false` keeps the first account only (warning
+`ACCOUNTS_IGNORED`); more than `engines.norma43.max_accounts` accounts fail the document (`too_many_accounts`). A
+re-upload of the file points each part at the same part of the earlier upload; the source file is purged once no part
+needs it, and erasing one part erases the whole file.
 
 `DocumentExtracted` is dispatched for each of them. Run `nowo:document-extract:process <id>` to process a waiting
 document by hand, and schedule `nowo:document-extract:maintain`: it re-queues documents left `queued` / `deferred`,
@@ -824,6 +832,10 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 | `DUE_BEFORE_ISSUE`, `PERIOD_INVALID` | error | Dates out of order |
 | `BALANCE_MISMATCH`, `BALANCE_CONTINUITY` | error | Opening balance + movements ≠ closing balance; running balances break |
 | `MOVEMENT_OUT_OF_PERIOD`, `NO_MOVEMENTS` | warning | Statement movements outside the period, or none |
+| `BIC_INVALID`, `CUPS_INVALID` | error | BIC (ISO 9362) or electricity / gas supply point id (CUPS control letters) wrong |
+| `AMOUNT_NOT_POSITIVE`, `DATE_IN_FUTURE` | error | Transfer amount zero or negative; execution date after today |
+| `AMOUNT_DUE_EXCEEDS_BALANCE` | warning | Card statement amount due above the new balance |
+| `ACCOUNTS_IGNORED` | warning | A Norma 43 file holds more accounts and `engines.norma43.split_accounts` is off |
 | `CURRENCY_MISSING`, `NEGATIVE_TOTAL`, `CORRECTED_INVOICE_MISSING` | warning | Missing currency, negative total on an invoice that is not a credit note, credit note without the corrected invoice number |
 
 ## Errors

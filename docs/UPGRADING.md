@@ -6,6 +6,8 @@
   - [Database schema: `request_fingerprint`](#database-schema-request_fingerprint)
   - [REST API (opt-in)](#rest-api-opt-in)
   - [Row corrections](#row-corrections)
+  - [Database schema: split Norma 43 files](#database-schema-split-norma-43-files)
+  - [New document types and card number masking](#new-document-types-and-card-number-masking)
 - [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
@@ -98,6 +100,50 @@ every version, as in 0.1). Check, if you extend the bundle or override its pages
   them. They vary on `X-Nowo-Dialog` like the upload page.
 - **Audit**: row corrections are `correct` entries with the context `collection`, `rows_added`, `rows_removed`,
   `rows_changed` (header corrections keep `fields`).
+
+### Database schema: split Norma 43 files
+
+Two new nullable columns and one unique key on the extraction table (one extraction per account of a Norma 43 file,
+Q-DX2-6). Generate the migration with `doctrine:migrations:diff`, or write it by hand (default prefix `nowo_`):
+
+```php
+public function up(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_group CHAR(36) DEFAULT NULL');
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_part SMALLINT DEFAULT NULL');
+    $this->addSql('CREATE UNIQUE INDEX document_extraction_split ON nowo_document_extraction (tenant, split_group, split_part)');
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('DROP INDEX document_extraction_split ON nowo_document_extraction'); // PostgreSQL / SQLite: DROP INDEX document_extraction_split
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP split_part');
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP split_group');
+}
+```
+
+Rows of 0.1 keep `NULL` in both (one extraction per file, as before). From 0.2 a Norma 43 file with several accounts
+gives one extraction per account: the first keeps the uploaded document's id, the others are new `pending_review`
+extractions of the same tenant, uploader and source file. Check:
+
+- **Listeners of `DocumentExtracted`** receive one event per account; `splitGroup` (new, nullable) names the group.
+- **Hosts that count documents per upload** see more than one extraction for such a file. Set
+  `engines.norma43.split_accounts: false` to keep only the first account (warning `ACCOUNTS_IGNORED`).
+- `engines.norma43.max_accounts` (default 20, 1 to 200): a file with more accounts fails with `too_many_accounts`.
+- **Erasure** of one part erases every part of the file (they share the source file); a subject export covers them.
+- **Host extraction stores** (a custom `ExtractionStoreInterface`) must implement `splitGroup()`, keep the
+  `splitGroup` / `splitPart` fields, and return only the first part from `latestOfFile()`.
+
+### New document types and card number masking
+
+- Three new built-in types: `transfer_receipt`, `card_statement` and `utility_bill`. A host type registered with one
+  of these names now clashes with the built-in one: rename it before upgrading.
+- **Card numbers are masked** in every document type (Q-DX2-11): a Luhn-valid run of 13 to 19 digits keeps its last
+  four digits only, in stored data, query rows, exports, logs and corrections. Rows written by 0.1 are masked when
+  read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the digits until the row is next written. A
+  host that needs full card numbers must not read them from this bundle.
+- **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
+  to export it. JSON exports and the review page always show it.
 
 ## To 0.1.1
 

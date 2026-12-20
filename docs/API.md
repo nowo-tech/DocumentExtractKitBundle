@@ -227,6 +227,8 @@ Pass `next_cursor` as `cursor` for the next page; `null` means the end. The curs
     "issues": [{"code": "TOTAL_MISMATCH", "field": "total", "severity": "error"}],
     "subjects": [{"type": "supplier", "id": "42", "label": "Acme Supplies"}],
     "duplicate_of": null,
+    "split_group": null,
+    "split_part": null,
     "data_purged": false,
     "created_at": "2026-12-20T09:00:00+00:00",
     "updated_at": "2026-12-20T09:00:41+00:00",
@@ -234,7 +236,9 @@ Pass `next_cursor` as `cursor` for the next page; `null` means the end. The curs
 }
 ```
 
-`duplicate_of` names an earlier extraction of the same file only when you may view it. `ETag: "v3"` comes with it.
+`duplicate_of` names an earlier extraction of the same file only when you may view it. A Norma 43 file with several
+accounts gives one document per account: they share `split_group` (the first part's id) and number themselves with
+`split_part` (1, 2, …); the other parts are listed with `GET /documents` (each is `pending_review` from the start). `ETag: "v3"` comes with it.
 
 ### Read the result
 

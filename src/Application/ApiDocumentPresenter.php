@@ -56,7 +56,7 @@ final readonly class ApiDocumentPresenter
      * The status of one extraction for `$viewer`. `$duplicateOf` is the earlier extraction of the same file only when
      * the viewer may see it (else null, so the answer never tells that someone else uploaded the same file).
      *
-     * @return array{id: string, document_type: string, status: string, version: int, confidence: float|null, engine: string|null, failure: string|null, issues: list<array{code: string, field: string, severity: string}>, subjects: list<array{type: string, id: string, label: string}>, duplicate_of: string|null, data_purged: bool, created_at: string, updated_at: string, reviewed_at: string|null}
+     * @return array{id: string, document_type: string, status: string, version: int, confidence: float|null, engine: string|null, failure: string|null, issues: list<array{code: string, field: string, severity: string}>, subjects: list<array{type: string, id: string, label: string}>, duplicate_of: string|null, split_group: string|null, split_part: int|null, data_purged: bool, created_at: string, updated_at: string, reviewed_at: string|null}
      */
     public function detail(Extraction $extraction, ActorId $viewer, ?Extraction $duplicateOf = null): array
     {
@@ -79,6 +79,8 @@ final readonly class ApiDocumentPresenter
             'issues'        => array_map(static fn (Issue $i): array => $i->toArray(), $extraction->issues),
             'subjects'      => $subjects,
             'duplicate_of'  => $duplicateOf?->id->value,
+            'split_group'   => $extraction->splitGroup?->value,
+            'split_part'    => $extraction->splitPart,
             'data_purged'   => $extraction->isDataPurged(),
             'created_at'    => self::date($extraction->createdAt),
             'updated_at'    => self::date($extraction->updatedAt),

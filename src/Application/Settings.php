@@ -60,6 +60,10 @@ final readonly class Settings
      *                              earlier extraction instead of a new one marked as a duplicate
      * @param OpenAiCompatibleSettingsInterface|null $engineSettings the bundle's own source of the local vision model
      *                                                               settings, asked when `$provider` does not answer them
+     * @param bool $splitAccounts store each further account of a multi-account bank file as a sibling extraction
+     *                            (`engines.norma43.split_accounts`, Q-DX2-6); false keeps the first account only and
+     *                            warns `ACCOUNTS_IGNORED`
+     * @param int $maxAccounts most accounts of one file; a file with more fails with `too_many_accounts`
      */
     public function __construct(
         private DocumentExtractKitConfigProviderInterface $provider,
@@ -71,6 +75,8 @@ final readonly class Settings
         public int $maxSubjects = 10,
         public bool $reuseDuplicates = false,
         private ?OpenAiCompatibleSettingsInterface $engineSettings = null,
+        public bool $splitAccounts = true,
+        public int $maxAccounts = 20,
     ) {
     }
 

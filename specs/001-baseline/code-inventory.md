@@ -39,6 +39,8 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Bridge/RuntimeSetting/RuntimeSettingConfigProvider.php` | FR-SET-001 |
 | `Domain/Audit/AuditEntry.php` | FR-AUDIT-001 |
 | `Domain/Document/BankStatement.php` | FR-TYPE-001 |
+| `Domain/Document/CardMovement.php` | FR-TYPE-001 |
+| `Domain/Document/CardStatement.php` | FR-TYPE-001 |
 | `Domain/Document/Invoice.php` | FR-TYPE-001 |
 | `Domain/Document/InvoiceLine.php` | FR-TYPE-001 |
 | `Domain/Document/Movement.php` | FR-TYPE-001 |
@@ -46,6 +48,8 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/PartyKeys.php` | FR-PARTY-001, FR-GDPR-001 |
 | `Domain/Document/Receipt.php` | FR-TYPE-001 |
 | `Domain/Document/TaxLine.php` | FR-TYPE-001 |
+| `Domain/Document/TransferReceipt.php` | FR-TYPE-001 |
+| `Domain/Document/UtilityBill.php` | FR-TYPE-001 |
 | `Domain/Event/DocumentApproved.php` | FR-EVT-001 |
 | `Domain/Event/DocumentCorrected.php` | FR-EVT-001, FR-REVIEW-001 |
 | `Domain/Event/DocumentErased.php` | FR-EVT-001 |
@@ -112,13 +116,19 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/WriteRunnerInterface.php` | FR-CONC-001 |
 | `Domain/Support/Coerce.php` | FR-VALID-001 |
 | `Domain/Support/Decimal.php` | FR-VALID-001 |
+| `Domain/Support/PanMasker.php` | FR-VALID-001, FR-GDPR-001 |
 | `Domain/Type/AbstractDocumentType.php` | FR-TYPE-001 |
 | `Domain/Type/BankStatementType.php` | FR-TYPE-001 |
+| `Domain/Type/CardStatementType.php` | FR-TYPE-001 |
 | `Domain/Type/DocumentTypeInterface.php` | FR-TYPE-001 |
 | `Domain/Type/InvoiceType.php` | FR-TYPE-001 |
 | `Domain/Type/ReceiptType.php` | FR-TYPE-001 |
 | `Domain/Type/Schema.php` | FR-TYPE-001 |
 | `Domain/Type/SchemaConformance.php` | FR-ENGINE-005, FR-TYPE-001 |
+| `Domain/Type/TransferReceiptType.php` | FR-TYPE-001 |
+| `Domain/Type/UtilityBillType.php` | FR-TYPE-001 |
+| `Domain/Validation/BicValidator.php` | FR-VALID-001 |
+| `Domain/Validation/CupsValidator.php` | FR-VALID-001 |
 | `Domain/Validation/IbanValidator.php` | FR-VALID-001 |
 | `Domain/Validation/Issue.php` | FR-VALID-001 |
 | `Domain/Validation/Severity.php` | FR-VALID-001 |

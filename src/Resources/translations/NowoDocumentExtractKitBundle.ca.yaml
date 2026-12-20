@@ -20,11 +20,19 @@ document_extract:
     invoice: Factura
     receipt: Rebut
     bank_statement: Extracte bancari
+    transfer_receipt: "Justificant de transferència"
+    card_statement: "Extracte de targeta"
+    utility_bill: "Factura de subministrament"
   role:
     issuer: Emissor
     recipient: Destinatari
     merchant: Comerç
     account: Titular del compte
+    ordering_party: "Ordenant"
+    beneficiary: "Beneficiari"
+    holder: "Titular de la targeta"
+    supplier: "Proveïdor"
+    customer: "Client"
   reason:
     tax_id_exact: mateix NIF
     iban_exact: mateix IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: El motor no admet aquest tipus de fitxer.
     attempts: 'S''han esgotat tots els intents; el document no es tornarà a processar.'
     review_expired: 'Ningú no la va revisar a temps; se''n van purgar el fitxer i les dades.'
+    too_many_accounts: 'El fitxer conté més comptes dels permesos; diviseu-lo o demaneu a l''administrador que amplii el límit.'
   issue:
     FIELD_MISSING: Falta un camp obligatori.
     TAX_ID_INVALID: El NIF no és vàlid.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: El període acaba abans de començar.
     MOVEMENT_OUT_OF_PERIOD: Un moviment queda fora del període de l'extracte.
     NO_MOVEMENTS: L'extracte no té moviments.
+    ACCOUNTS_IGNORED: 'El fitxer conté altres comptes que no s''han llegit (la divisió està desactivada).'
+    AMOUNT_NOT_POSITIVE: "L'import ha de ser més gran que zero."
+    DATE_IN_FUTURE: "La data és futura."
+    BIC_INVALID: "El BIC no és vàlid."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "L'import a pagar és més gran que el nou saldo."
+    CUPS_INVALID: "El codi de punt de subministrament (CUPS) no és vàlid."
   field:
     invoice:
       kind: Tipus
@@ -149,6 +164,76 @@ document_extract:
           description: Descripció del moviment
           reference: Referència del moviment
           balance: Saldo després del moviment
+    transfer_receipt:
+      ordering_party:
+        name: "Nom de l'ordenant"
+        tax_id: "NIF de l'ordenant"
+        iban: "IBAN de l'ordenant"
+        email: "Correu electrònic de l'ordenant"
+        country: "País de l'ordenant"
+      beneficiary:
+        name: "Nom del beneficiari"
+        tax_id: "NIF del beneficiari"
+        iban: "IBAN del beneficiari"
+        email: "Correu electrònic del beneficiari"
+        country: "País del beneficiari"
+        bic: "BIC del beneficiari"
+      amount: "Import"
+      currency: "Moneda"
+      execution_date: "Data d'execució"
+      remittance_info: "Concepte"
+      end_to_end_id: "Referència end-to-end"
+      scheme: "Esquema"
+    card_statement:
+      issuer: "Emissor de la targeta"
+      card_last_four: "Últims quatre dígits de la targeta"
+      holder_name: "Titular de la targeta"
+      currency: "Moneda"
+      period_start: "Inici del període"
+      period_end: "Fi del període"
+      previous_balance: "Saldo anterior"
+      new_balance: "Nou saldo"
+      amount_due: "Import a pagar"
+      payment_due_date: "Data de càrrec"
+      movements:
+        '*':
+          date: "Data del moviment"
+          merchant: "Comerç"
+          amount: "Import del moviment"
+          currency: "Moneda original"
+          original_amount: "Import original"
+    utility_bill:
+      supplier:
+        name: "Nom del proveïdor"
+        tax_id: "NIF del proveïdor"
+        iban: "IBAN del proveïdor"
+        email: "Correu electrònic del proveïdor"
+        country: "País del proveïdor"
+      customer:
+        name: "Nom del client"
+        tax_id: "NIF del client"
+        iban: "IBAN del client"
+        email: "Correu electrònic del client"
+        country: "País del client"
+      number: "Número"
+      issue_date: "Data d'emissió"
+      due_date: "Data de venciment"
+      currency: "Moneda"
+      supply_address: "Adreça de subministrament"
+      supply_point_id: "Identificador del punt de subministrament"
+      period_start: "Inici del període"
+      period_end: "Fi del període"
+      consumption:
+        value: "Consum"
+        unit: "Unitat de consum"
+      subtotal: "Base imposable"
+      tax_total: "Total d'impostos"
+      total: "Total"
+      taxes:
+        '*':
+          rate: "Tipus impositiu"
+          base: "Base de l'impost"
+          amount: "Quota de l'impost"
   error:
     subject: El registre vinculat no és vàlid.
     DOCX_001: S'ha rebutjat la pujada.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Pujat
       duplicate: Duplicat
       duplicate_of: El mateix fitxer es va pujar abans; obre el document anterior.
+      split: 'Compte %part%'
+      split_open: 'Un altre compte del mateix fitxer: obriu-lo.'
       remote: 'Motor remot'
       remote_skipped: 'S''ha omès un motor remot (%reason%); aquest resultat ve d''un motor local.'
       remote_skipped_until: 'Motor remot omès (%reason%) fins a %date%; aquest resultat ve d''un motor local.'

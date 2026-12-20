@@ -17,6 +17,9 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use RuntimeException;
 
+use function array_filter;
+use function array_values;
+
 /**
  * Read side of the pages: tenant-scoped lists, one extraction, its source stream and its document type.
  */
@@ -77,6 +80,21 @@ final readonly class ExtractionQueries
     public function find(TenantId $tenant, DocumentId $id): ?Extraction
     {
         return $this->store->findForTenant($tenant, $id);
+    }
+
+    /**
+     * The other documents read from the same file as `$extraction` (a split file's siblings, in part order, metadata
+     * only); empty when the file was read as one document.
+     *
+     * @return list<Extraction>
+     */
+    public function siblings(Extraction $extraction): array
+    {
+        if (!$extraction->splitGroup instanceof DocumentId) {
+            return [];
+        }
+
+        return array_values(array_filter($this->store->splitGroup($extraction->tenant, $extraction->splitGroup), static fn (Extraction $e): bool => $e->id->value !== $extraction->id->value));
     }
 
     /**

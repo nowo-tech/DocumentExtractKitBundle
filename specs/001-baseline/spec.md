@@ -153,7 +153,9 @@ Code paths are relative to `src/`.
   `estimate()`; autoconfigured tag; base class — `Domain/Port/DocumentExtractorInterface.php`,
   `Domain/Extraction`, `Application/EngineRegistry.php`.
 - **FR-ENGINE-002**: deterministic parsers Norma 43, CAMT.053, OFX, CSV mappings — `Infrastructure/Engine/*Parser.php`,
-  `Infrastructure/Engine/CsvMapping.php`.
+  `Infrastructure/Engine/CsvMapping.php`. A Norma 43 file with several accounts gives one sibling extraction per further
+  account (`split_group` / `split_part`, written with the first one's outcome, `engines.norma43.split_accounts`,
+  `max_accounts`) — `Application/ExtractionPipeline.php`.
 - **FR-ENGINE-003**: PDF text and Tesseract OCR through external programs with timeouts —
   `Infrastructure/Engine/{PdfTextEngine,TesseractEngine}.php`, `Infrastructure/Process`.
 - **FR-ENGINE-004**: Claude engine through the official SDK, structured output, stop reason first, untrusted-document
@@ -172,7 +174,8 @@ Code paths are relative to `src/`.
 - **FR-TYPE-001**: document types with JSON schema, `schema_version`, normalisation, CSV columns and validators;
   host types by tag — `Domain/Type`, `Domain/Document`, `Application/DocumentTypeRegistry.php`.
 - **FR-VALID-001**: deterministic validation and confidence scale (0..1, three decimals, error fields capped) —
-  `Domain/Validation`, `Domain/Support/Decimal.php`.
+  `Domain/Validation`, `Domain/Support/Decimal.php`. Card numbers (Luhn-valid runs of 13 to 19 digits) keep their last
+  four digits in every type before anything is stored, logged, exported or handed on — `Domain/Support/PanMasker.php`.
 - **FR-PARTY-001**: party candidates (≤ 5, reasons), never stored labels, keyed party search keys (HMAC-SHA256 with an
   env-only secret, tenant-bound, key id for rotation) — `Domain/Port/PartyResolverInterface.php`,
   `Domain/Model/PartyMatch.php`, `Domain/Document/PartyKeys.php`, `Application/PartyMatcher.php`.
@@ -205,7 +208,7 @@ Code paths are relative to `src/`.
 - **FR-MAINT-001**: purge sources and data (tombstone), re-queue stalled / due budget deferrals / expired leases,
   forget idempotency keys — `Application/Maintenance.php`, `Infrastructure/Symfony/Command/MaintenanceCommand.php`.
 - **FR-GDPR-001**: export / erase by actor (per tenant, or every tenant on request), subject, party key, document,
-  tenant; erasures drain in bounded batches and report what remains; `DocumentErased` — `Application/{PersonalData,ErasureResult}.php`,
+  tenant; erasing one part of a split file erases every part; erasures drain in bounded batches and report what remains; `DocumentErased` — `Application/{PersonalData,ErasureResult}.php`,
   `Infrastructure/Symfony/Command/PersonalDataCommand.php`.
 - **FR-CIPHER-001**: optional payload encryption at rest bound to tenant and extraction id; line / movement tables not
   written with a cipher; an unreadable row fails closed — `Domain/Port/PayloadCipherInterface.php`,

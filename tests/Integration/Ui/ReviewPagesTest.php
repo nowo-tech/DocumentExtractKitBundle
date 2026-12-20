@@ -152,6 +152,29 @@ final class ReviewPagesTest extends UiTestCase
     }
 
     #[Test]
+    public function aSplitFileLinksToTheOtherAccountsTheViewerMaySee(): void
+    {
+        $this->ui(['security' => ['access_checker' => 'test.access_checker']]);
+        $this->seed(1, type: 'bank_statement', extra: ['splitGroup' => self::docId(1), 'splitPart' => 1]);
+        $this->seed(2, type: 'bank_statement', extra: ['splitGroup' => self::docId(1), 'splitPart' => 2]);
+        $this->seed(3, type: 'bank_statement', uploader: 'hidden', extra: ['splitGroup' => self::docId(1), 'splitPart' => 3]);
+        $this->seed(4, type: 'bank_statement', tenant: 'other', extra: ['splitGroup' => self::docId(1), 'splitPart' => 4]);
+        $this->login('admin');
+
+        $crawler = $this->get('/document-extract/' . self::docId(1)->value);
+
+        self::assertSame(200, $this->code(), $this->body());
+        self::assertStringContainsString(self::docId(2)->value, (string) $crawler->filter('[data-testid="document-extract-split-2"] a')->attr('href'));
+        self::assertStringContainsString('Account 2', $crawler->filter('[data-testid="document-extract-split-2"]')->text());
+        self::assertCount(0, $crawler->filter('[data-testid="document-extract-split-3"]'), 'a part the viewer may not see is not listed');
+        self::assertCount(0, $crawler->filter('[data-testid="document-extract-split-4"]'), 'another tenant never shows');
+        self::assertCount(0, $crawler->filter('[data-testid="document-extract-split-1"]'), 'the page itself is not listed');
+
+        $second = $this->get('/document-extract/' . self::docId(2)->value);
+        self::assertStringContainsString(self::docId(1)->value, (string) $second->filter('[data-testid="document-extract-split-1"] a')->attr('href'));
+    }
+
+    #[Test]
     public function theReviewPageShowsFieldsIssuesCandidatesAndSubjects(): void
     {
         $this->ui();

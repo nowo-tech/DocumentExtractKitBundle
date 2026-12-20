@@ -20,11 +20,19 @@ document_extract:
     invoice: Rechnung
     receipt: Beleg
     bank_statement: Kontoauszug
+    transfer_receipt: "Überweisungsbeleg"
+    card_statement: "Kartenabrechnung"
+    utility_bill: "Versorgerrechnung"
   role:
     issuer: Aussteller
     recipient: Empfänger
     merchant: Händler
     account: Kontoinhaber
+    ordering_party: "Auftraggeber"
+    beneficiary: "Begünstigter"
+    holder: "Karteninhaber"
+    supplier: "Versorger"
+    customer: "Kunde"
   reason:
     tax_id_exact: gleiche Steuernummer
     iban_exact: gleiche IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: Die Engine unterstützt diesen Dateityp nicht.
     attempts: 'Alle Versuche sind aufgebraucht; das Dokument wird nicht erneut verarbeitet.'
     review_expired: 'Niemand hat sie rechtzeitig geprüft; Datei und Daten wurden gelöscht.'
+    too_many_accounts: 'Die Datei enthält mehr Konten als erlaubt; teilen Sie sie auf oder bitten Sie die Administration, das Limit zu erhöhen.'
   issue:
     FIELD_MISSING: Ein Pflichtfeld fehlt.
     TAX_ID_INVALID: Die Steuernummer ist ungültig.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: Der Zeitraum endet vor seinem Beginn.
     MOVEMENT_OUT_OF_PERIOD: Eine Buchung liegt außerhalb des Auszugszeitraums.
     NO_MOVEMENTS: Der Auszug enthält keine Buchungen.
+    ACCOUNTS_IGNORED: 'Die Datei enthält weitere Konten, die nicht gelesen wurden (Aufteilung ist ausgeschaltet).'
+    AMOUNT_NOT_POSITIVE: "Der Betrag muss größer als null sein."
+    DATE_IN_FUTURE: "Das Datum liegt in der Zukunft."
+    BIC_INVALID: "Die BIC ist ungültig."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "Der fällige Betrag ist höher als der neue Saldo."
+    CUPS_INVALID: "Der Code der Lieferstelle (CUPS) ist ungültig."
   field:
     invoice:
       kind: Art
@@ -149,6 +164,76 @@ document_extract:
           description: Buchungstext
           reference: Buchungsreferenz
           balance: Saldo nach der Buchung
+    transfer_receipt:
+      ordering_party:
+        name: "Name des Auftraggebers"
+        tax_id: "Steuernummer des Auftraggebers"
+        iban: "IBAN des Auftraggebers"
+        email: "E-Mail des Auftraggebers"
+        country: "Land des Auftraggebers"
+      beneficiary:
+        name: "Name des Begünstigten"
+        tax_id: "Steuernummer des Begünstigten"
+        iban: "IBAN des Begünstigten"
+        email: "E-Mail des Begünstigten"
+        country: "Land des Begünstigten"
+        bic: "BIC des Begünstigten"
+      amount: "Betrag"
+      currency: "Währung"
+      execution_date: "Ausführungsdatum"
+      remittance_info: "Verwendungszweck"
+      end_to_end_id: "End-to-End-Referenz"
+      scheme: "Verfahren"
+    card_statement:
+      issuer: "Kartenherausgeber"
+      card_last_four: "Letzte vier Ziffern der Karte"
+      holder_name: "Karteninhaber"
+      currency: "Währung"
+      period_start: "Beginn des Zeitraums"
+      period_end: "Ende des Zeitraums"
+      previous_balance: "Vorheriger Saldo"
+      new_balance: "Neuer Saldo"
+      amount_due: "Fälliger Betrag"
+      payment_due_date: "Belastungsdatum"
+      movements:
+        '*':
+          date: "Buchungsdatum"
+          merchant: "Händler"
+          amount: "Umsatzbetrag"
+          currency: "Originalwährung"
+          original_amount: "Originalbetrag"
+    utility_bill:
+      supplier:
+        name: "Name des Versorgers"
+        tax_id: "Steuernummer des Versorgers"
+        iban: "IBAN des Versorgers"
+        email: "E-Mail des Versorgers"
+        country: "Land des Versorgers"
+      customer:
+        name: "Name des Kunden"
+        tax_id: "Steuernummer des Kunden"
+        iban: "IBAN des Kunden"
+        email: "E-Mail des Kunden"
+        country: "Land des Kunden"
+      number: "Nummer"
+      issue_date: "Ausstellungsdatum"
+      due_date: "Fälligkeitsdatum"
+      currency: "Währung"
+      supply_address: "Lieferadresse"
+      supply_point_id: "Kennung der Lieferstelle"
+      period_start: "Beginn des Zeitraums"
+      period_end: "Ende des Zeitraums"
+      consumption:
+        value: "Verbrauch"
+        unit: "Verbrauchseinheit"
+      subtotal: "Zwischensumme"
+      tax_total: "Steuern gesamt"
+      total: "Gesamtbetrag"
+      taxes:
+        '*':
+          rate: "Steuersatz"
+          base: "Steuerbemessungsgrundlage"
+          amount: "Steuerbetrag"
   error:
     subject: Der verknüpfte Datensatz ist ungültig.
     DOCX_001: Der Upload wurde abgelehnt.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Hochgeladen
       duplicate: Duplikat
       duplicate_of: Dieselbe Datei wurde bereits hochgeladen; öffnen Sie das frühere Dokument.
+      split: 'Konto %part%'
+      split_open: 'Ein weiteres Konto derselben Datei: öffnen.'
       remote: 'Externe Engine'
       remote_skipped: 'Eine externe Engine wurde übersprungen (%reason%); dieses Ergebnis stammt von einer lokalen Engine.'
       remote_skipped_until: 'Externe Engine übersprungen (%reason%) bis %date%; dieses Ergebnis stammt von einer lokalen Engine.'

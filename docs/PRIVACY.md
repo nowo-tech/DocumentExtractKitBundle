@@ -33,6 +33,14 @@ IBANs, e-mail addresses and, in bank statements, a person's movements.
 | `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
 | `document_extract_usage` | Tenant, UTC day, remote calls and pages | None |
 
+**Card numbers** are never stored (Q-DX2-11): every Luhn-valid run of 13 to 19 digits in any field of any document
+type keeps its last four digits only, before the payload, the query rows, exports, logs and the text handed to the next
+engine see it (`Domain\Support\PanMasker`; valid IBANs and other identifiers are left alone). Rows written by 0.1 are
+masked when read. The uploaded **source file** is kept as uploaded until the source purge: restrict who may view it.
+
+The **utility bill supply address** (usually the customer's home) is shown on the review page and in JSON results but
+left out of CSV exports unless `export.include_address` is on (Q-DX2-12).
+
 Host record **labels** (company or person names) are never stored: `SubjectAccessInterface::label()` renders them at
 view time and can hide records the viewer may not see.
 
@@ -78,8 +86,10 @@ Notes:
 | `actor` (uploader or reviewer id; `--tenant`, or every tenant with `--all-tenants`) | The documents they uploaded or reviewed: ids, tenant, type, status, dates | Their id is replaced by `erased` on every document (each change audited; an erased uploader's retry key goes too); the business documents stay. Erasure reads metadata only, so documents whose data cannot be decrypted are covered |
 | `subject` (`type:id`, a host record) | Its documents with their extracted data | Documents linked only to it are deleted; it is unlinked from the others and dropped from the party candidates of every document of the tenant (linked or not; a document whose data cannot be decrypted loses all its candidates) |
 | `party` (tax id, IBAN or e-mail of a person who is not a host record) | The documents whose parties carry that key, with their extracted data | Not by party: erase the documents found |
-| `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted |
+| `document` (id) | — (export through its subject or party) | The document, its rows, links and source file are deleted; for a Norma 43 file split into one document per account (`split_group`), every part of the file goes with it |
 | `tenant` (organisation deletion) | — | Every document of the tenant |
+
+A subject export of a split Norma 43 file lists every part (the accounts share the file, the uploader and the links).
 
 Erasure deletes the row (no tombstone), its child rows and the source file, dispatches `DocumentErased` (tenant, id,
 type, subjects, reason) after the commit so hosts drop their own links and notifications, and is audited. Erasures

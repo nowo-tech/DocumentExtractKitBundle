@@ -10,6 +10,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineUsage;
 use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 
+use function array_shift;
 use function count;
 use function is_string;
 use function ltrim;
@@ -27,14 +28,18 @@ use const STR_PAD_RIGHT;
 
 /**
  * Reads AEB Norma 43 (Cuaderno 43) account statements: fixed-width 80-character records `11` (account header), `22`
- * (movement), `23` (extra concept), `33` (account totals) and `88` (end). The first account of the file is read; the
- * IBAN is built from the bank, branch and account numbers with the computed control digits. ISO-8859-1 files are
+ * (movement), `23` (extra concept), `33` (account totals) and `88` (end). Every account of the file is read (at most
+ * {@see self::MAX_ACCOUNTS}): the first is the candidate, the others its siblings, in file order (the pipeline stores
+ * one extraction per account, or keeps the first only, `engines.norma43.split_accounts`). The IBAN is built from the bank, branch and account numbers with the computed control digits. ISO-8859-1 files are
  * converted to UTF-8. Deterministic: confidence 1.
  */
 final class Norma43Parser extends AbstractBankFileParser
 {
     /** Engine name. */
     public const NAME = 'norma43';
+
+    /** Most accounts read from one file: one more than the largest `engines.norma43.max_accounts`. */
+    public const MAX_ACCOUNTS = 201;
 
     /** ISO 4217 numeric → alpha codes of the currencies banks use in Norma 43. */
     private const CURRENCIES = ['978' => 'EUR', '840' => 'USD', '826' => 'GBP', '756' => 'CHF'];
@@ -63,6 +68,7 @@ final class Norma43Parser extends AbstractBankFileParser
         $text  = mb_check_encoding($input->bytes(), 'UTF-8') ? $input->bytes() : mb_convert_encoding($input->bytes(), 'UTF-8', 'ISO-8859-1');
         $lines = preg_split('/\r\n|\r|\n/', ltrim($text, "\xEF\xBB\xBF")) ?: [];
 
+        $accounts  = [];
         $statement = null;
         $movements = [];
         $closing   = null;
@@ -71,27 +77,38 @@ final class Norma43Parser extends AbstractBankFileParser
             $code = substr($line, 0, 2);
             if ($code === '11') {
                 if ($statement !== null) {
+                    $accounts[] = [...$statement, 'closing_balance' => $closing, 'movements' => $movements];
+                }
+                $statement = null;
+                if (count($accounts) >= self::MAX_ACCOUNTS) {
+                    // Enough to exceed any configured cap: the pipeline refuses the file, the rest is not read.
                     break;
                 }
                 $statement = $this->header($line);
-            } elseif ($code === '22' && $statement !== null) {
+                $movements = [];
+                $closing   = null;
+            } elseif ($statement === null) {
+                continue;
+            } elseif ($code === '22') {
                 $movements[] = $this->movement($line);
-            } elseif ($code === '23' && $statement !== null && $movements !== []) {
+            } elseif ($code === '23' && $movements !== []) {
                 $last                            = count($movements) - 1;
                 $extra                           = trim(trim(substr($line, 4, 38)) . ' ' . trim(substr($line, 42, 38)));
                 $previous                        = $movements[$last]['description'] ?? '';
                 $movements[$last]['description'] = trim((is_string($previous) ? $previous : '') . ' ' . $extra);
-            } elseif ($code === '33' && $statement !== null) {
+            } elseif ($code === '33') {
                 $closing = $this->signed(substr($line, 58, 1), substr($line, 59, 14));
             }
         }
-        if ($statement === null) {
+        if ($statement !== null) {
+            $accounts[] = [...$statement, 'closing_balance' => $closing, 'movements' => $movements];
+        }
+        if ($accounts === []) {
             throw new EngineDeclinedException();
         }
-        $statement['closing_balance'] = $closing;
-        $statement['movements']       = $movements;
+        $first = array_shift($accounts);
 
-        return new EngineCandidate($statement, [], 1.0, null, new EngineUsage(1));
+        return new EngineCandidate($first, [], 1.0, null, new EngineUsage(1), siblings: $accounts);
     }
 
     /**

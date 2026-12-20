@@ -71,7 +71,7 @@ paths:
               required: [file, type]
               properties:
                 file: { type: string, format: binary }
-                type: { type: string, description: 'A registered document type (receipt, invoice, bank_statement…).' }
+                type: { type: string, description: 'A registered document type: receipt, invoice, bank_statement, transfer_receipt, card_statement, utility_bill, or a host type.' }
                 subjects:
                   type: array
                   description: Host records as `type:id`.
@@ -313,7 +313,7 @@ components:
         next_cursor: { type: [string, 'null'] }
     Document:
       type: object
-      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, data_purged, created_at, updated_at, reviewed_at]
+      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, split_group, split_part, data_purged, created_at, updated_at, reviewed_at]
       properties:
         id: { type: string, format: uuid }
         document_type: { type: string }
@@ -342,6 +342,13 @@ components:
               id: { type: string }
               label: { type: string }
         duplicate_of: { type: [string, 'null'], description: 'An earlier extraction of the same file, only when the caller may see it.' }
+        split_group:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            A file that held several documents (a Norma 43 file with several accounts) is stored as one extraction per
+            document; every one carries the id of the first. Null for a file read as one document.
+        split_part: { type: [integer, 'null'], minimum: 1, description: 'Position of this document in its file (1 for the first); null when not split.' }
         data_purged: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
@@ -355,7 +362,16 @@ components:
         schema_version: { type: integer }
         status: { $ref: '#/components/schemas/Status' }
         version: { type: integer }
-        data: { type: object, description: 'The canonical payload of the document type.' }
+        data:
+          description: >-
+            The canonical payload of the document type (`document_type`, versioned by `schema_version`); the shapes of
+            the 0.2.0 types are listed, other types (receipt, invoice, bank_statement, host types) are objects too.
+            Card numbers are masked to their last four digits in every type.
+          anyOf:
+            - $ref: '#/components/schemas/TransferReceiptData'
+            - $ref: '#/components/schemas/CardStatementData'
+            - $ref: '#/components/schemas/UtilityBillData'
+            - { type: object }
         field_confidence: { type: object, additionalProperties: { type: number } }
     Correction:
       type: object
@@ -399,6 +415,91 @@ components:
       properties:
         type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,63}$' }
         id: { type: string, maxLength: 128 }
+    # Canonical payloads of the 0.2.0 built-in types: the JSON schema each type gives its engines
+    # (DocumentTypeInterface::jsonSchema(), checked by the contract test). Card numbers are always masked (last four).
+    TransferReceiptData:
+      type: object
+      properties:
+        ordering_party: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who orders the transfer (payer): name, tax id and the debited IBAN.' }
+        beneficiary: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN of the credited account as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' }, bic: { anyOf: [{ type: string }, { type: 'null' }], description: 'BIC / SWIFT code of the beneficiary bank as printed (8 or 11 characters).' } }, required: [name, tax_id, iban, email, country, bic], additionalProperties: false, description: 'Who receives the transfer (payee).' }
+        amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount transferred. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code.' }
+        execution_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Execution date of the transfer.' }
+        remittance_info: { anyOf: [{ type: string }, { type: 'null' }], description: 'Remittance information (concept) as printed.' }
+        end_to_end_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'End-to-end identification as printed.' }
+        scheme: { anyOf: [{ type: string, enum: [sepa_ct, sepa_inst, other] }, { type: 'null' }], description: 'sepa_inst for a SEPA instant transfer, sepa_ct for a regular SEPA credit transfer, other for anything else.' }
+      required:
+        - ordering_party
+        - beneficiary
+        - amount
+        - currency
+        - execution_date
+        - remittance_info
+        - end_to_end_id
+        - scheme
+      additionalProperties: false
+    CardStatementData:
+      type: object
+      properties:
+        issuer: { anyOf: [{ type: string }, { type: 'null' }], description: 'Card issuer or bank name.' }
+        card_last_four: { anyOf: [{ type: string }, { type: 'null' }], description: 'Only the last four digits of the card number, never the full number.' }
+        holder_name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Card holder name as printed.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code of the statement.' }
+        period_start: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'First day of the statement period.' }
+        period_end: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Last day of the statement period.' }
+        previous_balance: { anyOf: [{ type: string }, { type: 'null' }], description: 'Balance of the previous statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        new_balance: { anyOf: [{ type: string }, { type: 'null' }], description: 'Balance at the end of this statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        amount_due: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount to pay for this statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        payment_due_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Date the payment is due or charged.' }
+        movements: { type: array, items: { type: object, properties: { date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Transaction date.' }, merchant: { anyOf: [{ type: string }, { type: 'null' }], description: 'Merchant or description as printed.' }, amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount in the statement currency: charges positive, payments and refunds negative. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 code of the original amount, for a purchase in another currency.' }, original_amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount in the original currency, when printed. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' } }, required: [date, merchant, amount, currency, original_amount], additionalProperties: false }, description: 'Movements in statement order.' }
+      required:
+        - issuer
+        - card_last_four
+        - holder_name
+        - currency
+        - period_start
+        - period_end
+        - previous_balance
+        - new_balance
+        - amount_due
+        - payment_due_date
+        - movements
+      additionalProperties: false
+    UtilityBillData:
+      type: object
+      properties:
+        supplier: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'The utility company that issued the bill.' }
+        customer: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'The account holder; the IBAN is the direct-debit account.' }
+        number: { anyOf: [{ type: string }, { type: 'null' }], description: 'Bill number as printed.' }
+        issue_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Issue date.' }
+        due_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Payment due or direct-debit date.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code.' }
+        supply_address: { anyOf: [{ type: string }, { type: 'null' }], description: 'Address of the supply point as printed.' }
+        supply_point_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Supply point id as printed: CUPS, meter or contract number.' }
+        period_start: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'First day of the billing period.' }
+        period_end: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Last day of the billing period.' }
+        consumption: { type: object, properties: { value: { anyOf: [{ type: string }, { type: 'null' }], description: 'Consumption billed. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, unit: { anyOf: [{ type: string }, { type: 'null' }], description: 'Unit of the consumption as printed (kWh, m3…).' } }, required: [value, unit], additionalProperties: false, description: 'Consumption of the billing period.' }
+        subtotal: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount before tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        taxes: { type: array, items: { type: object, properties: { rate: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax rate in percent (21 for 21 %). Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, base: { anyOf: [{ type: string }, { type: 'null' }], description: 'Taxable base of this rate. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax amount of this rate. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' } }, required: [rate, base, amount], additionalProperties: false }, description: 'One entry per tax rate.' }
+        tax_total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Total tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Total to pay. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+      required:
+        - supplier
+        - customer
+        - number
+        - issue_date
+        - due_date
+        - currency
+        - supply_address
+        - supply_point_id
+        - period_start
+        - period_end
+        - consumption
+        - subtotal
+        - taxes
+        - tax_total
+        - total
+      additionalProperties: false
     Problem:
       type: object
       required: [type, title, status, code, detail]

@@ -40,6 +40,10 @@ final readonly class Extraction
      * @param string|null $requestFingerprint SHA-256 of the upload request (file SHA-256, type, sorted subjects) kept
      *                                        with the idempotency key, so a retry with another file is refused; null
      *                                        for uploads without a key and rows written before 0.2
+     * @param DocumentId|null $splitGroup the first extraction of a file that held several documents (a Norma 43 file
+     *                                    with several accounts, Q-DX2-6): every sibling, the first included, carries
+     *                                    its id; null for a file read as one document
+     * @param int|null $splitPart the position of this document in its file, 1 for the first; null when not split
      */
     public function __construct(
         public DocumentId $id,
@@ -76,6 +80,8 @@ final readonly class Extraction
         public ?string $remoteSkipped = null,
         public ?DateTimeImmutable $remoteRetryAfter = null,
         public ?string $requestFingerprint = null,
+        public ?DocumentId $splitGroup = null,
+        public ?int $splitPart = null,
     ) {
     }
 

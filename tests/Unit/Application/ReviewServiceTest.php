@@ -122,6 +122,15 @@ final class ReviewServiceTest extends TestCase
         self::assertSame([0, 0, 0], [$event->rowsAdded, $event->rowsRemoved, $event->rowsChanged]);
     }
 
+    public function testACardNumberTypedByTheReviewerIsMasked(): void
+    {
+        $this->seed(payload: ['total' => '1', 'number' => 'A1']);
+
+        $next = $this->service()->correct($this->tenant, SequentialIdGenerator::id(1), 3, $this->bob, ['number' => '4111 1111 1111 1111']);
+
+        self::assertSame('**** **** **** 1111', $next->payload['number']);
+    }
+
     public function testClearsAFieldWithNull(): void
     {
         $this->seed(payload: ['total' => '1', 'number' => 'A1']);

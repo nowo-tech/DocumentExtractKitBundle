@@ -33,20 +33,24 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
+use Nowo\DocumentExtractKitBundle\Domain\Validation\ValidationReport;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
+use function count;
 use function fclose;
 use function hrtime;
 use function in_array;
 use function intdiv;
 use function is_resource;
 use function is_string;
+use function preg_match;
 
 /**
  * Runs the engine cascade on one waiting document:
@@ -61,12 +65,24 @@ use function is_string;
  *    threshold, else keep the best (fewest errors, then highest confidence);
  * 4. write the outcome conditionally on the claimed version, then dispatch {@see DocumentExtracted}.
  *
+ * A file that holds several documents (a Norma 43 file with several accounts, Q-DX2-6) keeps the first on the
+ * uploaded extraction and gets one sibling extraction per further document, `pending_review`, with the same source,
+ * subjects and uploader, inserted in the same write unit as the outcome and only when that conditional write wins: a
+ * lost or replayed run never leaves siblings behind, and a run can never add them twice. Siblings of a re-uploaded file
+ * point at the matching sibling of the earlier upload (`duplicateOf`). With `engines.norma43.split_accounts` off the
+ * further documents are dropped with the warning `ACCOUNTS_IGNORED`; more than `engines.norma43.max_accounts` fail
+ * the file (`too_many_accounts`).
+ *
+ * Card numbers are masked ({@see PanMasker}) in every payload and in the text handed to the next engines, before
+ * anything is stored.
+ *
  * Each engine call is reported by {@see ExtractionUsageRecorded} right after it returns (before the outcome is
  * written), so a paid call is reported even when the run is then lost. A transient failure defers the document for a
  * retry (failed after the last attempt); a budget denial defers it until `retryAfter` without spending an attempt.
  * Never logs content. Stateless.
  *
- * @phpstan-type Outcome array{status: ExtractionStatus, failure?: string|null, retryAfter?: DateTimeImmutable|null, attempts?: int, claimedAt?: null, sourcePurgeAfter?: DateTimeImmutable, dataPurgeAfter?: DateTimeImmutable|null, engine?: string, model?: string|null, confidence?: float, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, region?: string|null, retention?: string|null, remoteSkipped?: string|null, remoteRetryAfter?: DateTimeImmutable|null}
+ * @phpstan-type Outcome array{status: ExtractionStatus, failure?: string|null, retryAfter?: DateTimeImmutable|null, attempts?: int, claimedAt?: null, sourcePurgeAfter?: DateTimeImmutable, dataPurgeAfter?: DateTimeImmutable|null, engine?: string, model?: string|null, confidence?: float, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, region?: string|null, retention?: string|null, remoteSkipped?: string|null, remoteRetryAfter?: DateTimeImmutable|null, splitGroup?: DocumentId|null, splitPart?: int|null}
+ * @phpstan-type Sibling array{payload: array<string, mixed>, report: ValidationReport, partyMatches: array<string, list<PartyMatch>>}
  */
 final readonly class ExtractionPipeline
 {
@@ -121,14 +137,20 @@ final readonly class ExtractionPipeline
         }
 
         $claim = new Claim($claimed);
+        $found = [];
         try {
-            $outcome = $this->finish($claimed, $this->run($claim));
+            $outcome = $this->finish($claimed, $this->run($claim, $found));
         } catch (ClaimLostException) {
             $this->logger->notice('Document extract: the claim was lost during the run; it stopped before the next paid call.', ['document_id' => $id->value]);
 
             return null;
         }
-        $next = $this->rewrite($claim, $outcome);
+        $siblings = [];
+        if ($outcome['status'] === ExtractionStatus::PendingReview && $found !== []) {
+            $outcome  = [...$outcome, 'splitGroup' => $id, 'splitPart' => 1];
+            $siblings = $this->siblings($claimed, $outcome, $found);
+        }
+        $next = $this->rewrite($claim, $outcome, $siblings);
         if (!$next instanceof Extraction) {
             // Erased, decided or re-queued after the lease meanwhile: its new state wins.
             return null;
@@ -137,8 +159,67 @@ final readonly class ExtractionPipeline
         if ($next->status === ExtractionStatus::Deferred && $next->failure !== 'budget') {
             $this->queue->enqueue($id, $this->settings->retryDelay);
         }
+        $status = $this->extracted($id, $next);
+        foreach ($siblings as $sibling) {
+            $this->extracted($sibling->id, $sibling);
+        }
 
-        return $this->extracted($id, $next);
+        return $status;
+    }
+
+    /**
+     * The sibling extractions of a split file: one per further document, `pending_review`, sharing the source, the
+     * uploader, the subjects, the engine and the retention dates of the first; part 2..n of the group named after the
+     * first. A re-uploaded file's siblings point at the same part of the earlier upload.
+     *
+     * @param Outcome $outcome
+     * @param list<Sibling> $found
+     *
+     * @return list<Extraction>
+     */
+    private function siblings(Extraction $first, array $outcome, array $found): array
+    {
+        $earlier = [];
+        if ($first->duplicateOf instanceof DocumentId) {
+            foreach ($this->store->splitGroup($first->tenant, $first->duplicateOf) as $part) {
+                if ($part->splitPart !== null) {
+                    $earlier[$part->splitPart] = $part->id;
+                }
+            }
+        }
+        $now      = $this->clock->now();
+        $siblings = [];
+        foreach ($found as $i => $sibling) {
+            $part       = $i + 2;
+            $siblings[] = new Extraction(
+                $this->ids->next(),
+                $first->tenant,
+                $first->documentType,
+                ExtractionStatus::PendingReview,
+                $first->source,
+                $first->uploadedBy,
+                $first->createdAt,
+                $now,
+                subjects: $first->subjects,
+                engine: $outcome['engine'] ?? null,
+                model: $outcome['model'] ?? null,
+                confidence: $sibling['report']->confidence(),
+                payload: $sibling['payload'],
+                issues: $sibling['report']->issues,
+                fieldConfidence: $sibling['report']->fieldConfidence,
+                partyMatches: $sibling['partyMatches'],
+                attempts: $first->attempts,
+                duplicateOf: $earlier[$part] ?? null,
+                sourcePurgeAfter: $outcome['sourcePurgeAfter'] ?? null,
+                dataPurgeAfter: $outcome['dataPurgeAfter'] ?? null,
+                region: $outcome['region'] ?? null,
+                retention: $outcome['retention'] ?? null,
+                splitGroup: $first->id,
+                splitPart: $part,
+            );
+        }
+
+        return $siblings;
     }
 
     /**
@@ -146,15 +227,18 @@ final readonly class ExtractionPipeline
      * the run) does not lose the work: the changes are applied to the newer version. Anything else (erased, decided,
      * re-queued after the lease and claimed again) wins, and null is returned.
      *
+     * The siblings of a split file are inserted in the same write unit, only when the conditional write wins.
+     *
      * @param array{claimedAt: DateTimeImmutable}|Outcome $changes
+     * @param list<Extraction> $siblings
      */
-    private function rewrite(Claim $claim, array $changes): ?Extraction
+    private function rewrite(Claim $claim, array $changes, array $siblings = []): ?Extraction
     {
         $held = $claim->doc->claimedAt?->format('Y-m-d H:i:s.u');
         for ($try = 0; $try < 3; ++$try) {
             $base = $claim->doc;
             $next = ExtractionChanges::apply($base, $changes, $this->clock->now());
-            if ($this->writer->write(fn (): bool => $this->store->update($next, $base->version))) {
+            if ($this->writer->write(fn (): bool => $this->store->update($next, $base->version) && $this->insertAll($siblings))) {
                 $claim->doc = $next;
 
                 return $next;
@@ -167,6 +251,20 @@ final readonly class ExtractionPipeline
         }
 
         return null;
+    }
+
+    /**
+     * Inserts the siblings of a split file (inside the caller's write unit).
+     *
+     * @param list<Extraction> $siblings
+     */
+    private function insertAll(array $siblings): bool
+    {
+        foreach ($siblings as $sibling) {
+            $this->store->insert($sibling);
+        }
+
+        return true;
     }
 
     /**
@@ -201,6 +299,7 @@ final readonly class ExtractionPipeline
             $next->subjects,
             $next->failure,
             $next->retryAfter,
+            $next->splitGroup,
         ));
         $this->logger->info('Document extract: processed.', ['document_id' => $id->value, 'status' => $next->status->value, 'engine' => $next->engine, 'reason' => $next->failure]);
 
@@ -232,14 +331,19 @@ final readonly class ExtractionPipeline
     }
 
     /**
-     * The outcome of the run.
+     * The outcome of the run; `$found` receives the further documents of a split file.
+     *
+     * @param list<Sibling>|null $found
+     *
+     * @param-out list<Sibling> $found
      *
      * @return Outcome
      */
-    private function run(Claim $claim): array
+    private function run(Claim $claim, ?array &$found = null): array
     {
-        $doc  = $claim->doc;
-        $type = $this->types->get($doc->documentType);
+        $found = [];
+        $doc   = $claim->doc;
+        $type  = $this->types->get($doc->documentType);
         if (!$type instanceof DocumentTypeInterface) {
             return ['status' => ExtractionStatus::Failed, 'failure' => 'document_type'];
         }
@@ -264,7 +368,7 @@ final readonly class ExtractionPipeline
             }
         }
         try {
-            return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects));
+            return $this->cascade($claim, $type, new ExtractionInput($doc->id, $doc->tenant, $doc->uploadedBy, $doc->source->mediaType, $path, $doc->source->pages, $doc->subjects), $found);
         } finally {
             // @igor-ignore - ScratchFilesInterface::remove() deletes a temporary file on disk; the service holds no per-request state.
             $this->scratch->remove($path);
@@ -274,13 +378,18 @@ final readonly class ExtractionPipeline
     /**
      * Tries the engines in order; removes the PDF copy cut for remote engines afterwards.
      *
+     * @param list<Sibling>|null $found
+     *
+     * @param-out list<Sibling> $found
+     *
      * @return Outcome
      */
-    private function cascade(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input): array
+    private function cascade(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input, ?array &$found): array
     {
-        $copy = null;
+        $found = [];
+        $copy  = null;
         try {
-            return $this->tryEngines($claim, $type, $input, $copy);
+            return $this->tryEngines($claim, $type, $input, $copy, $found);
         } finally {
             if (is_string($copy)) {
                 // @igor-ignore - ScratchFilesInterface::remove() deletes a temporary file on disk; the service holds no per-request state.
@@ -310,12 +419,16 @@ final readonly class ExtractionPipeline
     /**
      * The engine loop of {@see self::cascade()}.
      *
+     * @param list<Sibling>|null $found
+     *
      * @param-out PdfCopyFailure|string|null $copy
+     * @param-out list<Sibling> $found
      *
      * @return Outcome
      */
-    private function tryEngines(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input, string|PdfCopyFailure|null &$copy): array
+    private function tryEngines(Claim $claim, DocumentTypeInterface $type, ExtractionInput $input, string|PdfCopyFailure|null &$copy, ?array &$found): array
     {
+        $found     = [];
         $doc       = $claim->doc;
         $accept    = $this->settings->acceptConfidence($doc->tenant);
         $best      = null;
@@ -370,10 +483,14 @@ final readonly class ExtractionPipeline
                 continue;
             }
             if ($candidate->text !== null && $candidate->text !== '' && (!$input->hasText() || ($candidate->textConfidence ?? 0.0) > ($input->textConfidence ?? 0.0))) {
-                $input = $input->withText($candidate->text, $candidate->textConfidence);
+                $input = $input->withText(PanMasker::text($candidate->text), $candidate->textConfidence);
             }
-            $payload = $type->normalise($candidate->fields);
-            $result  = new ExtractionResult($engine->name(), $candidate->model, $payload, $type->validate($payload, $candidate->fieldConfidence, $candidate->defaultConfidence), $engine->region($doc->tenant), $engine->retention($doc->tenant));
+            if ($candidate->siblings !== [] && $this->settings->splitAccounts && count($candidate->siblings) + 1 > $this->settings->maxAccounts) {
+                $this->logger->warning('Document extract: the file holds more accounts than allowed.', ['document_id' => $doc->id->value, 'engine' => $engine->name(), 'accounts' => count($candidate->siblings) + 1]);
+
+                return ['status' => ExtractionStatus::Failed, 'failure' => 'too_many_accounts'];
+            }
+            $result = $this->result($engine, $type, $candidate, $doc);
             if (!$best instanceof ExtractionResult || $this->better($result, $best)) {
                 $best = $result;
             }
@@ -383,6 +500,10 @@ final readonly class ExtractionPipeline
         }
 
         if ($best instanceof ExtractionResult) {
+            foreach ($best->siblings as $sibling) {
+                $found[] = [...$sibling, 'partyMatches' => $this->parties->match($doc->tenant, $doc->uploadedBy, $type, $sibling['payload'])];
+            }
+
             return [
                 'status'           => ExtractionStatus::PendingReview,
                 'engine'           => $best->engine,
@@ -407,6 +528,28 @@ final readonly class ExtractionPipeline
         }
 
         return ['status' => ExtractionStatus::Failed, 'failure' => 'no_engine', 'remoteSkipped' => $skipped];
+    }
+
+    /**
+     * The normalised, masked and validated candidate of one engine, with the further documents of the same file.
+     * When siblings are off (`engines.norma43.split_accounts: false`) they are dropped and the first document is
+     * flagged with the warning `ACCOUNTS_IGNORED`, so it is never silent.
+     */
+    private function result(DocumentExtractorInterface $engine, DocumentTypeInterface $type, EngineCandidate $candidate, Extraction $doc): ExtractionResult
+    {
+        $payload  = PanMasker::payload($type->normalise($candidate->fields));
+        $report   = $type->validate($payload, $candidate->fieldConfidence, $candidate->defaultConfidence);
+        $siblings = [];
+        if ($candidate->siblings !== [] && !$this->settings->splitAccounts) {
+            $report = new ValidationReport([...$report->issues, Issue::warning('ACCOUNTS_IGNORED', 'account')], $report->fieldConfidence);
+        } else {
+            foreach ($candidate->siblings as $fields) {
+                $sibling    = PanMasker::payload($type->normalise($fields));
+                $siblings[] = ['payload' => $sibling, 'report' => $type->validate($sibling, $candidate->fieldConfidence, $candidate->defaultConfidence)];
+            }
+        }
+
+        return new ExtractionResult($engine->name(), $candidate->model, $payload, $report, $engine->region($doc->tenant), $engine->retention($doc->tenant), $siblings);
     }
 
     /**

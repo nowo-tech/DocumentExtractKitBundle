@@ -110,6 +110,18 @@ final class ReviewServiceRowsTest extends TestCase
         self::assertSame([0, 1, 0, 0], [$event->fieldsChanged, $event->rowsAdded, $event->rowsRemoved, $event->rowsChanged]);
     }
 
+    public function testACardNumberInANewRowIsMasked(): void
+    {
+        $this->seedInvoice();
+
+        $next = $this->service()->addRow($this->tenant, SequentialIdGenerator::id(1), 3, $this->bob, 'lines', ['description' => 'Card 5555555555554444', 'amount' => '5.00']);
+
+        $lines = $next->payload['lines'];
+        self::assertIsArray($lines);
+        self::assertIsArray($lines[1]);
+        self::assertSame('Card ************4444', $lines[1]['description']);
+    }
+
     public function testAddingAtAPositionMovesTheConfidenceOfTheFollowingRows(): void
     {
         $this->seedRows([['amount' => '1', 'note' => 'a'], ['amount' => '2', 'note' => null]], ['items.0.amount' => 0.4, 'items.0.note' => 0.3, 'items.1.amount' => 0.2, 'items.1' => 0.1, 'total' => 0.9, 'itemsx.0.amount' => 0.5]);

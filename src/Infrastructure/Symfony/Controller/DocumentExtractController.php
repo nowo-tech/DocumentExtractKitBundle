@@ -592,6 +592,12 @@ final readonly class DocumentExtractController
                 $items[] = new DetailItem($this->label('document_extract.ui.show.duplicate'), $this->trans('document_extract.ui.show.duplicate_of'), $this->url('show', ['id' => $earlier->id->value]), 'warning', ['data-testid' => 'document-extract-duplicate']);
             }
         }
+        foreach ($this->queries->siblings($extraction) as $sibling) {
+            // The other accounts of the same file, each its own document (only those the viewer may see).
+            if ($this->guard->may($actor, $tenant, DocumentAction::View, $sibling)) {
+                $items[] = new DetailItem($this->label('document_extract.ui.show.split', ['%part%' => (string) $sibling->splitPart]), $this->trans('document_extract.ui.show.split_open', ['%part%' => (string) $sibling->splitPart]), $this->url('show', ['id' => $sibling->id->value]), 'info', ['data-testid' => 'document-extract-split-' . $sibling->splitPart]);
+            }
+        }
         foreach ($extraction->partyMatches as $role => $candidates) {
             $labels = [];
             foreach ($candidates as $match) {

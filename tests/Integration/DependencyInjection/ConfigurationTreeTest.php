@@ -85,6 +85,8 @@ final class ConfigurationTreeTest extends TestCase
      */
     public static function invalid(): iterable
     {
+        yield 'norma43 max accounts low' => [['engines' => ['norma43' => ['max_accounts' => 0]]], 'max_accounts'];
+        yield 'norma43 max accounts high' => [['engines' => ['norma43' => ['max_accounts' => 201]]], 'max_accounts'];
         yield 'prefix' => [['doctrine' => ['table_prefix' => 'Bad-Prefix']], 'table_prefix must match'];
         yield 'prefix type' => [['doctrine' => ['table_prefix' => 5]], 'table_prefix must match'];
         yield 'mapping' => [['doctrine' => ['mapping' => 'yaml']], 'mapping'];
@@ -127,6 +129,17 @@ final class ConfigurationTreeTest extends TestCase
         yield 'party key id reused' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'key_id' => 'k2', 'previous' => ['k2' => str_repeat('p', 32)]]], 'must not reuse the current party_keys.key_id'];
         yield 'party key previous type' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 5]]], 'must be at least 32 bytes'];
         yield 'csv header' => [['engines' => ['csv' => ['mappings' => ['bank' => ['columns' => []]]]]], 'header'];
+    }
+
+    #[Test]
+    public function theNorma43AndExportDefaults(): void
+    {
+        $defaults = self::process([]);
+        self::assertSame(['split_accounts' => true, 'max_accounts' => 20], self::at($defaults, 'engines', 'norma43'));
+        self::assertFalse(self::at($defaults, 'export', 'include_address'));
+        $set = self::process(['engines' => ['norma43' => ['split_accounts' => false, 'max_accounts' => 200]], 'export' => ['include_address' => true]]);
+        self::assertSame(['split_accounts' => false, 'max_accounts' => 200], self::at($set, 'engines', 'norma43'));
+        self::assertTrue(self::at($set, 'export', 'include_address'));
     }
 
     #[Test]

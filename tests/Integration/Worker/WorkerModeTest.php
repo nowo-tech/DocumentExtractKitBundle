@@ -9,8 +9,10 @@ use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
@@ -29,6 +31,7 @@ use Symfony\Component\HttpFoundation\Response;
 use function array_filter;
 use function array_map;
 use function array_values;
+use function dirname;
 use function gc_collect_cycles;
 use function is_string;
 use function json_encode;
@@ -151,6 +154,40 @@ final class WorkerModeTest extends KernelTestCase
         }
 
         self::assertSame(['Authorization: Bearer local-test-key-a1', 'Authorization: Bearer local-test-key-a2', 'Authorization: Bearer local-test-key-b', '(none)'], $headers);
+    }
+
+    /**
+     * Multi-account Norma 43 files of two tenants on one kernel: each file's siblings carry its own tenant, uploader
+     * and group, and a re-upload points every part at the earlier upload of the same tenant only.
+     */
+    #[Test]
+    public function splitFilesOfTwoTenantsOnOneKernelStayApart(): void
+    {
+        $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver']], ['ui' => true, 'api' => true]);
+        $intake = $this->service(IntakeService::class, IntakeService::class);
+        $store  = $this->service(ExtractionStoreInterface::class, ExtractionStoreInterface::class);
+        $file   = dirname(__DIR__, 2) . '/Fixtures/Files/norma43-multi.txt';
+        $upload = static fn (string $tenant, string $actor): Extraction => $intake->intake(new IntakeRequest(new TenantId($tenant), new ActorId($actor), 'bank_statement', $file));
+
+        $acme  = $upload('acme', 'alice');
+        $beta  = $upload('beta', 'bob');
+        $again = $upload('acme', 'alice');
+
+        foreach ([[$acme, 'acme', 'alice'], [$beta, 'beta', 'bob'], [$again, 'acme', 'alice']] as [$first, $tenant, $actor]) {
+            $parts = $store->splitGroup(new TenantId($tenant), $first->id);
+            self::assertCount(3, $parts);
+            foreach ($parts as $part) {
+                self::assertSame([$tenant, $actor, ExtractionStatus::PendingReview], [$part->tenant->value, $part->uploadedBy->value, $part->status]);
+            }
+        }
+        self::assertSame([], $store->splitGroup(new TenantId('beta'), $acme->id));
+        $earlier = array_map(static fn (Extraction $e): string => $e->id->value, $store->splitGroup(new TenantId('acme'), $acme->id));
+        self::assertSame($earlier, array_map(static fn (Extraction $e): ?string => $e->duplicateOf?->value, $store->splitGroup(new TenantId('acme'), $again->id)));
+        self::assertNull($store->splitGroup(new TenantId('beta'), $beta->id)[1]->duplicateOf, 'never a duplicate of another tenant');
+
+        $list = (string) $this->request('bob', 'beta', '/api/document-extract/v1/documents')->getContent();
+        self::assertSame(3, substr_count($list, '"id"'));
+        self::assertStringNotContainsString($acme->id->value, $list);
     }
 
     #[Test]

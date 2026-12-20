@@ -6,6 +6,9 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Api;
 
 use Nowo\DocumentExtractKitBundle\Domain\Exception\IntakeRefusedException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Type\CardStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\TransferReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\UtilityBillType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\ApiProblem;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -69,6 +72,18 @@ final class OpenApiContractTest extends TestCase
         $reasons = array_values((new ReflectionClass(IntakeRefusedException::class))->getConstants());
         self::assertEqualsCanonicalizing($reasons, self::map($problem['reason'] ?? null)['enum'] ?? null);
         self::assertSame(array_map(static fn (ExtractionStatus $s): string => $s->value, ExtractionStatus::cases()), self::map($schemas['Status'] ?? null)['enum'] ?? null);
+    }
+
+    #[Test]
+    public function theDataSchemasOfTheNewTypesAreTheirJsonSchemas(): void
+    {
+        $schemas = self::map(self::map(self::spec()['components'] ?? null)['schemas'] ?? null);
+        foreach (['TransferReceiptData' => new TransferReceiptType(), 'CardStatementData' => new CardStatementType(), 'UtilityBillData' => new UtilityBillType()] as $name => $type) {
+            self::assertEquals($type->jsonSchema(), $schemas[$name] ?? null, $name);
+        }
+        $document = self::map(self::map($schemas['Document'] ?? null)['required'] ?? null);
+        self::assertContains('split_group', $document);
+        self::assertContains('split_part', $document);
     }
 
     /**

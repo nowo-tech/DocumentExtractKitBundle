@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Application;
 
 use DateTimeImmutable;
+use Nowo\DocumentExtractKitBundle\Application\ExtractionChanges;
 use Nowo\DocumentExtractKitBundle\Application\Maintenance;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
@@ -71,6 +72,45 @@ final class MaintenanceTest extends TestCase
         self::assertEquals(new DateTimeImmutable('2026-03-01 12:00:00'), $purged->sourcePurgedAt);
         self::assertSame(2, $purged->version);
         self::assertSame(0, $this->service()->purgeSources());
+    }
+
+    public function testASplitFileIsPurgedOnlyWhenNoSiblingNeedsItAnyMore(): void
+    {
+        $due = new DateTimeImmutable('2026-03-01 11:00:00');
+        // One source file, three documents: part 1 decided and due, part 2 still waiting for review, part 3 due.
+        $first = $this->store->put(Extractions::make(1, status: ExtractionStatus::Approved, sourcePurgeAfter: $due, reference: 'acme/file', splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(2, status: ExtractionStatus::PendingReview, sourcePurgeAfter: new DateTimeImmutable('2026-06-01'), reference: 'acme/file', splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(3, status: ExtractionStatus::Rejected, sourcePurgeAfter: $due, reference: 'acme/file', splitGroup: 1, splitPart: 3));
+        $this->sources->seed($first->source->reference, 'x');
+
+        self::assertSame(0, $this->service()->purgeSources());
+        self::assertTrue($this->sources->has('acme/file'));
+        self::assertNull($this->get(1)->sourcePurgeAfter, 'a due part drops its own date while a sibling needs the file');
+        self::assertNull($this->get(3)->sourcePurgeAfter);
+        self::assertNull($this->get(1)->sourcePurgedAt);
+
+        // The last part is decided and becomes due: it purges the file for every part.
+        $this->store->put(ExtractionChanges::apply($this->get(2), ['status' => ExtractionStatus::Approved, 'sourcePurgeAfter' => $due], $due));
+        self::assertSame(3, $this->service()->purgeSources());
+        self::assertFalse($this->sources->has('acme/file'));
+        foreach ([1, 2, 3] as $n) {
+            self::assertEquals(new DateTimeImmutable('2026-03-01 12:00:00'), $this->get($n)->sourcePurgedAt);
+        }
+        self::assertSame(0, $this->service()->purgeSources());
+    }
+
+    public function testEveryPartOfASplitFileDueAtOnceIsPurgedOnce(): void
+    {
+        $due = new DateTimeImmutable('2026-03-01 11:00:00');
+        $this->store->put(Extractions::make(1, status: ExtractionStatus::Approved, sourcePurgeAfter: $due, reference: 'acme/file', splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(2, status: ExtractionStatus::Approved, sourcePurgeAfter: $due, reference: 'acme/file', splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(3, status: ExtractionStatus::Approved, sourcePurgedAt: $due, reference: 'acme/file', splitGroup: 1, splitPart: 3));
+        $this->sources->seed('acme/file', 'x');
+
+        self::assertSame(2, $this->service()->purgeSources());
+        self::assertFalse($this->sources->has('acme/file'));
+        self::assertEquals($due, $this->get(3)->sourcePurgedAt, 'a part already purged is left alone');
+        self::assertSame([], $this->logger->lines());
     }
 
     /**

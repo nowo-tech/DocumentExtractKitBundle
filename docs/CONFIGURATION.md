@@ -89,6 +89,7 @@ nowo_document_extract_kit:
         csv_decimal: '.'                # '.' | ','
         csv_bom: false                  # UTF-8 byte-order mark (spreadsheet programs)
         max_documents: 10000            # extractions in one export, 1..1000000
+        include_address: false          # utility bill supply address in CSV exports (personal data, Q-DX2-12)
     messenger:
         enabled: false                  # process through Messenger (else in the uploading request)
         bus: messenger.default_bus
@@ -152,6 +153,9 @@ nowo_document_extract_kit:
             max_response_bytes: 4194304 # largest answer read, 65536..33554432
             region: null                # where the endpoint runs, stated to administrators
             retention: null             # what the endpoint keeps, stated to administrators
+        norma43:
+            split_accounts: true        # one extraction per account of a file; false: first account + warning ACCOUNTS_IGNORED
+            max_accounts: 20            # 1..200; a file with more accounts fails with too_many_accounts
     remote:
         enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
@@ -295,7 +299,7 @@ by implementing the interface: autoconfiguration adds the tag). Ports live in `N
 | `DocumentExtractAuditSinkInterface` | PSR-3 log, or the AuditKit action log | `audit.sink` | Where audit entries go |
 | `ExtractionQueueInterface` | Synchronous, or Messenger with `messenger.enabled` | `messenger.*` | How a stored document reaches the pipeline |
 | `DocumentExtractorInterface` (tag `nowo_document_extract_kit.extractor`) | Built-in engines | Add your own (autoconfigured) | Extra engines in the cascade |
-| `DocumentTypeInterface` (tag `nowo_document_extract_kit.document_type`) | `receipt`, `invoice`, `bank_statement` | Add your own (autoconfigured) | Extra document types |
+| `DocumentTypeInterface` (tag `nowo_document_extract_kit.document_type`) | `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill` | Add your own (autoconfigured) | Extra document types |
 | `ExportFormatterInterface` (tag `nowo_document_extract_kit.export_formatter`) | `json`, `csv` | Add your own (autoconfigured) | Extra export formats |
 
 Read-only services for your code: `ExtractionReaderInterface` (approved documents), `IntakeService`,

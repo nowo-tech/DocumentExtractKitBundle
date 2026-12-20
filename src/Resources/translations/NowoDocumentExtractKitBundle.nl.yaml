@@ -20,11 +20,19 @@ document_extract:
     invoice: Factuur
     receipt: Bon
     bank_statement: Bankafschrift
+    transfer_receipt: "Overboekingsbewijs"
+    card_statement: "Kaartafschrift"
+    utility_bill: "Nutsrekening"
   role:
     issuer: Afzender
     recipient: Ontvanger
     merchant: Handelaar
     account: Rekeninghouder
+    ordering_party: "Opdrachtgever"
+    beneficiary: "Begunstigde"
+    holder: "Kaarthouder"
+    supplier: "Leverancier"
+    customer: "Klant"
   reason:
     tax_id_exact: zelfde fiscaal nummer
     iban_exact: zelfde IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: De engine ondersteunt dit bestandstype niet.
     attempts: 'Alle pogingen zijn gebruikt; het document wordt niet opnieuw verwerkt.'
     review_expired: 'Niemand heeft haar op tijd beoordeeld; bestand en gegevens zijn verwijderd.'
+    too_many_accounts: 'Het bestand bevat meer rekeningen dan toegestaan; splits het of vraag de beheerder de limiet te verhogen.'
   issue:
     FIELD_MISSING: Een verplicht veld ontbreekt.
     TAX_ID_INVALID: Het fiscaal nummer is ongeldig.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: De periode eindigt voordat ze begint.
     MOVEMENT_OUT_OF_PERIOD: Een mutatie valt buiten de periode van het afschrift.
     NO_MOVEMENTS: Het afschrift bevat geen mutaties.
+    ACCOUNTS_IGNORED: 'Het bestand bevat andere rekeningen die niet zijn gelezen (splitsen staat uit).'
+    AMOUNT_NOT_POSITIVE: "Het bedrag moet groter dan nul zijn."
+    DATE_IN_FUTURE: "De datum ligt in de toekomst."
+    BIC_INVALID: "De BIC is ongeldig."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "Het te betalen bedrag is hoger dan het nieuwe saldo."
+    CUPS_INVALID: "De code van het leveringspunt (CUPS) is ongeldig."
   field:
     invoice:
       kind: Soort
@@ -149,6 +164,76 @@ document_extract:
           description: Mutatieomschrijving
           reference: Mutatiereferentie
           balance: Saldo na mutatie
+    transfer_receipt:
+      ordering_party:
+        name: "Naam opdrachtgever"
+        tax_id: "Fiscaal nummer opdrachtgever"
+        iban: "IBAN opdrachtgever"
+        email: "E-mail opdrachtgever"
+        country: "Land opdrachtgever"
+      beneficiary:
+        name: "Naam begunstigde"
+        tax_id: "Fiscaal nummer begunstigde"
+        iban: "IBAN begunstigde"
+        email: "E-mail begunstigde"
+        country: "Land begunstigde"
+        bic: "BIC begunstigde"
+      amount: "Bedrag"
+      currency: "Valuta"
+      execution_date: "Uitvoeringsdatum"
+      remittance_info: "Omschrijving"
+      end_to_end_id: "End-to-end-referentie"
+      scheme: "Schema"
+    card_statement:
+      issuer: "Kaartuitgever"
+      card_last_four: "Laatste vier cijfers van de kaart"
+      holder_name: "Kaarthouder"
+      currency: "Valuta"
+      period_start: "Begin van de periode"
+      period_end: "Einde van de periode"
+      previous_balance: "Vorig saldo"
+      new_balance: "Nieuw saldo"
+      amount_due: "Te betalen bedrag"
+      payment_due_date: "Afschrijvingsdatum"
+      movements:
+        '*':
+          date: "Transactiedatum"
+          merchant: "Handelaar"
+          amount: "Transactiebedrag"
+          currency: "Oorspronkelijke valuta"
+          original_amount: "Oorspronkelijk bedrag"
+    utility_bill:
+      supplier:
+        name: "Naam leverancier"
+        tax_id: "Fiscaal nummer leverancier"
+        iban: "IBAN leverancier"
+        email: "E-mail leverancier"
+        country: "Land leverancier"
+      customer:
+        name: "Naam klant"
+        tax_id: "Fiscaal nummer klant"
+        iban: "IBAN klant"
+        email: "E-mail klant"
+        country: "Land klant"
+      number: "Nummer"
+      issue_date: "Factuurdatum"
+      due_date: "Vervaldatum"
+      currency: "Valuta"
+      supply_address: "Leveringsadres"
+      supply_point_id: "Identificatie van het leveringspunt"
+      period_start: "Begin van de periode"
+      period_end: "Einde van de periode"
+      consumption:
+        value: "Verbruik"
+        unit: "Verbruikseenheid"
+      subtotal: "Subtotaal"
+      tax_total: "Totaal belasting"
+      total: "Totaal"
+      taxes:
+        '*':
+          rate: "Belastingtarief"
+          base: "Belastinggrondslag"
+          amount: "Belastingbedrag"
   error:
     subject: Het gekoppelde record is ongeldig.
     DOCX_001: De upload is geweigerd.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Geüpload
       duplicate: Duplicaat
       duplicate_of: Hetzelfde bestand is eerder geüpload; open het eerdere document.
+      split: 'Rekening %part%'
+      split_open: 'Een andere rekening uit hetzelfde bestand: open die.'
       remote: 'Externe engine'
       remote_skipped: 'Een externe engine is overgeslagen (%reason%); dit resultaat komt van een lokale engine.'
       remote_skipped_until: 'Externe engine overgeslagen (%reason%) tot %date%; dit resultaat komt van een lokale engine.'

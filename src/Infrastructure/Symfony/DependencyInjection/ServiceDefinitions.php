@@ -53,9 +53,12 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\CardStatementType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\InvoiceType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\ReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\TransferReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\UtilityBillType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
@@ -166,6 +169,7 @@ use function sys_get_temp_dir;
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
  *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, region: string|null, retention: string|null},
+ *     norma43: array{split_accounts: bool, max_accounts: int},
  *     openai_compatible: array{enabled: bool, base_url: string|null, allow_private: bool|string, allow_http: bool|string, api_key: string|null, model: string|null, structured_output: 'json_object'|'json_schema', count_in_budget: bool, max_pages: int, max_tokens: int, timeout: float, max_response_bytes: int, region: string|null, retention: string|null}
  * }
  * @phpstan-type Config array{
@@ -181,7 +185,7 @@ use function sys_get_temp_dir;
  *     scanner: array{service: string|null, clamd: array{dsn: string|null, connect_timeout: float, read_timeout: int}},
  *     retention: array{days: int|string, pending_days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
  *     routing: array{prefer: string, accept_confidence: float, max_attempts: int, retry_delay: int, processing_lease: int},
- *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int},
+ *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int, include_address: bool},
  *     messenger: array{enabled: bool, bus: string, transport: string|null},
  *     audit: array{auditkit: bool, sink: string|null, log_level: string},
  *     engines: Engines,
@@ -255,9 +259,11 @@ final class ServiceDefinitions
         self::settings($container, $config);
         self::audit($container, $config['audit'], $logger);
 
-        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class] as $type) {
+        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class, CardStatementType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
+        $container->setDefinition(TransferReceiptType::class, (new Definition(TransferReceiptType::class, [$clock]))->addTag(self::TYPE_TAG));
+        $container->setDefinition(UtilityBillType::class, (new Definition(UtilityBillType::class, [$config['export']['include_address']]))->addTag(self::TYPE_TAG));
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
         self::engines($container, $config['engines'], $logger, $config['routing']['processing_lease']);
         $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
@@ -457,6 +463,8 @@ final class ServiceDefinitions
             $config['intake']['reuse_duplicates'],
             // The local vision model settings when the host's settings_provider does not answer them.
             new Reference($own),
+            $config['engines']['norma43']['split_accounts'],
+            $config['engines']['norma43']['max_accounts'],
         ]))->setPublic(true));
     }
 

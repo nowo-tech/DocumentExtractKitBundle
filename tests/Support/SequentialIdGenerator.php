@@ -15,10 +15,15 @@ use function sprintf;
  */
 final class SequentialIdGenerator implements IdGeneratorInterface
 {
-    private int $next = 0;
-
     /** @var list<string> */
     public array $uuids = [];
+
+    /**
+     * @param int $next the ids handed out start after this one
+     */
+    public function __construct(private int $next = 0)
+    {
+    }
 
     /**
      * The n-th id this generator hands out (1-based).

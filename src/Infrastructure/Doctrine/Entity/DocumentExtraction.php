@@ -20,6 +20,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(name: 'document_extraction_source_due', columns: ['source_purge_after'])]
 #[ORM\Index(name: 'document_extraction_data_due', columns: ['data_purge_after'])]
 #[ORM\UniqueConstraint(name: 'document_extraction_retry_key', columns: ['tenant', 'uploaded_by', 'idempotency_key'])]
+#[ORM\UniqueConstraint(name: 'document_extraction_split', columns: ['tenant', 'split_group', 'split_part'])]
 class DocumentExtraction
 {
     /**
@@ -102,6 +103,11 @@ class DocumentExtraction
         // 0.2.0: SHA-256 of the upload request kept with the idempotency key (Q-DX2-3).
         #[ORM\Column(name: 'request_fingerprint', type: 'string', length: 64, nullable: true, options: ['fixed' => true])]
         public readonly ?string $requestFingerprint = null,
+        // 0.2.0: siblings of a file with several accounts (Q-DX2-6): the first part's id and the part number.
+        #[ORM\Column(name: 'split_group', type: 'string', length: 36, nullable: true)]
+        public readonly ?string $splitGroup = null,
+        #[ORM\Column(name: 'split_part', type: 'smallint', nullable: true)]
+        public readonly ?int $splitPart = null,
     ) {
     }
 }

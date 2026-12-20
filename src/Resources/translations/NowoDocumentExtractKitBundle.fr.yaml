@@ -20,11 +20,19 @@ document_extract:
     invoice: Facture
     receipt: Reçu
     bank_statement: Relevé bancaire
+    transfer_receipt: "Avis de virement"
+    card_statement: "Relevé de carte"
+    utility_bill: "Facture de fourniture"
   role:
     issuer: Émetteur
     recipient: Destinataire
     merchant: Commerçant
     account: Titulaire du compte
+    ordering_party: "Donneur d'ordre"
+    beneficiary: "Bénéficiaire"
+    holder: "Titulaire de la carte"
+    supplier: "Fournisseur"
+    customer: "Client"
   reason:
     tax_id_exact: même numéro fiscal
     iban_exact: même IBAN
@@ -46,6 +54,7 @@ document_extract:
     unsupported: Le moteur ne prend pas en charge ce type de fichier.
     attempts: 'Toutes les tentatives ont été utilisées ; le document ne sera plus traité.'
     review_expired: 'Personne ne l''a révisée à temps ; son fichier et ses données ont été purgés.'
+    too_many_accounts: 'Le fichier contient plus de comptes que permis ; divisez-le ou demandez à l''administrateur d''augmenter la limite.'
   issue:
     FIELD_MISSING: Un champ obligatoire est manquant.
     TAX_ID_INVALID: Le numéro fiscal n'est pas valide.
@@ -67,6 +76,12 @@ document_extract:
     PERIOD_INVALID: La période se termine avant de commencer.
     MOVEMENT_OUT_OF_PERIOD: Un mouvement se situe en dehors de la période du relevé.
     NO_MOVEMENTS: Le relevé ne contient aucun mouvement.
+    ACCOUNTS_IGNORED: 'Le fichier contient d''autres comptes qui n''ont pas été lus (la séparation est désactivée).'
+    AMOUNT_NOT_POSITIVE: "Le montant doit être supérieur à zéro."
+    DATE_IN_FUTURE: "La date est dans le futur."
+    BIC_INVALID: "Le BIC n'est pas valide."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "Le montant à payer dépasse le nouveau solde."
+    CUPS_INVALID: "Le code du point de fourniture (CUPS) n'est pas valide."
   field:
     invoice:
       kind: Nature
@@ -149,6 +164,76 @@ document_extract:
           description: Libellé du mouvement
           reference: Référence du mouvement
           balance: Solde après le mouvement
+    transfer_receipt:
+      ordering_party:
+        name: "Nom du donneur d'ordre"
+        tax_id: "Identifiant fiscal du donneur d'ordre"
+        iban: "IBAN du donneur d'ordre"
+        email: "E-mail du donneur d'ordre"
+        country: "Pays du donneur d'ordre"
+      beneficiary:
+        name: "Nom du bénéficiaire"
+        tax_id: "Identifiant fiscal du bénéficiaire"
+        iban: "IBAN du bénéficiaire"
+        email: "E-mail du bénéficiaire"
+        country: "Pays du bénéficiaire"
+        bic: "BIC du bénéficiaire"
+      amount: "Montant"
+      currency: "Devise"
+      execution_date: "Date d'exécution"
+      remittance_info: "Motif du virement"
+      end_to_end_id: "Référence de bout en bout"
+      scheme: "Schéma"
+    card_statement:
+      issuer: "Émetteur de la carte"
+      card_last_four: "Quatre derniers chiffres de la carte"
+      holder_name: "Titulaire de la carte"
+      currency: "Devise"
+      period_start: "Début de la période"
+      period_end: "Fin de la période"
+      previous_balance: "Solde précédent"
+      new_balance: "Nouveau solde"
+      amount_due: "Montant à payer"
+      payment_due_date: "Date d'échéance du paiement"
+      movements:
+        '*':
+          date: "Date du mouvement"
+          merchant: "Commerçant"
+          amount: "Montant du mouvement"
+          currency: "Devise d'origine"
+          original_amount: "Montant d'origine"
+    utility_bill:
+      supplier:
+        name: "Nom du fournisseur"
+        tax_id: "Identifiant fiscal du fournisseur"
+        iban: "IBAN du fournisseur"
+        email: "E-mail du fournisseur"
+        country: "Pays du fournisseur"
+      customer:
+        name: "Nom du client"
+        tax_id: "Identifiant fiscal du client"
+        iban: "IBAN du client"
+        email: "E-mail du client"
+        country: "Pays du client"
+      number: "Numéro"
+      issue_date: "Date d'émission"
+      due_date: "Date d'échéance"
+      currency: "Devise"
+      supply_address: "Adresse de fourniture"
+      supply_point_id: "Identifiant du point de fourniture"
+      period_start: "Début de la période"
+      period_end: "Fin de la période"
+      consumption:
+        value: "Consommation"
+        unit: "Unité de consommation"
+      subtotal: "Sous-total"
+      tax_total: "Total des taxes"
+      total: "Total"
+      taxes:
+        '*':
+          rate: "Taux de taxe"
+          base: "Base de la taxe"
+          amount: "Montant de la taxe"
   error:
     subject: L'enregistrement lié n'est pas valide.
     DOCX_001: L'envoi a été refusé.
@@ -218,6 +303,8 @@ document_extract:
       uploaded: Envoyé
       duplicate: Doublon
       duplicate_of: Le même fichier a déjà été envoyé ; ouvrez le document précédent.
+      split: 'Compte %part%'
+      split_open: 'Un autre compte du même fichier : ouvrez-le.'
       remote: 'Moteur distant'
       remote_skipped: 'Un moteur distant a été ignoré (%reason%) ; ce résultat vient d''un moteur local.'
       remote_skipped_until: 'Moteur distant ignoré (%reason%) jusqu''au %date% ; ce résultat vient d''un moteur local.'

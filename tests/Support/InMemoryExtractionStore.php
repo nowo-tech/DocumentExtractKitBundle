@@ -133,7 +133,7 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
     {
         $latest = null;
         foreach ($this->rows as $row) {
-            if ($row->tenant->equals($tenant) && $row->source->sha256 === $sha256 && $row->documentType === $documentType
+            if ($row->tenant->equals($tenant) && $row->source->sha256 === $sha256 && $row->documentType === $documentType && ($row->splitPart ?? 1) === 1
                 && (!$latest instanceof Extraction || $row->createdAt >= $latest->createdAt)) {
                 $latest = $row;
             }
@@ -344,6 +344,19 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         return array_slice($ids, 0, $limit);
     }
 
+    public function splitGroup(TenantId $tenant, DocumentId $group): array
+    {
+        $out = [];
+        foreach ($this->rows as $row) {
+            if ($row->tenant->equals($tenant) && $row->splitGroup?->value === $group->value) {
+                $out[] = self::metadata($row);
+            }
+        }
+        usort($out, static fn (Extraction $a, Extraction $b): int => $a->splitPart <=> $b->splitPart);
+
+        return $out;
+    }
+
     public function delete(DocumentId $id): void
     {
         $this->deleted[] = $id->value;
@@ -415,6 +428,8 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
             $e->remoteSkipped,
             $e->remoteRetryAfter,
             $e->requestFingerprint,
+            $e->splitGroup,
+            $e->splitPart,
         );
     }
 

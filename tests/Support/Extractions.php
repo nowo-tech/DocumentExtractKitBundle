@@ -64,8 +64,13 @@ final class Extractions
         int $pages = 1,
         string $content = 'file',
         ?string $reference = null,
+        DocumentId|int|null $duplicateOf = null,
+        DocumentId|int|null $splitGroup = null,
+        ?int $splitPart = null,
     ): Extraction {
-        $id = is_int($id) ? SequentialIdGenerator::id($id) : $id;
+        $id          = is_int($id) ? SequentialIdGenerator::id($id) : $id;
+        $duplicateOf = is_int($duplicateOf) ? SequentialIdGenerator::id($duplicateOf) : $duplicateOf;
+        $splitGroup  = is_int($splitGroup) ? SequentialIdGenerator::id($splitGroup) : $splitGroup;
 
         return new Extraction(
             $id,
@@ -90,13 +95,15 @@ final class Extractions
             $failure,
             $attempts,
             $sourcePurgedAt,
-            null,
+            $duplicateOf,
             $idempotencyKey,
             $claimedAt,
             $retryAfter,
             $sourcePurgeAfter,
             $dataPurgeAfter,
             $dataPurgedAt,
+            splitGroup: $splitGroup,
+            splitPart: $splitPart,
         );
     }
 }

@@ -1,0 +1,16 @@
+FACTURA DE ELECTRICIDAD
+Nº factura: UB-2026-0042
+Fecha de factura: 10/02/2026
+Fecha de cargo: 20/02/2026
+Comercializadora: Energia Ejemplo SA
+CIF comercializadora: A58818501
+Titular: Cliente Ejemplo
+NIF titular: 12345678Z
+Dirección de suministro: Calle Ejemplo 1, 28000 Madrid
+CUPS: ES 0021 0000 0000 0001 RK 0F
+Periodo de facturación: del 01/01/2026 al 31/01/2026
+Consumo total: 350 kWh
+Base imponible: 70,00 €
+IVA 21%: 14,70 €
+TOTAL FACTURA: 84,70 €
+Domiciliación bancaria: ES76 2077 0024 0031 0257 5766

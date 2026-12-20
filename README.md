@@ -65,8 +65,10 @@ Captured from the demo (`make demo-screenshots`); dark variants and the overview
 - **Your own engines**: implement `DocumentExtractorInterface` (or extend `AbstractDocumentExtractor`); it is
   autoconfigured with the `nowo_document_extract_kit.extractor` tag. Engines your host already meters (an AI gateway)
   skip the bundle's budget guard.
-- **Document types**: `receipt`, `invoice`, `bank_statement`, or your own `DocumentTypeInterface`. Deterministic
-  validation with issue codes and a per-field confidence (0..1, three decimals).
+- **Document types**: `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill`,
+  or your own `DocumentTypeInterface`. Deterministic validation with issue codes and a per-field confidence (0..1,
+  three decimals). Card numbers are masked to their last four digits in every type; a Norma 43 file with several
+  accounts gives one extraction per account.
 - **Budget**: `ExtractionBudgetGuardInterface` reserves before every metered remote call and settles or releases after
   it; the default guard caps calls and pages per tenant and UTC day. A denial defers the document, never fails it.
 - **Usage events**: `ExtractionUsageRecorded` after **every** engine call (usage id, attempt, latency, tokens, cost in
