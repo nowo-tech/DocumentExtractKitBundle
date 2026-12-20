@@ -91,16 +91,19 @@
         "symfony/messenger": "^7.4 || ^8.0",
         "symfony/mime": "^7.4 || ^8.0",
         "symfony/phpunit-bridge": "^7.4 || ^8.0",
+        "symfony/rate-limiter": "^7.4 || ^8.0",
         "symfony/security-bundle": "^7.4 || ^8.0",
         "symfony/security-csrf": "^7.4 || ^8.0",
         "symfony/twig-bundle": "^7.4 || ^8.0",
-        "symfony/validator": "^7.4 || ^8.0"
+        "symfony/validator": "^7.4 || ^8.0",
+        "symfony/yaml": "^7.4 || ^8.0"
     },
     "suggest": {
         "anthropic-ai/sdk": "Claude extraction engine (engines.anthropic.enabled): the official Anthropic PHP SDK (^1.21) plus a PSR-18 client and PSR-17 factories (symfony/http-client + nyholm/psr7)",
         "symfony/http-client": "Timed PSR-18 transport of the Claude engine (connect and total timeouts)",
         "symfony/messenger": "Asynchronous processing (messenger.enabled): route Nowo\\DocumentExtractKitBundle\\Bridge\\Messenger\\ProcessExtraction to an async transport",
-        "symfony/security-bundle": "Role-based access checker of the review pages (required by ui.enabled unless security.allow_unauthenticated)",
+        "symfony/security-bundle": "Role-based access checker of the review pages and the REST API (required by ui.enabled / api.enabled unless security.allow_unauthenticated)",
+        "symfony/rate-limiter": "Rate limit of the REST API (api.rate_limiter)",
         "symfony/form": "Required by the review pages (ui.enabled)",
         "symfony/security-csrf": "Required by the review pages (ui.enabled): CSRF on every form",
         "symfony/validator": "Required by the review pages (ui.enabled): upload constraints",

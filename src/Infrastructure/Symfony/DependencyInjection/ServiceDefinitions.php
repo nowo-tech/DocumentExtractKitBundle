@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjecti
 
 use Anthropic\Client as AnthropicClient;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
+use Nowo\DocumentExtractKitBundle\Application\ApiDocumentPresenter;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
@@ -89,6 +90,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaintenanceComm
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\PersonalDataCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ProcessCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\SettingsCommand;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\ApiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
@@ -127,6 +130,7 @@ use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Validator\Constraints\File;
 use Twig\Environment;
@@ -175,6 +179,7 @@ use function sys_get_temp_dir;
  *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
+ *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, rate_limiter: string|null, per_page: int},
  *     runtime: array<string, RuntimeEntry>
  * }
  */
@@ -332,6 +337,7 @@ final class ServiceDefinitions
 
         self::commands($container, $tenant, $config['engines']);
         self::ui($container, $config);
+        self::api($container, $config, $clock);
     }
 
     /**
@@ -568,8 +574,12 @@ final class ServiceDefinitions
     {
         $ui = $config['ui'];
         $container->setParameter(CsrfProtectionPass::UI_PARAMETER, $ui['enabled']);
-        // Always registered, so a routes import of type nowo_document_extract_kit stays valid while the UI is off.
-        $container->setDefinition(DocumentExtractRouteLoader::class, (new Definition(DocumentExtractRouteLoader::class, [$ui['enabled'] ? $ui['path_prefix'] : null, '%kernel.environment%']))->addTag('routing.loader'));
+        // Always registered, so a routes import of type nowo_document_extract_kit(_api) stays valid while it is off.
+        $container->setDefinition(DocumentExtractRouteLoader::class, (new Definition(DocumentExtractRouteLoader::class, [
+            $ui['enabled'] ? $ui['path_prefix'] : null,
+            '%kernel.environment%',
+            $config['api']['enabled'] ? $config['api']['path_prefix'] : null,
+        ]))->addTag('routing.loader'));
         if (!$ui['enabled']) {
             return;
         }
@@ -579,23 +589,7 @@ final class ServiceDefinitions
         Requirement::check(class_exists(ListPage::class), 'nowo_document_extract_kit.ui.enabled needs nowo-tech/ui-kit-bundle.');
         Requirement::check(class_exists(FormKitConfig::class), 'nowo_document_extract_kit.ui.enabled needs nowo-tech/form-kit-bundle.');
         Requirement::check($security['allow_unauthenticated'] || interface_exists(AuthorizationCheckerInterface::class), 'nowo_document_extract_kit.ui.enabled needs symfony/security-bundle.');
-
-        $checker = $security['access_checker'];
-        if ($checker === 'allow_all') {
-            $container->setDefinition(AllowAllAccessChecker::class, new Definition(AllowAllAccessChecker::class));
-            $checker = AllowAllAccessChecker::class;
-        } elseif ($checker === null) {
-            $container->setDefinition(RoleAccessChecker::class, new Definition(RoleAccessChecker::class, [new Reference('security.authorization_checker'), $security['access_roles'], $security['review_roles']]));
-            $checker = RoleAccessChecker::class;
-        }
-        $container->setAlias(AccessCheckerInterface::class, $checker);
-        $container->setDefinition(DocumentExtractGuard::class, new Definition(DocumentExtractGuard::class, [
-            new Reference(ActorResolverInterface::class),
-            new Reference(TenantResolverInterface::class),
-            new Reference(AccessCheckerInterface::class),
-            new Reference(Auditor::class),
-            $security['allow_unauthenticated'],
-        ]));
+        self::guard($container, $security);
         $container->setDefinition(UiOptions::class, new Definition(UiOptions::class, [$ui['layout'], $ui['per_page'], $ui['breadcrumbs']]));
         $container->setDefinition(DocumentExtractController::class, (new Definition(DocumentExtractController::class, [
             new Reference(DocumentExtractGuard::class),
@@ -616,6 +610,69 @@ final class ServiceDefinitions
         foreach ([UploadType::class, ReviewType::class, RowType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
         }
+    }
+
+    /**
+     * The REST API (`api.*`): the controller, its presenter and options, and the container parameter
+     * `nowo_document_extract_kit.api_prefix` (the full path of the routes, for the host's `security.yaml`).
+     *
+     * @param Config $config
+     */
+    private static function api(ContainerBuilder $container, array $config, Reference $clock): void
+    {
+        $api = $config['api'];
+        $container->setParameter(self::P . 'api_prefix', rtrim($api['path_prefix'], '/') . DocumentExtractRouteLoader::API_PATH);
+        if (!$api['enabled']) {
+            return;
+        }
+        $security = $config['security'];
+        Requirement::check($security['allow_unauthenticated'] || interface_exists(AuthorizationCheckerInterface::class), 'nowo_document_extract_kit.api.enabled needs symfony/security-bundle.');
+        Requirement::check($api['rate_limiter'] === null || interface_exists(RateLimiterFactoryInterface::class), 'nowo_document_extract_kit.api.rate_limiter needs symfony/rate-limiter.');
+        self::guard($container, $security);
+        $container->setDefinition(ApiDocumentPresenter::class, new Definition(ApiDocumentPresenter::class, [new Reference(SubjectAccessInterface::class)]));
+        $container->setDefinition(ApiOptions::class, new Definition(ApiOptions::class, [$api['require_authorization_header'], $api['per_page']]));
+        $container->setDefinition(DocumentExtractApiController::class, (new Definition(DocumentExtractApiController::class, [
+            new Reference(DocumentExtractGuard::class),
+            new Reference(ExtractionQueries::class),
+            new Reference(IntakeService::class),
+            new Reference(ReviewService::class),
+            new Reference(ExportService::class),
+            new Reference(Settings::class),
+            new Reference(ApiDocumentPresenter::class),
+            new Reference('router'),
+            new Reference(Auditor::class),
+            $clock,
+            new Reference(ApiOptions::class),
+            $api['rate_limiter'] === null ? null : new Reference($api['rate_limiter']),
+        ]))->setPublic(true)->addTag('controller.service_arguments'));
+    }
+
+    /**
+     * The access checker (role based, allow-all for demos, or the host's) and the guard of the pages and the API.
+     *
+     * @param array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool} $security
+     */
+    private static function guard(ContainerBuilder $container, array $security): void
+    {
+        if ($container->hasDefinition(DocumentExtractGuard::class)) {
+            return;
+        }
+        $checker = $security['access_checker'];
+        if ($checker === 'allow_all') {
+            $container->setDefinition(AllowAllAccessChecker::class, new Definition(AllowAllAccessChecker::class));
+            $checker = AllowAllAccessChecker::class;
+        } elseif ($checker === null) {
+            $container->setDefinition(RoleAccessChecker::class, new Definition(RoleAccessChecker::class, [new Reference('security.authorization_checker'), $security['access_roles'], $security['review_roles']]));
+            $checker = RoleAccessChecker::class;
+        }
+        $container->setAlias(AccessCheckerInterface::class, $checker);
+        $container->setDefinition(DocumentExtractGuard::class, new Definition(DocumentExtractGuard::class, [
+            new Reference(ActorResolverInterface::class),
+            new Reference(TenantResolverInterface::class),
+            new Reference(AccessCheckerInterface::class),
+            new Reference(Auditor::class),
+            $security['allow_unauthenticated'],
+        ]));
     }
 
     /**

@@ -15,6 +15,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
@@ -192,6 +193,26 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * {@inheritDoc}
      */
+    public function searchAfter(TenantId $tenant, array $statuses, ?string $documentType, ?DateTimeImmutable $from, ?DateTimeImmutable $to, int $limit, ?ListCursor $after = null): array
+    {
+        $qb = $this->filtered($this->select(), $tenant, $statuses, $documentType, null);
+        if ($from instanceof DateTimeImmutable) {
+            $qb->andWhere('created_at >= :from')->setParameter('from', ExtractionRowMapper::date($from));
+        }
+        if ($to instanceof DateTimeImmutable) {
+            $qb->andWhere('created_at <= :to')->setParameter('to', ExtractionRowMapper::date($to));
+        }
+        if ($after instanceof ListCursor) {
+            $qb->andWhere('(created_at < :after_at OR (created_at = :after_at AND id < :after_id))')
+                ->setParameter('after_at', ExtractionRowMapper::date($after->createdAt))->setParameter('after_id', $after->id->value);
+        }
+
+        return $this->many($qb->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC')->setMaxResults(max(1, min(500, $limit))));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function count(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject): int
     {
         $qb = $this->filtered($this->connection->createQueryBuilder()->select('COUNT(*)')->from($this->tables->extraction()), $tenant, $statuses, $documentType, $subject);
@@ -261,6 +282,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
 
         return (int) $this->connection->createQueryBuilder()->update($this->tables->extraction())
             ->set('idempotency_key', 'NULL')
+            ->set('request_fingerprint', 'NULL')
             ->where('id IN (:ids)')->setParameter('ids', array_map(self::scalar(...), $ids), ArrayParameterType::STRING)
             ->executeStatement();
     }

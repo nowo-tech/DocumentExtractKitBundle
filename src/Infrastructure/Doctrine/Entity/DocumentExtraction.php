@@ -99,6 +99,9 @@ class DocumentExtraction
         public readonly ?DateTimeImmutable $dataPurgeAfter,
         #[ORM\Column(name: 'data_purged_at', type: 'datetime_immutable', nullable: true)]
         public readonly ?DateTimeImmutable $dataPurgedAt,
+        // 0.2.0: SHA-256 of the upload request kept with the idempotency key (Q-DX2-3).
+        #[ORM\Column(name: 'request_fingerprint', type: 'string', length: 64, nullable: true, options: ['fixed' => true])]
+        public readonly ?string $requestFingerprint = null,
     ) {
     }
 }

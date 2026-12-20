@@ -37,6 +37,7 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame('env', self::at($config, 'runtime', 'max_pages', 'source'));
         self::assertSame('document_extract.anthropic_api_key', self::at($config, 'runtime', 'anthropic_api_key', 'key'));
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
+        self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'rate_limiter' => null, 'per_page' => 50], $config['api']);
     }
 
     #[Test]
@@ -101,6 +102,9 @@ final class ConfigurationTreeTest extends TestCase
         yield 'path prefix slashes' => [['ui' => ['path_prefix' => '/a//b']], 'path_prefix must be an absolute path'];
         yield 'path prefix placeholder' => [['ui' => ['path_prefix' => '/{tenant}/docs']], 'path_prefix must be an absolute path'];
         yield 'path prefix type' => [['ui' => ['path_prefix' => 1]], 'path_prefix must be an absolute path'];
+        yield 'api path prefix' => [['api' => ['path_prefix' => 'api']], 'api.path_prefix must be an absolute path'];
+        yield 'api path prefix placeholder' => [['api' => ['path_prefix' => '/{tenant}']], 'api.path_prefix must be an absolute path'];
+        yield 'api page size' => [['api' => ['per_page' => 201]], 'per_page'];
         yield 'allow all' => [['security' => ['access_checker' => 'allow_all']], 'allow_all needs allow_unauthenticated'];
         yield 'unknown key' => [['unknown' => true], 'Unrecognized option'];
         yield 'lease' => [['routing' => ['processing_lease' => 10]], 'processing_lease'];

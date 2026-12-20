@@ -22,6 +22,7 @@
 - [Security](#security)
 - [UI](#ui)
   - [Overriding templates](#overriding-templates)
+- [REST API](#rest-api)
 - [Doctrine](#doctrine)
 - [Page count, pixel and memory limits](#page-count-pixel-and-memory-limits)
 - [Timeouts](#timeouts)
@@ -154,6 +155,12 @@ nowo_document_extract_kit:
         layout: null                    # base layout (null: nowo_ui_kit.layouts.admin)
         per_page: 25                    # 5..200
         breadcrumbs: true
+    api:                                # 0.2.0, see API.md
+        enabled: false                  # register the REST API (import type nowo_document_extract_kit_api)
+        path_prefix: /api               # host API prefix; routes at <path_prefix>/document-extract/v1
+        require_authorization_header: true   # 401 without an Authorization header (cross-site forms)
+        rate_limiter: null              # RateLimiterFactory service id (symfony/rate-limiter); key tenant + actor
+        per_page: 50                    # list page size and largest limit, 1..200
     runtime:                            # where each runtime setting comes from (see below)
         max_bytes: { source: env, key: document_extract.max_bytes, on_error: fail_closed }
         # … one entry per runtime setting
@@ -429,6 +436,17 @@ UiKit blocks and a block-level override; a full-file copy is an escape hatch. Re
 documented block is a breaking change and is listed in [UPGRADING.md](UPGRADING.md). To recover upstream, delete the
 override, clear the Twig cache and diff against the file under `vendor/nowo-tech/document-extract-kit-bundle/`.
 
+## REST API
+
+`api.enabled: true` registers the API under `api.path_prefix` + `/document-extract/v1` (import the routes with
+`type: nowo_document_extract_kit_api`) and needs SecurityBundle (unless `allow_unauthenticated`). It uses the same
+access checker, tenant resolver, subject access, intake limits and audit as the pages; the full path is the container
+parameter `nowo_document_extract_kit.api_prefix` for `security.yaml`. Keep `require_authorization_header` on: it is
+what stops a cross-site form from riding a session cookie. `rate_limiter` names a host `RateLimiterFactory` (for
+example `limiter.document_extract_api` from `framework.rate_limiter`); each request consumes one token of the key
+tenant + actor, a refusal answers 429 with `Retry-After` and is audited. Reference and examples:
+[API.md](API.md).
+
 ## Doctrine
 
 `doctrine.entity_manager` selects the connection of the tables (a DDD host may give the bundle its own entity manager
@@ -478,6 +496,8 @@ timeout) above the engines' timeouts, or enable Messenger.
 - `engines.anthropic.enabled` needs `anthropic-ai/sdk`, `symfony/http-client` and a PSR-17 implementation.
 - `messenger.enabled` needs `symfony/messenger`.
 - `ui.enabled` needs its packages and CSRF protection.
+- `api.enabled` needs SecurityBundle (unless `security.allow_unauthenticated`); `api.rate_limiter` needs
+  `symfony/rate-limiter`; `api.path_prefix` has the format of `ui.path_prefix`.
 - A `runtime.*.source` other than `env` needs the runtime setting resolver.
 - CSV mappings need `date` and `amount` (or `debit` and `credit`) columns.
 

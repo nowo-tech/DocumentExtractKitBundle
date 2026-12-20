@@ -3,6 +3,9 @@
 ## Table of contents
 
 - [To 0.2.0](#to-020)
+  - [Database schema: `request_fingerprint`](#database-schema-request_fingerprint)
+  - [REST API (opt-in)](#rest-api-opt-in)
+  - [Row corrections](#row-corrections)
 - [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
@@ -14,6 +17,51 @@
   - [Known limitations to plan for](#known-limitations-to-plan-for)
 
 ## To 0.2.0
+
+### Database schema: `request_fingerprint`
+
+One new nullable column on the extraction table (the REST API idempotency check, Q-DX2-3). Generate the migration as
+usual:
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+or write it by hand (default prefix `nowo_`; the same statement on MySQL, MariaDB, PostgreSQL and SQLite):
+
+```php
+// migrations/Version20261220000000.php
+public function up(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD request_fingerprint CHAR(64) DEFAULT NULL');
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP request_fingerprint');
+}
+```
+
+Rows of 0.1 keep `NULL` and compare a retried upload by its idempotency key only, as before. New uploads with a key
+store the SHA-256 of (file SHA-256, type, sorted records); a retry with the same key and **another** file, type or set
+of records is now refused with the intake reason `idempotency_conflict` (`409` in the API, a form error on the upload
+page) instead of returning the first extraction. The maintenance sweep clears the fingerprint with the key.
+
+### REST API (opt-in)
+
+Nothing changes until you set `api.enabled: true` and import the routes with `type: nowo_document_extract_kit_api`
+(see [API.md](API.md)). Then:
+
+- Put the API prefix (`%nowo_document_extract_kit.api_prefix%`, default `/api/document-extract/v1`) behind a
+  **stateless** firewall with your token authenticator and an `access_control` rule; do not allow credentialed CORS
+  on it. The routes are `_stateless`: a stateful firewall on the prefix makes the framework report session use.
+- `ExtractionStoreInterface` gained `searchAfter()` (keyset list). The bundle's DBAL store implements it; a host that
+  replaced the store with its own class must add it.
+- `IntakeService::submit()` returns an `IntakeOutcome` (extraction + whether this request stored it); `intake()` is
+  unchanged.
+
+### Row corrections
 
 No configuration key and no schema change for the row corrections (the `line` and `movement` tables are rewritten with
 every version, as in 0.1). Check, if you extend the bundle or override its pages:

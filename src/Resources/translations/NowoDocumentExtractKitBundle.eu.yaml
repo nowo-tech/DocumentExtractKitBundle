@@ -176,6 +176,7 @@ document_extract:
       converter: Ezin izan da fitxategia bihurtu.
       subject: Lotutako erregistro bat ez da baliozkoa edo ezin da lotu.
       idempotency_key: Berriro saiatzeko gakoa ez da baliozkoa.
+      idempotency_conflict: "Berriro saiatzeko gakoa beste fitxategi baterako erabili da jada."
   collection:
     lines: 'Lerroak'
     taxes: 'Zergak'

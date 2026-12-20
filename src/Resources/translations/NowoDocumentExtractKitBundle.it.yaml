@@ -176,6 +176,7 @@ document_extract:
       converter: Non è stato possibile convertire il file.
       subject: Un record collegato non è valido o non può essere collegato.
       idempotency_key: La chiave di ripetizione non è valida.
+      idempotency_conflict: "La chiave di ripetizione è già stata usata per un altro file."
   collection:
     lines: 'Righe'
     taxes: 'Imposte'

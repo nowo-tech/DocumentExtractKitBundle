@@ -33,11 +33,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `RowType`, templates `row.html.twig`, `_row_fragment.html.twig`, `_row_summary.html.twig`; translations in the 10
   locales. Demo: Playwright spec `rows.spec.ts`.
 
+- **REST API** (0.2.0 slice S2) under `<api.path_prefix>/document-extract/v1` (`api.enabled: false` by default; routes
+  imported with `type: nowo_document_extract_kit_api`, named `nowo_document_extract_kit_api_*`, stateless): upload
+  (`POST /documents`, multipart, `Idempotency-Key`; 202, or 200 for an idempotent retry), keyset list
+  (`GET /documents`, filters `status`, `type`, `from`, `to`, `limit`, `cursor`), status, typed result as JSON or a CSV
+  table (`Accept: text/csv`, `?table=`), corrections (`PATCH`, one of `fields` as a JSON Merge Patch, `add`, `edit`,
+  `remove`), approve / reject and link / unlink (`POST` / `DELETE /documents/{id}/subjects`). No source download
+  (Q-DX2-1). Same guard, access checker, tenant resolver, subject access, intake limits, audit and Application
+  services as the pages. Answers carry `ETag: "v<version>"`; writes need `If-Match` (missing: 428, stale: 409
+  `DOCX_003`). A request without an `Authorization` header answers 401 (`api.require_authorization_header: true`,
+  Q-DX2-2). Optional host rate limiter (`api.rate_limiter`, key tenant + actor, 429 + `Retry-After`, audited).
+  Errors are `application/problem+json` with static details. New `DocumentExtractApiController`, `ApiProblem`,
+  `ApiOptions`, `Application\ApiDocumentPresenter`; container parameter `nowo_document_extract_kit.api_prefix`;
+  OpenAPI 3.1 contract in `docs/openapi/v1.yaml` (checked by a contract test); guide in `docs/API.md`.
+- **Idempotency conflict** (Q-DX2-3): new column `document_extraction.request_fingerprint` (SHA-256 of file SHA-256,
+  type and sorted records). The same idempotency key with another file, type or set of records is refused with the
+  new intake reason `idempotency_conflict` (`IntakeRefusedException::IDEMPOTENCY_CONFLICT`, translated in the 10
+  locales), also when a concurrent retry won the insert. Rows of 0.1 compare by key only.
+- `IntakeService::submit()` returning `IntakeOutcome` (extraction + `created`), `ExtractionStoreInterface::searchAfter()`
+  and `ExtractionQueries::after()` (keyset list with date bounds), `Domain\Model\ListCursor` (opaque cursor),
+  `ExportService::exportOne()` (one extraction in a registered format).
+
 ### Changed
 
 - The review page's *Extracted fields* table no longer lists the rows of editable lists (they are in their own tables);
   scalar corrections are unchanged.
 - `ReviewService::correct()` now dispatches `DocumentCorrected` after the commit.
+- A retried upload with the same idempotency key and another file, type or set of records is refused
+  (`idempotency_conflict`) instead of returning the first extraction (see UPGRADING).
+- The access checker and the guard are registered when the pages or the API are on (they were registered with the
+  pages only).
 
 ## [0.1.1] - 2026-12-16
 

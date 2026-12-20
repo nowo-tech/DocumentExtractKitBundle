@@ -176,6 +176,7 @@ document_extract:
       converter: Non se puido converter o ficheiro.
       subject: Un rexistro vinculado non é válido ou non se pode vincular.
       idempotency_key: A chave de reintento non é válida.
+      idempotency_conflict: "A chave de reintento xa se usou para outro ficheiro."
   collection:
     lines: 'Liñas'
     taxes: 'Impostos'

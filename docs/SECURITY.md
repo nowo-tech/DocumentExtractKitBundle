@@ -11,6 +11,7 @@
   - [Source storage and preview](#source-storage-and-preview)
   - [Access checks](#access-checks)
   - [CSRF and the review UI](#csrf-and-the-review-ui)
+  - [REST API](#rest-api)
   - [Remote engines](#remote-engines)
   - [Prompt injection](#prompt-injection)
   - [Local engines and external programs](#local-engines-and-external-programs)
@@ -39,6 +40,7 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
 | Document content | Text, images, XML, CSV, bank formats read by the engines | Untrusted: written by a third party (supplier, bank, anyone who sent the file) |
 | Remote engine answer | JSON from the provider | Untrusted until normalised and validated |
 | Review forms | Corrections, decisions, links, the version seen | Authenticated, CSRF-checked, access-checked per document |
+| REST API (0.2, opt-in) | Multipart uploads, JSON corrections / links, `If-Match`, `Idempotency-Key`, list filters and cursors | Authenticated by the host firewall, `Authorization` header required, access-checked per action and document, optionally rate limited |
 | Source preview / download | Document id | Access-checked per document |
 | Exports | Type, format, table, optional subject | Access-checked per action and per row |
 | Messenger message | Document id only | Trusted transport; the id is validated and the document re-read |
@@ -121,6 +123,25 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
 - Forms are FormKit forms on UiKit scaffolds (no raw `<form>` / `<input>` markup). Twig autoescaping is on; extracted
   values are rendered as text.
 - Corrections are normalised and validated again (`DOCX_004` on invalid data, at most 500 characters per value).
+
+### REST API
+
+- Opt-in (`api.enabled`), versioned path `<api.path_prefix>/document-extract/v1`, stateless routes; no source
+  download (Q-DX2-1).
+- The bundle never accepts a token itself: the host firewall authenticates. A request without an `Authorization`
+  header answers 401 before the guard (`api.require_authorization_header`, default on, Q-DX2-2), so a cross-site
+  form cannot ride a session cookie (a browser never sends that header cross-site without CORS). Hosts must not allow
+  credentialed CORS on the prefix.
+- The same guard, access checker, tenant resolver, subject access, Application services and audit as the pages; a
+  document of another tenant or one the caller may not view answers 404. Ids are UUIDv7 but never an authorisation.
+- Writes need `If-Match: "v<version>"` (428 without, 409 `DOCX_003` when stale); the idempotency key is scoped to
+  tenant + uploader and bound to the request fingerprint (409 `idempotency_conflict` for another file, Q-DX2-3).
+- Bodies are capped: uploads by `intake.max_bytes` (the `Content-Length` is checked before the file), JSON by 64 KiB,
+  a field patch by 200 paths and 6 levels; JSON is decoded to depth 32. Row operations keep the `editableCollections()`
+  maxima of the review service.
+- Problem answers (`application/problem+json`) carry a static `detail` per code; no request value, file name, key,
+  exception message or class is echoed. Answers are `no-store, private` and `nosniff`.
+- Optional host rate limiter (`api.rate_limiter`), key = SHA-256 of tenant + actor, 429 with `Retry-After`, audited.
 
 ### Remote engines
 

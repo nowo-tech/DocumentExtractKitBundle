@@ -176,6 +176,7 @@ document_extract:
       converter: Het bestand kon niet worden geconverteerd.
       subject: Een gekoppeld record is ongeldig of mag niet worden gekoppeld.
       idempotency_key: De herhaalsleutel is ongeldig.
+      idempotency_conflict: "De herhaalsleutel is al gebruikt voor een ander bestand."
   collection:
     lines: 'Regels'
     taxes: 'Belastingen'

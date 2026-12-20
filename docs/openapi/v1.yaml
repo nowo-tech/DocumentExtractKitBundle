@@ -1,0 +1,416 @@
+openapi: 3.1.0
+info:
+  title: Document Extract Kit REST API
+  version: '1'
+  description: |
+    REST API of nowo-tech/document-extract-kit-bundle (0.2.0), mounted by the host application under
+    `<api.path_prefix>/document-extract/v1` (default `/api/document-extract/v1`). Authentication is the host
+    firewall's (a stateless token); a request without an `Authorization` header answers 401. Every answer carries
+    `Cache-Control: no-store, private`. Writes need `If-Match` with the `ETag` of the version read. Errors are
+    `application/problem+json` with static texts. Guide: docs/API.md.
+  license:
+    name: MIT
+servers:
+  - url: /api/document-extract/v1
+security:
+  - hostAuth: []
+paths:
+  /documents:
+    get:
+      operationId: listDocuments
+      summary: Ids and statuses of the tenant's extractions, newest first (keyset paged).
+      parameters:
+        - name: status
+          in: query
+          description: One status or several, comma separated.
+          schema: { type: string, examples: ['pending_review,approved'] }
+        - name: type
+          in: query
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
+        - name: from
+          in: query
+          description: '`YYYY-MM-DD` (start of the day, UTC) or an RFC 3339 time; inclusive.'
+          schema: { type: string }
+        - name: to
+          in: query
+          description: '`YYYY-MM-DD` (end of the day, UTC) or an RFC 3339 time; inclusive.'
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: 1 to `api.per_page` (default `api.per_page`).
+          schema: { type: integer, minimum: 1, maximum: 200 }
+        - name: cursor
+          in: query
+          description: '`next_cursor` of the previous page.'
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: uploadDocument
+      summary: Upload a document; 202 for a new extraction, 200 when an idempotent retry returns the first one.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: '`[A-Za-z0-9._:-]{1,64}`, scoped to the tenant and uploader for 24 hours.'
+          schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,64}$' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, type]
+              properties:
+                file: { type: string, format: binary }
+                type: { type: string, description: 'A registered document type (receipt, invoice, bank_statement…).' }
+                subjects:
+                  type: array
+                  description: Host records as `type:id`.
+                  items: { type: string, examples: ['customer:7'] }
+      responses:
+        '200':
+          description: An idempotent retry (or a reused duplicate) returned the first extraction.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Created' }
+        '202':
+          description: Taken in and queued.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Created' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getDocument
+      summary: Status of one extraction.
+      responses:
+        '200':
+          description: The status.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: correctDocument
+      summary: One correction (fields, or add / edit / remove a row) of an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/Correction' }
+          application/json:
+            schema: { $ref: '#/components/schemas/Correction' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/result:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getResult
+      summary: The typed result of an extraction pending review or approved (JSON, or a CSV table).
+      parameters:
+        - name: table
+          in: query
+          description: CSV table (`header`, `lines`, `taxes`, `movements`… per type); CSV only.
+          schema: { type: string, default: header }
+      responses:
+        '200':
+          description: The result.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: approveDocument
+      summary: Approve an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: rejectDocument
+      summary: Reject an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/subjects:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: linkSubject
+      summary: Link a host record.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Subject' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: unlinkSubject
+      summary: Unlink a host record.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Subject' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    hostAuth:
+      type: http
+      scheme: bearer
+      description: The host application's stateless authentication (any scheme its firewall accepts).
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The ETag of the version read, `"v<version>"`. Missing or malformed ⇒ 428; stale ⇒ 409 `DOCX_003`.
+      schema: { type: string, pattern: '^"v[1-9][0-9]{0,8}"$' }
+  headers:
+    ETag:
+      description: '`"v<version>"` of the extraction.'
+      schema: { type: string }
+    Location:
+      description: Path of the extraction.
+      schema: { type: string }
+  responses:
+    Document:
+      description: The status after the change.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Document' }
+    Problem:
+      description: An RFC 9457 problem with a static detail.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Status:
+      type: string
+      enum: [queued, deferred, processing, pending_review, approved, rejected, failed]
+    Created:
+      type: object
+      required: [id, status, version]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer, minimum: 1 }
+    DocumentList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id: { type: string, format: uuid }
+              status: { $ref: '#/components/schemas/Status' }
+        next_cursor: { type: [string, 'null'] }
+    Document:
+      type: object
+      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, data_purged, created_at, updated_at, reviewed_at]
+      properties:
+        id: { type: string, format: uuid }
+        document_type: { type: string }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer, minimum: 1 }
+        confidence: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        engine: { type: [string, 'null'] }
+        failure: { type: [string, 'null'], description: 'Static failure or deferral reason code.' }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [code, field, severity]
+            properties:
+              code: { type: string }
+              field: { type: string }
+              severity: { type: string, enum: [error, warning] }
+        subjects:
+          type: array
+          description: Linked host records the caller may see, labelled by the host.
+          items:
+            type: object
+            required: [type, id, label]
+            properties:
+              type: { type: string }
+              id: { type: string }
+              label: { type: string }
+        duplicate_of: { type: [string, 'null'], description: 'An earlier extraction of the same file, only when the caller may see it.' }
+        data_purged: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+    Result:
+      type: object
+      required: [id, document_type, schema_version, status, version, data, field_confidence]
+      properties:
+        id: { type: string, format: uuid }
+        document_type: { type: string }
+        schema_version: { type: integer }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer }
+        data: { type: object, description: 'The canonical payload of the document type.' }
+        field_confidence: { type: object, additionalProperties: { type: number } }
+    Correction:
+      type: object
+      description: Exactly one member.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        fields:
+          type: object
+          description: >-
+            JSON Merge Patch of editable paths: nested objects join their keys with dots; a row is addressed by its
+            index as an object key (`{"lines": {"0": {"amount": "10.00"}}}`). Values are strings, integers or null
+            (clear). JSON lists are refused.
+        add:
+          type: object
+          required: [collection, values]
+          properties:
+            collection: { type: string }
+            values: { $ref: '#/components/schemas/RowValues' }
+            position: { type: integer, minimum: 0 }
+        edit:
+          type: object
+          required: [collection, index, values]
+          properties:
+            collection: { type: string }
+            index: { type: integer, minimum: 0 }
+            values: { $ref: '#/components/schemas/RowValues' }
+            position: { type: integer, minimum: 0 }
+        remove:
+          type: object
+          required: [collection, index]
+          properties:
+            collection: { type: string }
+            index: { type: integer, minimum: 0 }
+    RowValues:
+      type: object
+      additionalProperties: { type: [string, integer, 'null'] }
+    Subject:
+      type: object
+      required: [type, id]
+      properties:
+        type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,63}$' }
+        id: { type: string, maxLength: 128 }
+    Problem:
+      type: object
+      required: [type, title, status, code, detail]
+      properties:
+        type: { type: string, const: 'about:blank' }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum: [unauthorized, invalid_request, unsupported_media_type, too_large, precondition_required, rate_limited, DOCX_001, DOCX_002, DOCX_003, DOCX_004, DOCX_007, DOCX_008, CONFLICT_001, CONFLICT_002]
+        reason:
+          type: string
+          description: Intake refusal reason (DOCX_001).
+          enum: [type, size, pages, pdf_unreadable, pdf_inspector_missing, empty, infected, scan_failed, document_type, storage, converter, subject, idempotency_key, idempotency_conflict]
+        detail: { type: string, description: 'A static sentence; never a value of the request or the document.' }

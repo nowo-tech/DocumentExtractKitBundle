@@ -23,6 +23,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpKernel\Kernel;
+use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Symfony\Component\Security\Core\User\InMemoryUser;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
@@ -48,7 +49,7 @@ final class TestKernel extends Kernel
 
     /**
      * @param array<string, mixed> $bundleConfig `nowo_document_extract_kit` configuration (merged over the test defaults)
-     * @param array<string, bool> $features ui, security, no_csrf, messenger, runtime, auditkit, no_doctrine, no_twig, form_kit_profile, quiet, no_debug
+     * @param array<string, bool> $features ui, api (the API routes; with ui), rate_limit (limiter.document_extract_api: 2 per hour), security, no_csrf, messenger, runtime, auditkit, no_doctrine, no_twig, form_kit_profile, quiet, no_debug
      * @param 'first'|'named'|'second'|'standard' $host
      */
     public function __construct(
@@ -113,6 +114,9 @@ final class TestKernel extends Kernel
         if ($this->feature('ui')) {
             $routes->import('.', 'nowo_document_extract_kit');
         }
+        if ($this->feature('api')) {
+            $routes->import('.', 'nowo_document_extract_kit_api');
+        }
     }
 
     protected function build(ContainerBuilder $container): void
@@ -125,6 +129,10 @@ final class TestKernel extends Kernel
         $container->register('test.access_checker', HostAccessChecker::class)->setPublic(true);
         $container->register('test.cipher', TestPayloadCipher::class)->setPublic(true);
         $container->register('test.tenant_resolver', HeaderTenantResolver::class)->setArguments([new Reference('request_stack')])->setPublic(true);
+        if ($this->feature('rate_limit')) {
+            // Not reset between the requests of a test (an array cache pool is).
+            $container->register('test.limiter_storage', InMemoryStorage::class);
+        }
         if ($this->feature('runtime')) {
             $container->register('test.runtime_store', InMemoryRuntimeSettingStore::class)->setPublic(true);
         }
@@ -149,6 +157,9 @@ final class TestKernel extends Kernel
                 'routing'    => [ProcessExtraction::class => 'async'],
             ] : false,
         ]);
+        if ($this->feature('rate_limit')) {
+            $container->extension('framework', ['rate_limiter' => ['document_extract_api' => ['policy' => 'fixed_window', 'limit' => 2, 'interval' => '1 hour', 'lock_factory' => null, 'storage_service' => 'test.limiter_storage']]]);
+        }
         if (!$this->feature('no_doctrine')) {
             $url = TestDatabase::url();
             $container->extension('doctrine', match ($this->host) {
@@ -190,7 +201,9 @@ final class TestKernel extends Kernel
                     'viewer'    => ['password' => 'x', 'roles' => ['ROLE_VIEWER']],
                     'nobody'    => ['password' => 'x', 'roles' => ['ROLE_USER']],
                 ]]]],
-                'firewalls' => ['main' => ['lazy' => true, 'provider' => 'memory', 'http_basic' => true]],
+                // The API firewall is stateless (a token per request), as a host should declare it.
+                'firewalls' => ($this->feature('api') ? ['api' => ['pattern' => '^/api/', 'stateless' => true, 'provider' => 'memory', 'http_basic' => true]] : [])
+                    + ['main' => ['lazy' => true, 'provider' => 'memory', 'http_basic' => true]],
             ]);
         } elseif ($this->feature('security')) {
             $container->extension('security', [

@@ -47,6 +47,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\PsrLogAuditSink;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\SynchronousQueue;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\ApiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
@@ -293,6 +295,37 @@ final class BundleWiringTest extends KernelTestCase
         $routes = $this->service('router', RouterInterface::class)->getRouteCollection();
         self::assertSame('/admin/docs', $routes->get(DocumentExtractRouteLoader::PREFIX . 'index')?->getPath());
         self::assertSame('/admin/docs/{id}/source', $routes->get(DocumentExtractRouteLoader::PREFIX . 'source')?->getPath());
+    }
+
+    #[Test]
+    public function theApiIsRegisteredWithoutThePagesAndItsPrefixIsAParameter(): void
+    {
+        $container = $this->boot(['api' => ['enabled' => true, 'path_prefix' => '/v/', 'per_page' => 20, 'require_authorization_header' => false]], ['security' => true]);
+
+        self::assertInstanceOf(DocumentExtractApiController::class, $container->get(DocumentExtractApiController::class));
+        self::assertFalse($container->has(DocumentExtractController::class));
+        self::assertSame('/v/document-extract/v1', $container->getParameter('nowo_document_extract_kit.api_prefix'));
+        $options = $this->service(ApiOptions::class, ApiOptions::class);
+        self::assertSame([false, 20], [$options->requireAuthorizationHeader, $options->perPage]);
+    }
+
+    #[Test]
+    public function thePagesAndTheApiShareOneGuardAndChecker(): void
+    {
+        $container = $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true, 'rate_limiter' => 'limiter.document_extract_api'], 'security' => ['access_checker' => 'test.access_checker']], ['ui' => true, 'api' => true, 'rate_limit' => true]);
+
+        self::assertInstanceOf(DocumentExtractController::class, $container->get(DocumentExtractController::class));
+        self::assertInstanceOf(DocumentExtractApiController::class, $container->get(DocumentExtractApiController::class));
+        self::assertNotInstanceOf(RoleAccessChecker::class, $container->get(AccessCheckerInterface::class));
+    }
+
+    #[Test]
+    public function theApiPrefixParameterExistsWhileTheApiIsOff(): void
+    {
+        $container = $this->boot();
+
+        self::assertSame('/api/document-extract/v1', $container->getParameter('nowo_document_extract_kit.api_prefix'));
+        self::assertFalse($container->has(DocumentExtractApiController::class));
     }
 
     #[Test]

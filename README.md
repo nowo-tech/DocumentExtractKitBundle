@@ -15,7 +15,7 @@ through DBAL, documents are linked to your records by reference (`SubjectRef`), 
 EntityManager.
 
 > **Status: 0.1.0 (in development).** Pipeline, engines, validation, review pages, exports, Messenger processing,
-> maintenance and GDPR tooling. A REST API follows in 0.2 ([docs/ROADMAP.md](docs/ROADMAP.md)). Usage:
+> maintenance and GDPR tooling. 0.2 adds line corrections and a REST API ([docs/API.md](docs/API.md), [docs/ROADMAP.md](docs/ROADMAP.md)). Usage:
 > [docs/USAGE.md](docs/USAGE.md).
 
 > **Compatible with Symfony 7.4, 8.0 and 8.1** · PHP 8.2+ (Symfony 8.x requires PHP 8.4+)
@@ -140,6 +140,7 @@ Claude engine disabled. `make -C demo/symfony8 up`, then `make test-e2e` for the
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
+- [REST API](docs/API.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)

@@ -19,7 +19,8 @@
 
 ```
 src/Domain/Model/           value objects: TenantId, ActorId, DocumentId, SubjectRef, Extraction, ExtractionStatus,
-                            SourceFile, PartyMatch, ApprovedDocument, ExactText (identifier rules)
+                            SourceFile, PartyMatch, ApprovedDocument, ExactText (identifier rules), ListCursor
+                            (keyset position of the API list)
 src/Domain/Document/        typed documents: Invoice, InvoiceLine, TaxLine, Receipt, BankStatement, Movement, Party
 src/Domain/Type/            DocumentTypeInterface, AbstractDocumentType, ReceiptType, InvoiceType, BankStatementType,
                             Schema (JSON schema helpers)
@@ -34,7 +35,8 @@ src/Domain/Audit/           AuditEntry
 src/Domain/Support/         Decimal (exact amounts), Coerce (untrusted values)
 src/Application/            IntakeService, ExtractionPipeline, ReviewService, ExtractionQueries, ExtractionReader,
                             ExportService, Maintenance, PersonalData, EngineRegistry, DocumentTypeRegistry,
-                            PartyMatcher, Settings, SettingsCatalog, Auditor, MediaTypes, IntakeRequest
+                            PartyMatcher, Settings, SettingsCatalog, Auditor, MediaTypes, IntakeRequest,
+                            IntakeOutcome, ApiDocumentPresenter (UI-free array shapes of the REST API)
 src/Infrastructure/Engine/  Norma43Parser, Camt053Parser, OfxParser, CsvStatementParser (+ CsvMapping),
                             PdfTextEngine (pdftotext), TesseractEngine (pdftoppm + tesseract),
                             PdfInfoInspector (pdfinfo: page count and sizes)
@@ -48,7 +50,8 @@ src/Infrastructure/Process/ SymfonyCommandRunner (timed subprocesses)
 src/Infrastructure/Config/  ConfiguredConfigProvider
 src/Infrastructure/Support/ defaults: SynchronousQueue, ConfiguredTenantPolicy, NullPartyResolver, OpenSubjectAccess,
                             PsrLogAuditSink, UuidV7IdGenerator, TempFiles
-src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (review pages), Security (guard, access
+src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (review pages; REST API:
+                            DocumentExtractApiController, ApiProblem, ApiOptions), Security (guard, access
                             checkers, actor and tenant resolvers), DependencyInjection (configuration tree, service
                             definitions, compiler passes)
 src/Bridge/Anthropic/       AnthropicExtractor, AnthropicClientFactory (anthropic-ai/sdk)

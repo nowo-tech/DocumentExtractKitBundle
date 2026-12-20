@@ -125,6 +125,28 @@ final class ExportServiceTest extends TestCase
         self::assertSame([], $this->csv->written);
     }
 
+    public function testExportsOneExtractionInTheTenantDialect(): void
+    {
+        $doc    = Extractions::make(1, status: ExtractionStatus::PendingReview);
+        $purged = Extractions::make(2, status: ExtractionStatus::Approved, dataPurgedAt: new DateTimeImmutable('2026-01-02'));
+        $out    = fopen('php://memory', 'w+');
+        self::assertIsResource($out);
+        $service = $this->service();
+
+        self::assertTrue($service->exportOne($doc, 'csv', $out, 'lines'));
+        self::assertSame([SequentialIdGenerator::id(1)->value], $this->csv->written);
+        self::assertSame(['lines', ';'], [$this->csv->table, $this->csv->options?->delimiter]);
+        self::assertFalse($service->exportOne($purged, 'csv', $out));
+        foreach ([[$doc, 'xml', 'header'], [$doc, 'csv', 'missing'], [$doc, 'csv', 'Bad-Table'], [Extractions::make(3, documentType: 'nope'), 'csv', 'header']] as [$extraction, $format, $table]) {
+            try {
+                $service->exportOne($extraction, $format, $out, $table);
+                self::fail('Expected a refusal.');
+            } catch (ExportRefusedException) {
+            }
+        }
+        self::assertCount(1, $this->csv->written);
+    }
+
     public function testFormatterAndFileName(): void
     {
         $json    = new RecordingExportFormatter('json', 'json');

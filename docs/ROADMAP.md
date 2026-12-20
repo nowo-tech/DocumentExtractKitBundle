@@ -20,7 +20,7 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 ## 0.2.0
 
 - **REST API** `/api/document-extract/v1`: upload, status, result as JSON or CSV, approve / reject, with the same
-  access checks, idempotency key and audit as the UI.
+  access checks, idempotency key and audit as the UI (on the branch for 0.2.0: [API.md](API.md)).
 - **Local vision LLM** over an OpenAI-compatible endpoint (for example a self-hosted model), behind an outbound URL
   guard (the private-address switch env-only).
 - **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default).

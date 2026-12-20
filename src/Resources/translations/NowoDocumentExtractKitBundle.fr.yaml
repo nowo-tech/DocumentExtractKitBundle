@@ -176,6 +176,7 @@ document_extract:
       converter: Le fichier n'a pas pu être converti.
       subject: Un enregistrement lié n'est pas valide ou ne peut pas être lié.
       idempotency_key: La clé de nouvelle tentative n'est pas valide.
+      idempotency_conflict: "La clé de nouvelle tentative a déjà été utilisée pour un autre fichier."
   collection:
     lines: 'Lignes'
     taxes: 'Taxes'

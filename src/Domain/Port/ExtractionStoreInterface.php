@@ -10,6 +10,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 
@@ -92,6 +93,17 @@ interface ExtractionStoreInterface
      * @return list<Extraction>
      */
     public function search(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject, int $offset, int $limit): array;
+
+    /**
+     * Up to `$limit` extractions of the tenant, newest first (creation time, then id, descending), strictly after the
+     * keyset position `$after` (null: from the newest). `$from` / `$to` bound the creation time (both inclusive).
+     * Added in 0.2.0 for the REST API list.
+     *
+     * @param list<ExtractionStatus> $statuses empty = all
+     *
+     * @return list<Extraction>
+     */
+    public function searchAfter(TenantId $tenant, array $statuses, ?string $documentType, ?DateTimeImmutable $from, ?DateTimeImmutable $to, int $limit, ?ListCursor $after = null): array;
 
     /**
      * The number of matches of {@see self::search()}.

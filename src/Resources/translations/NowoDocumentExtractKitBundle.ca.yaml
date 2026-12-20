@@ -176,6 +176,7 @@ document_extract:
       converter: No s'ha pogut convertir el fitxer.
       subject: Un registre vinculat no és vàlid o no es pot vincular.
       idempotency_key: La clau de reintent no és vàlida.
+      idempotency_conflict: "La clau de reintent ja s'ha fet servir per a un altre fitxer."
   collection:
     lines: 'Línies'
     taxes: 'Impostos'

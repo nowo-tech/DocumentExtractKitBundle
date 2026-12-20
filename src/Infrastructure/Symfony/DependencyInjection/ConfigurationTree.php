@@ -51,6 +51,7 @@ final class ConfigurationTree
         self::remote($children);
         self::security($children);
         self::ui($children);
+        self::api($children);
         $children->end();
         RuntimeSettingsConfiguration::appendTo($root, self::RUNTIME);
 
@@ -397,6 +398,31 @@ final class ConfigurationTree
                     ->scalarNode('layout')->info('Base layout the pages extend (null: nowo_ui_kit.layouts.admin).')->defaultNull()->end()
                     ->integerNode('per_page')->min(5)->max(200)->defaultValue(25)->end()
                     ->booleanNode('breadcrumbs')->defaultTrue()->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `api` (REST API, 0.2.0).
+     */
+    private static function api(NodeBuilder $children): void
+    {
+        $children
+            ->arrayNode('api')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->info('Register the REST API under <path_prefix>/document-extract/v1 (import the routes with type nowo_document_extract_kit_api; needs SecurityBundle).')->defaultFalse()->end()
+                    ->scalarNode('path_prefix')
+                        ->info('Host API prefix (also the container parameter nowo_document_extract_kit.api_prefix, for security.yaml).')
+                        ->defaultValue('/api')
+                        ->validate()
+                            ->ifTrue(static fn (mixed $p): bool => !is_string($p) || preg_match('#\A/[A-Za-z0-9_\-./]*\z#D', $p) !== 1 || str_contains($p, '//') || str_contains($p, '{'))
+                            ->thenInvalid('nowo_document_extract_kit.api.path_prefix must be an absolute path without placeholders; got %s.')
+                        ->end()
+                    ->end()
+                    ->booleanNode('require_authorization_header')->info('Answer 401 to a request without an Authorization header, so a cross-site form cannot ride a session cookie.')->defaultTrue()->end()
+                    ->scalarNode('rate_limiter')->info('Service id of a host RateLimiterFactory (symfony/rate-limiter); key: tenant + actor; null: no limit.')->defaultNull()->end()
+                    ->integerNode('per_page')->info('Default and largest page of the list endpoint.')->min(1)->max(200)->defaultValue(50)->end()
                 ->end()
             ->end();
     }

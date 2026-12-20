@@ -140,8 +140,10 @@ Code paths are relative to `src/`.
   refused when unknown), HEIC refused, scan before store, audit of every outcome —
   `Application/{IntakeService,IntakeRequest,MediaTypes}.php`, `Domain/Port/{PdfInspectorInterface,PdfFacts}.php`,
   `Infrastructure/Engine/PdfInfoInspector.php`.
-- **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse —
-  `Application/IntakeService.php`, `Infrastructure/Dbal/DbalExtractionStore.php`.
+- **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse; 0.2: the
+  key is bound to a request fingerprint (file SHA-256, type, sorted records), another request with the same key is
+  refused (`idempotency_conflict`) — `Application/{IntakeService,IntakeOutcome}.php`,
+  `Infrastructure/Dbal/DbalExtractionStore.php`.
 - **FR-SCAN-001**: mandatory malware scan, fail closed; clamd default — `Domain/Port/{MalwareScannerInterface,ScanVerdict}.php`,
   `Infrastructure/Scanner/ClamdScanner.php`.
 - **FR-STORE-001**: private source store keyed by tenant hash and id, tenant on read / delete, stream reads, scratch
@@ -179,6 +181,11 @@ Code paths are relative to `src/`.
 - **FR-UI-001**: review pages on UiKit + FormKit with CSRF (checked at build), source preview with CSP, translations —
   `Infrastructure/Symfony/{Controller,Form,Routing}`, `Infrastructure/Symfony/DependencyInjection/Compiler/CsrfProtectionPass.php`,
   `Resources/views`, `Resources/translations`.
+- **FR-API-001** (0.2): REST API under `<api.path_prefix>/document-extract/v1` (upload, keyset list, status, typed
+  result, corrections, approve / reject, links; no source download), 401 without `Authorization`, the same guard,
+  services and audit as the pages, `ETag` / `If-Match` versioning (428 / 409), problem+json with static details,
+  optional rate limiter, OpenAPI 3.1 contract — `Infrastructure/Symfony/Controller/{DocumentExtractApiController,ApiProblem,ApiOptions}.php`,
+  `Application/ApiDocumentPresenter.php`, `Domain/Model/ListCursor.php`, `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php`.
 - **FR-ACCESS-001**: `can(actor, tenant, action, ?document)` for view, upload, review, approve, link, erase, export;
   default role checker; guard (404 / 403) — `Domain/Port/{AccessCheckerInterface,DocumentAction}.php`,
   `Infrastructure/Symfony/Security`.

@@ -176,6 +176,7 @@ document_extract:
       converter: Die Datei konnte nicht konvertiert werden.
       subject: Ein verknüpfter Datensatz ist ungültig oder darf nicht verknüpft werden.
       idempotency_key: Der Wiederholungsschlüssel ist ungültig.
+      idempotency_conflict: "Der Wiederholungsschlüssel wurde bereits für eine andere Datei verwendet."
   collection:
     lines: 'Positionen'
     taxes: 'Steuern'

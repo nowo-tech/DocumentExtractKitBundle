@@ -37,6 +37,9 @@ final readonly class Extraction
      * @param string|null $remoteSkipped why a remote engine was skipped although a local result needed review (budget
      *                                   cap reason); null when no remote engine was refused
      * @param DateTimeImmutable|null $remoteRetryAfter when that cap frees up, when the refusal said so
+     * @param string|null $requestFingerprint SHA-256 of the upload request (file SHA-256, type, sorted subjects) kept
+     *                                        with the idempotency key, so a retry with another file is refused; null
+     *                                        for uploads without a key and rows written before 0.2
      */
     public function __construct(
         public DocumentId $id,
@@ -72,6 +75,7 @@ final readonly class Extraction
         public ?string $retention = null,
         public ?string $remoteSkipped = null,
         public ?DateTimeImmutable $remoteRetryAfter = null,
+        public ?string $requestFingerprint = null,
     ) {
     }
 

@@ -48,6 +48,9 @@ final class IntakeRefusedException extends DocumentExtractKitException
     /** Malformed idempotency key. */
     public const IDEMPOTENCY_KEY = 'idempotency_key';
 
+    /** The idempotency key was already used, within a day, for another file, type or set of records (409 in the API). */
+    public const IDEMPOTENCY_CONFLICT = 'idempotency_conflict';
+
     /**
      * @param string $reason one of the constants
      */

@@ -176,6 +176,7 @@ document_extract:
       converter: Não foi possível converter o ficheiro.
       subject: Um registo associado não é válido ou não pode ser associado.
       idempotency_key: A chave de repetição não é válida.
+      idempotency_conflict: "A chave de repetição já foi usada para outro ficheiro."
   collection:
     lines: 'Linhas'
     taxes: 'Impostos'

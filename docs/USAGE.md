@@ -28,6 +28,7 @@
 - [Personal data (GDPR)](#personal-data-gdpr)
 - [Validation issues](#validation-issues)
 - [Errors](#errors)
+- [REST API](#rest-api)
 - [Review pages](#review-pages)
   - [Rows in a deferred modal (0.2)](#rows-in-a-deferred-modal-02)
   - [Upload in a deferred modal (0.1.1)](#upload-in-a-deferred-modal-011)
@@ -828,6 +829,12 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 
 Every exception extends `DocumentExtractKitException` with `errorCode()` and `messageKey()` (translation domain
 `NowoDocumentExtractKitBundle`). Messages are static: they never quote a document value, a file name or a key.
+
+## REST API
+
+`api.enabled: true` adds a versioned REST API (`/api/document-extract/v1` by default) for upload, list, status, typed
+result, corrections, approve / reject and links, with the same access checks, idempotency and audit as the pages.
+Reference, curl examples and the OpenAPI contract: [API.md](API.md).
 
 ## Review pages
 

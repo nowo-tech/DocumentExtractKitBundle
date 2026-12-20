@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Worker;
 
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
@@ -25,6 +26,7 @@ use function substr_count;
  * booted kernel never see each other's actor, tenant or documents, and memory stays flat over many requests.
  */
 #[CoversClass(DocumentExtractController::class)]
+#[CoversClass(DocumentExtractApiController::class)]
 #[CoversClass(DocumentExtractGuard::class)]
 #[CoversClass(SecurityActorResolver::class)]
 final class WorkerModeTest extends KernelTestCase
@@ -69,6 +71,26 @@ final class WorkerModeTest extends KernelTestCase
         $page = $this->request('bob', 'beta', $row(3));
         self::assertSame(200, $page->getStatusCode());
         self::assertStringContainsString('<html', (string) $page->getContent(), 'no dialog mode left over');
+    }
+
+    #[Test]
+    public function apiRequestsOnOneKernelKeepNeitherActorNorTenantNorVersion(): void
+    {
+        $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver']], ['ui' => true, 'api' => true]);
+        $this->seed(1, tenant: 'acme', uploader: 'alice');
+        $this->seed(3, tenant: 'beta', uploader: 'bob');
+        $api = '/api/document-extract/v1/documents';
+
+        $acme = $this->request('alice', 'acme', $api);
+        self::assertSame(200, $acme->getStatusCode());
+        self::assertStringContainsString(self::docId(1)->value, (string) $acme->getContent());
+        $beta = $this->request('bob', 'beta', $api);
+        self::assertStringNotContainsString(self::docId(1)->value, (string) $beta->getContent());
+        self::assertStringContainsString(self::docId(3)->value, (string) $beta->getContent());
+        self::assertSame(404, $this->request('bob', 'beta', $api . '/' . self::docId(1)->value)->getStatusCode());
+        self::assertSame('"v1"', $this->request('alice', 'acme', $api . '/' . self::docId(1)->value)->headers->get('ETag'));
+        self::assertSame(401, $this->request(null, 'acme', $api)->getStatusCode(), 'no user left over');
+        self::assertSame(404, $this->request('bob', null, $api)->getStatusCode(), 'no tenant left over');
     }
 
     #[Test]

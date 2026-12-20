@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
@@ -45,6 +47,18 @@ final readonly class ExtractionQueries
             $this->store->search($tenant, $statuses, $documentType, $subject, ($page - 1) * $perPage, $perPage),
             $this->store->count($tenant, $statuses, $documentType, $subject),
         ];
+    }
+
+    /**
+     * Up to `$limit` extractions of the tenant after a keyset position, newest first (the REST API list).
+     *
+     * @param list<ExtractionStatus> $statuses
+     *
+     * @return list<Extraction>
+     */
+    public function after(TenantId $tenant, array $statuses, ?string $documentType, ?DateTimeImmutable $from, ?DateTimeImmutable $to, int $limit, ?ListCursor $after): array
+    {
+        return $this->store->searchAfter($tenant, $statuses, $documentType, $from, $to, $limit, $after);
     }
 
     /**

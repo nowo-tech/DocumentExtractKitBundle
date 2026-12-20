@@ -6,6 +6,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 
 | File (under `src/`) | Requirements |
 |---|---|
+| `Application/ApiDocumentPresenter.php` | FR-API-001 |
 | `Application/Auditor.php` | FR-AUDIT-001 |
 | `Application/Claim.php` | FR-PIPE-001 |
 | `Application/ClaimLostException.php` | FR-PIPE-001 |
@@ -15,8 +16,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Application/ExportService.php` | FR-EXPORT-001 |
 | `Application/ExtractionChanges.php` | FR-PIPE-001 |
 | `Application/ExtractionPipeline.php` | FR-PIPE-001 |
-| `Application/ExtractionQueries.php` | FR-PIPE-001 |
+| `Application/ExtractionQueries.php` | FR-PIPE-001, FR-API-001 |
 | `Application/ExtractionReader.php` | FR-READ-001 |
+| `Application/IntakeOutcome.php` | FR-INTAKE-002, FR-API-001 |
 | `Application/IntakeRequest.php` | FR-INTAKE-001 |
 | `Application/IntakeService.php` | FR-INTAKE-001, FR-INTAKE-002 |
 | `Application/Maintenance.php` | FR-MAINT-001 |
@@ -69,6 +71,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Model/ExactText.php` | FR-TENANT-001 |
 | `Domain/Model/Extraction.php` | FR-TENANT-001 |
 | `Domain/Model/ExtractionStatus.php` | FR-TENANT-001 |
+| `Domain/Model/ListCursor.php` | FR-API-001 |
 | `Domain/Model/PartyMatch.php` | FR-PARTY-001 |
 | `Domain/Model/SourceFile.php` | FR-TENANT-001 |
 | `Domain/Model/SubjectRef.php` | FR-SUBJ-001 |
@@ -166,6 +169,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Command/ProcessCommand.php` | FR-CLI-001 |
 | `Infrastructure/Symfony/Command/SettingsCommand.php` | FR-CLI-001, FR-SET-001 |
 | `Infrastructure/Symfony/Command/TenantOption.php` | FR-CLI-001, FR-TENANT-001 |
+| `Infrastructure/Symfony/Controller/ApiOptions.php` | FR-API-001 |
+| `Infrastructure/Symfony/Controller/ApiProblem.php` | FR-API-001 |
+| `Infrastructure/Symfony/Controller/DocumentExtractApiController.php` | FR-API-001 |
 | `Infrastructure/Symfony/Controller/DocumentExtractController.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Controller/UiOptions.php` | FR-UI-001 |
 | `Infrastructure/Symfony/DependencyInjection/Compiler/AuditSinkPass.php` | FR-AUDIT-001 |
@@ -179,7 +185,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Form/ReviewType.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Form/RowType.php` | FR-UI-001, FR-REVIEW-001 |
 | `Infrastructure/Symfony/Form/UploadType.php` | FR-UI-001 |
-| `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php` | FR-UI-001 |
+| `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php` | FR-UI-001, FR-API-001 |
 | `Infrastructure/Symfony/Security/AllowAllAccessChecker.php` | FR-ACCESS-001 |
 | `Infrastructure/Symfony/Security/DefaultTenantResolver.php` | FR-ACCESS-001, FR-TENANT-001 |
 | `Infrastructure/Symfony/Security/DocumentExtractGuard.php` | FR-ACCESS-001 |

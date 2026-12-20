@@ -23,7 +23,7 @@ final class ExtractionChanges
     /**
      * The changed copy. Keys are constructor parameter names of {@see Extraction}.
      *
-     * @param array{status?: ExtractionStatus, uploadedBy?: ActorId, subjects?: list<SubjectRef>, engine?: string|null, model?: string|null, confidence?: float|null, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, reviewedBy?: ActorId|null, reviewedAt?: DateTimeImmutable|null, failure?: string|null, attempts?: int, sourcePurgedAt?: DateTimeImmutable|null, duplicateOf?: DocumentId|null, idempotencyKey?: string|null, claimedAt?: DateTimeImmutable|null, retryAfter?: DateTimeImmutable|null, sourcePurgeAfter?: DateTimeImmutable|null, dataPurgeAfter?: DateTimeImmutable|null, dataPurgedAt?: DateTimeImmutable|null, region?: string|null, retention?: string|null, remoteSkipped?: string|null, remoteRetryAfter?: DateTimeImmutable|null} $changes
+     * @param array{status?: ExtractionStatus, uploadedBy?: ActorId, subjects?: list<SubjectRef>, engine?: string|null, model?: string|null, confidence?: float|null, payload?: array<string, mixed>, issues?: list<Issue>, fieldConfidence?: array<string, float>, partyMatches?: array<string, list<PartyMatch>>, reviewedBy?: ActorId|null, reviewedAt?: DateTimeImmutable|null, failure?: string|null, attempts?: int, sourcePurgedAt?: DateTimeImmutable|null, duplicateOf?: DocumentId|null, idempotencyKey?: string|null, claimedAt?: DateTimeImmutable|null, retryAfter?: DateTimeImmutable|null, sourcePurgeAfter?: DateTimeImmutable|null, dataPurgeAfter?: DateTimeImmutable|null, dataPurgedAt?: DateTimeImmutable|null, region?: string|null, retention?: string|null, remoteSkipped?: string|null, remoteRetryAfter?: DateTimeImmutable|null, requestFingerprint?: string|null} $changes
      */
     public static function apply(Extraction $doc, array $changes, DateTimeImmutable $now): Extraction
     {
@@ -61,6 +61,7 @@ final class ExtractionChanges
             array_key_exists('retention', $changes) ? $changes['retention'] : $doc->retention,
             array_key_exists('remoteSkipped', $changes) ? $changes['remoteSkipped'] : $doc->remoteSkipped,
             array_key_exists('remoteRetryAfter', $changes) ? $changes['remoteRetryAfter'] : $doc->remoteRetryAfter,
+            array_key_exists('requestFingerprint', $changes) ? $changes['requestFingerprint'] : $doc->requestFingerprint,
         );
     }
 }

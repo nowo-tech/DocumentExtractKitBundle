@@ -129,6 +129,7 @@ document_extract:
       converter: The file could not be converted.
       subject: A linked record is not valid or may not be linked.
       idempotency_key: The retry key is not valid.
+      idempotency_conflict: "The retry key was already used for another file."
   collection:
     lines: 'Lines'
     taxes: 'Taxes'
