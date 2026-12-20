@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **New direct requirement `symfony/polyfill-intl-normalizer` `^1.31`**: the three-way match normalises purchase
+  order numbers to NFC with `Normalizer`, which no longer depends on `ext-intl` or on another package pulling the
+  polyfill in (no change for hosts that already have it; the resolved version is 1.43.0).
 - **Auto-approval material fields** (owner decision B): an empty material field (amounts, dates, IBAN, counterparty of
   each built-in type) refuses the automatic approval with the new reason `material_missing`, whatever the read
   confidence (ZNV-L4): every scalar material field must hold a value, and every row of a list each material field of
