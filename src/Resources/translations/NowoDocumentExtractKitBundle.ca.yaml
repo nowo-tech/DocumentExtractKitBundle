@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Els saldos acumulats dels moviments no són continus.
     PERIOD_INVALID: El període acaba abans de començar.
     MOVEMENT_OUT_OF_PERIOD: Un moviment queda fora del període de l'extracte.
+    NO_LINES: "El document no té línies."
     NO_MOVEMENTS: L'extracte no té moviments.
     ACCOUNTS_IGNORED: 'El fitxer conté altres comptes que no s''han llegit (la divisió està desactivada).'
     AMOUNT_NOT_POSITIVE: "L'import ha de ser més gran que zero."

@@ -122,6 +122,9 @@ final class PurchaseOrderType extends AbstractDocumentType
         if ($order->supplier->name === null && $order->supplier->taxId === null) {
             $issues[] = Issue::warning('FIELD_MISSING', 'supplier.name');
         }
+        if ($order->lines === []) {
+            $issues[] = Issue::warning('NO_LINES', 'lines');
+        }
         foreach ($order->lines as $i => $line) {
             if ($line->quantity === null) {
                 $issues[] = Issue::warning('FIELD_MISSING', "lines.{$i}.quantity");

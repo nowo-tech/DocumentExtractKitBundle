@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Mugimenduen saldo metatuak ez dira jarraituak.
     PERIOD_INVALID: Aldia hasi baino lehen amaitzen da.
     MOVEMENT_OUT_OF_PERIOD: Mugimendu bat extraktuaren aldiaren kanpoan dago.
+    NO_LINES: "Dokumentuak ez du lerrorik."
     NO_MOVEMENTS: Extraktuak ez du mugimendurik.
     ACCOUNTS_IGNORED: 'Fitxategiak irakurri ez diren beste kontu batzuk ditu (zatiketa desaktibatuta dago).'
     AMOUNT_NOT_POSITIVE: "Zenbatekoak zero baino handiagoa izan behar du."

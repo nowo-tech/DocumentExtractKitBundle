@@ -328,9 +328,9 @@ compared line by line (`too_many_lines`). Risks left to the host:
 - **A decision is pair-wide but checked on one side.** It needs `review` on the document answered and only `view` on
   the other one, so a delivery note reviewer may reject (note, invoice) and change the invoice's issues. The document
   version is not raised, so two reviewers deciding the same pair at once are last-writer-wins without `DOCX_003`.
-- **Normalisation is lossy.** Punctuation and spacing are ignored and letters are not transliterated, so two numbers
-  that differ only in punctuation form one group (limited by the supplier check). A number holding a masked card
-  number gets no key.
+- **Normalisation is lossy.** NFC, ASCII digits and full upper case (`ß` → `SS`, `ı` → `I`); punctuation and spacing
+  are ignored and letters are not transliterated otherwise, so two numbers that differ only in punctuation or case form
+  one group (limited by the supplier check). A number holding any `*` (a masked card number) gets no key.
 - **Match issues do not block auto-approval** (see Auto-approval).
 
 ### Exports

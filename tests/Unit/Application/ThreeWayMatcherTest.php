@@ -383,6 +383,13 @@ final class ThreeWayMatcherTest extends TestCase
         // ZNV-I3: letters of any script are kept (folded to upper case), a masked card number gets no key.
         self::assertSame($matcher->orderKey($this->tenant, 'äb-12'), $matcher->orderKey($this->tenant, 'ÄB 12'));
         self::assertNotSame($matcher->orderKey($this->tenant, 'ÄB-12'), $matcher->orderKey($this->tenant, 'B12'));
+        // ZNV-v-I4: NFC, Unicode digits as ASCII, full upper case; any `*` means no key.
+        self::assertSame($matcher->orderKey($this->tenant, "\u{00C4}B-12"), $matcher->orderKey($this->tenant, "A\u{0308}B-12"), 'composed and decomposed');
+        self::assertSame($matcher->orderKey($this->tenant, 'PO12'), $matcher->orderKey($this->tenant, "PO-\u{FF11}\u{FF12}"), 'full-width digits');
+        self::assertSame($matcher->orderKey($this->tenant, 'PO12'), $matcher->orderKey($this->tenant, "PO-\u{0661}\u{0662}"), 'Arabic-Indic digits');
+        self::assertSame($matcher->orderKey($this->tenant, 'STRASSE1'), $matcher->orderKey($this->tenant, "stra\u{00DF}e-1"));
+        self::assertSame($matcher->orderKey($this->tenant, 'ID1'), $matcher->orderKey($this->tenant, "\u{0131}d-1"));
+        self::assertNull($matcher->orderKey($this->tenant, 'PO-*1'));
         self::assertNull($matcher->orderKey($this->tenant, '************1111'));
     }
 

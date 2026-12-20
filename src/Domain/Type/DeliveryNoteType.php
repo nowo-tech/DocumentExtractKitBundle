@@ -110,6 +110,9 @@ final class DeliveryNoteType extends AbstractDocumentType
         if ($note->supplier->name === null && $note->supplier->taxId === null) {
             $issues[] = Issue::warning('FIELD_MISSING', 'supplier.name');
         }
+        if ($note->lines === []) {
+            $issues[] = Issue::warning('NO_LINES', 'lines');
+        }
         foreach ($note->lines as $i => $line) {
             if ($line->quantity === null) {
                 $issues[] = Issue::warning('FIELD_MISSING', "lines.{$i}.quantity");

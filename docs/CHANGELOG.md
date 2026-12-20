@@ -27,7 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   lines (ZNV-L1). Proposals follow every pipeline and review write in the same write unit, at most
   `three_way_match.max_group` documents per order (default 20, at most 50). The order key is an HMAC-SHA256 under the
   new env-only `three_way_match.key_secret` (at least 32 bytes, required when the match is on; ZNV-L2), over letters
-  and digits of any script; a number holding a masked card number gets no key. Two write units saving the same
+  and digits of any script after NFC, ASCII digits and full upper case (`ß` → `SS`); a number holding any `*` (a
+  masked card number) gets no key. Purchase orders and delivery notes without any line get the warning `NO_LINES`,
+  which, like every warning, refuses the automatic approval. Two write units saving the same
   proposal at once both succeed (an upsert; ZNV-L3). A
   reviewer confirms or rejects each one on the review page (new section *Matching documents*, route
   `nowo_document_extract_kit_match`) or through the REST API (`GET /documents/{id}/matches`,

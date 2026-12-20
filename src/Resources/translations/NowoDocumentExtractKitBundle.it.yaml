@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: I saldi progressivi dei movimenti non sono continui.
     PERIOD_INVALID: Il periodo termina prima di iniziare.
     MOVEMENT_OUT_OF_PERIOD: Un movimento è al di fuori del periodo dell'estratto.
+    NO_LINES: "Il documento non ha righe."
     NO_MOVEMENTS: L'estratto non contiene movimenti.
     ACCOUNTS_IGNORED: 'Il file contiene altri conti che non sono stati letti (la suddivisione è disattivata).'
     AMOUNT_NOT_POSITIVE: "L'importo deve essere maggiore di zero."

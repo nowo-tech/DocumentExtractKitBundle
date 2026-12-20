@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: De lopende saldi van de mutaties sluiten niet op elkaar aan.
     PERIOD_INVALID: De periode eindigt voordat ze begint.
     MOVEMENT_OUT_OF_PERIOD: Een mutatie valt buiten de periode van het afschrift.
+    NO_LINES: "Het document heeft geen regels."
     NO_MOVEMENTS: Het afschrift bevat geen mutaties.
     ACCOUNTS_IGNORED: 'Het bestand bevat andere rekeningen die niet zijn gelezen (splitsen staat uit).'
     AMOUNT_NOT_POSITIVE: "Het bedrag moet groter dan nul zijn."

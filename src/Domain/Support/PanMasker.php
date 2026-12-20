@@ -111,9 +111,9 @@ final class PanMasker
 
     /**
      * The text with Unicode decimal digits as ASCII digits and Unicode dashes as `-` (ASCII text, and text that is not
-     * valid UTF-8, unchanged).
+     * valid UTF-8, unchanged). Also used by the three-way match to fold purchase order numbers.
      */
-    private static function folded(string $text): string
+    public static function folded(string $text): string
     {
         if (preg_match('/[^\x00-\x7F]/', $text) !== 1) {
             return $text;

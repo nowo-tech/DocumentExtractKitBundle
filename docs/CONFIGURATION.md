@@ -605,10 +605,13 @@ access may reopen it (page button, `POST /documents/{id}/reopen`): it goes back 
 ## Three-way match
 
 Off unless `three_way_match.enabled` (S8, 0.2.1). Invoices (`order_number`), purchase orders (`number`) and delivery
-notes (`order_number`) pending review or approved are grouped per tenant by their purchase order number (letters and
-digits of any script only, case ignored; stored as an HMAC-SHA256 key under `key_secret`, never the number). Letters
-are not transliterated (`ÄB-12` and `AB-12` are different orders). A number that holds a card number masked by the
-bundle (13 to 19 digits passing the Luhn check, shown as `*` and the last four digits) gets no key and is not matched.
+notes (`order_number`) pending review or approved are grouped per tenant by their purchase order number, stored as an
+HMAC-SHA256 key under `key_secret`, never the number. The number is normalised to Unicode NFC (a composed and a
+decomposed `Ä` are the same), its Unicode digits become ASCII digits (`ＰＯ-１２` is `PO12`), it is put in full upper
+case (`ß` becomes `SS`, the dotless `ı` becomes `I`, so `straße-1` is `STRASSE1`), and only letters and digits of any
+script are kept (spacing, punctuation and case ignored). Letters are not transliterated otherwise: `ÄB-12` and
+`AB-12` are different orders. A number that holds any `*` gets no key and is not matched (the bundle masks card
+numbers as `*` and the last four digits, so a masked number must not group unrelated orders).
 Within a group (at most `max_group` documents, oldest first), two documents of different types are proposed to each
 other when their suppliers agree (invoice issuer, order and delivery note supplier: the same tax id when both have
 one, else the same name). Lines pair by item code, then description, then the rest in order when both lists are as

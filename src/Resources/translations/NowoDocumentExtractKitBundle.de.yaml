@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Die laufenden Salden der Buchungen sind nicht lückenlos.
     PERIOD_INVALID: Der Zeitraum endet vor seinem Beginn.
     MOVEMENT_OUT_OF_PERIOD: Eine Buchung liegt außerhalb des Auszugszeitraums.
+    NO_LINES: "Das Dokument hat keine Positionen."
     NO_MOVEMENTS: Der Auszug enthält keine Buchungen.
     ACCOUNTS_IGNORED: 'Die Datei enthält weitere Konten, die nicht gelesen wurden (Aufteilung ist ausgeschaltet).'
     AMOUNT_NOT_POSITIVE: "Der Betrag muss größer als null sein."

@@ -78,7 +78,7 @@ final class OrderAndDeliveryTypesTest extends TestCase
             'subtotal' => '99.00', 'total' => '1.00', 'delivery_date' => '2026-01-01',
         ]);
         self::assertSame(['LINE_AMOUNT_MISMATCH', 'FIELD_MISSING', 'LINES_SUM_MISMATCH', 'TOTAL_MISMATCH', 'DELIVERY_BEFORE_ISSUE'], $type->validate($bad, [], 0.8)->codes());
-        self::assertSame(['FIELD_MISSING', 'FIELD_MISSING', 'CURRENCY_MISSING', 'FIELD_MISSING'], $type->validate($type->normalise([]), [], 0.8)->codes());
+        self::assertSame(['FIELD_MISSING', 'FIELD_MISSING', 'CURRENCY_MISSING', 'FIELD_MISSING', 'NO_LINES'], $type->validate($type->normalise([]), [], 0.8)->codes());
 
         $tables = $type->csvTables();
         self::assertSame(['header', 'lines'], array_keys($tables));
@@ -127,7 +127,7 @@ final class OrderAndDeliveryTypesTest extends TestCase
             ['code' => null, 'description' => 'Unknown', 'quantity' => null, 'unit' => null],
         ]]);
         self::assertSame(['NEGATIVE_QUANTITY', 'FIELD_MISSING'], $type->validate($bad, [], 0.8)->codes());
-        self::assertSame(['FIELD_MISSING', 'FIELD_MISSING', 'FIELD_MISSING', 'FIELD_MISSING'], $type->validate($type->normalise([]), [], 0.8)->codes());
+        self::assertSame(['FIELD_MISSING', 'FIELD_MISSING', 'FIELD_MISSING', 'FIELD_MISSING', 'NO_LINES'], $type->validate($type->normalise([]), [], 0.8)->codes());
 
         $tables = $type->csvTables();
         $header = $type->csvRows('header', $good);

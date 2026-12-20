@@ -114,10 +114,11 @@ final readonly class DbalThreeWayMatchStore implements ThreeWayMatchStoreInterfa
     {
         // ZNV-L3: an upsert, so two write units rebuilding the same pair never fail on the primary key. The insert
         // raises no error on a row that is there (or that another transaction just inserted: it waits for it), so a
-        // PostgreSQL transaction is never aborted; the update then writes this version (last writer wins).
+        // PostgreSQL transaction is never aborted; the update then always writes this version (last writer wins). The
+        // insert's row count is not trusted (ZNV-v-I1: MySQL with MYSQL_ATTR_FOUND_ROWS reports 1 for an existing row).
         $result    = json_encode(['issues' => $match->issues], JSON_THROW_ON_ERROR);
         $decidedAt = $match->decidedAt instanceof DateTimeImmutable ? ExtractionRowMapper::date($match->decidedAt) : null;
-        $inserted  = DbalSql::insertIgnore($this->connection, $this->tables->match(), [
+        DbalSql::insertIgnore($this->connection, $this->tables->match(), [
             'extraction_id'   => $match->extractionId->value,
             'related_id'      => $match->relatedId->value,
             'tenant'          => $match->tenant->value,
@@ -129,9 +130,6 @@ final readonly class DbalThreeWayMatchStore implements ThreeWayMatchStoreInterfa
             'created_at'      => ExtractionRowMapper::date($match->createdAt),
             'updated_at'      => ExtractionRowMapper::date($match->updatedAt),
         ], ['extraction_id', 'related_id']);
-        if ($inserted === 1) {
-            return;
-        }
         $this->connection->update($this->tables->match(), [
             'extraction_type' => $match->extractionType,
             'related_type'    => $match->relatedType,

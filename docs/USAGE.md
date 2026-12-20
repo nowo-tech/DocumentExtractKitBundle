@@ -839,6 +839,7 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 | `ACCOUNTS_IGNORED` | warning | A Norma 43 file holds more accounts and `engines.norma43.split_accounts` is off |
 | `DELIVERY_BEFORE_ISSUE` | error | Purchase order delivery date before its order date (0.2.1) |
 | `NEGATIVE_QUANTITY` | error | Delivery note line with a negative quantity (0.2.1) |
+| `NO_LINES` | warning | Purchase order or delivery note without any line (0.2.1) |
 | `CURRENCY_MISSING`, `NEGATIVE_TOTAL`, `CORRECTED_INVOICE_MISSING` | warning | Missing currency, negative total on an invoice that is not a credit note, credit note without the corrected invoice number |
 
 ## Errors

@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Les soldes cumulés des mouvements ne sont pas continus.
     PERIOD_INVALID: La période se termine avant de commencer.
     MOVEMENT_OUT_OF_PERIOD: Un mouvement se situe en dehors de la période du relevé.
+    NO_LINES: "Le document n'a aucune ligne."
     NO_MOVEMENTS: Le relevé ne contient aucun mouvement.
     ACCOUNTS_IGNORED: 'Le fichier contient d''autres comptes qui n''ont pas été lus (la séparation est désactivée).'
     AMOUNT_NOT_POSITIVE: "Le montant doit être supérieur à zéro."

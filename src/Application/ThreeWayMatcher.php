@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Application;
 
+use Normalizer;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Document\DeliveryNote;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Invoice;
@@ -23,6 +24,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ThreeWayMatchStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DeliveryNoteType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\InvoiceType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\PurchaseOrderType;
@@ -39,6 +41,7 @@ use function array_values;
 use function count;
 use function hash_hmac;
 use function in_array;
+use function is_string;
 use function ksort;
 use function mb_strtolower;
 use function mb_strtoupper;
@@ -54,8 +57,9 @@ use function strlen;
  *
  * - **Order key.** Each invoice (`order_number`), purchase order (`number`) and delivery note (`order_number`) pending
  *   review or approved gets the HMAC-SHA256, under the env-only `three_way_match.key_secret`, of the tenant and the
- *   normalised purchase order number (upper-case letters and digits of any script only; ZNV-L2: without the secret a
- *   database reader cannot test guesses). A number holding a masked card number (`*`) gets no key. Documents of one
+ *   normalised purchase order number (NFC, Unicode digits as ASCII, full upper case, then letters and digits of any
+ *   script only; ZNV-L2: without the secret a database reader cannot test guesses). A number holding any `*` (the
+ *   bundle masks card numbers with it) gets no key. Documents of one
  *   tenant with the same key form a group (at most `max_group`, oldest first).
  * - **Pairs.** Two documents of the group of different types are proposed when their suppliers agree (invoice issuer,
  *   order and delivery note supplier): the same tax id when both have one, else the same name (case, spacing and
@@ -238,14 +242,17 @@ final readonly class ThreeWayMatcher
 
     /**
      * The order key of a purchase order number in a tenant: `HMAC-SHA256(key_secret, label ‖ 0x00 ‖ tenant ‖ 0x00 ‖
-     * normalised number)`, hex (null for an empty number, or one holding a masked card number).
+     * normalised number)`, hex (null for an empty number, or one holding any `*`).
      */
     public function orderKey(TenantId $tenant, ?string $number): ?string
     {
         if ($number === null || str_contains($number, '*')) {
             return null;
         }
-        $normal = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtoupper($number));
+        // ZNV-v-I4: NFC (composed and decomposed letters alike; symfony/string brings the polyfill), Unicode digits
+        // as ASCII, full upper case (ß => SS, ı => I), then letters and digits only.
+        $composed = Normalizer::normalize($number, Normalizer::FORM_C);
+        $normal   = (string) preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtoupper(PanMasker::folded(is_string($composed) ? $composed : $number)));
 
         return $normal === '' ? null : hash_hmac('sha256', self::KEY_LABEL . "\0" . $tenant->value . "\0" . $normal, (string) $this->keySecret);
     }

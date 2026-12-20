@@ -242,6 +242,27 @@ final class AutoApprovalTest extends TestCase
         }
     }
 
+    /**
+     * ZNV-v-I2: a purchase order or delivery note without lines is complete in its material fields, but the type warns
+     * `NO_LINES`, and a warning refuses the automatic approval like every issue.
+     */
+    public function testAnOrderOrDeliveryNoteWithoutLinesIsRefusedByItsWarning(): void
+    {
+        $auto     = new AutoApproval($this->policy, new Settings($this->config), $this->store, new SequentialIdGenerator(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), true, ['purchase_order', 'delivery_note'], AutoApproval::DEFAULT_ENGINES, null, AutoApproval::DEFAULT_ACTOR, 72, $this->logger, new DocumentTypeRegistry([new PurchaseOrderType(), new DeliveryNoteType()]));
+        $payloads = [
+            'purchase_order' => ['number' => 'PO-1', 'issue_date' => '2026-01-05', 'currency' => 'EUR', 'supplier' => ['name' => 'Acme'], 'total' => '0.00', 'lines' => []],
+            'delivery_note'  => ['number' => 'DN-1', 'order_number' => 'PO-1', 'delivery_date' => '2026-01-05', 'supplier' => ['name' => 'Acme'], 'lines' => []],
+        ];
+        foreach ([new PurchaseOrderType(), new DeliveryNoteType()] as $type) {
+            $payload = $type->normalise($payloads[$type->name()]);
+            $report  = $type->validate($payload, [], 0.99);
+            self::assertContains('NO_LINES', $report->codes(), $type->name());
+            self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: $payload), $type->autoApprovalFields()), $type->name() . ': no row, nothing missing');
+            $doc = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'acme', documentType: $type->name(), version: 3, payload: $payload, issues: $report->issues, fieldConfidence: array_fill_keys(self::paths($payload), 0.99), engine: 'norma43');
+            self::assertSame('issues', $auto->refusal($doc), $type->name());
+        }
+    }
+
     public function testAListWithoutRowsIsLeftToTheValidation(): void
     {
         self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: ['movements' => []]), ['movements.*.amount']));

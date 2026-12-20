@@ -84,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Os saldos acumulados dos movementos non son continuos.
     PERIOD_INVALID: O período remata antes de comezar.
     MOVEMENT_OUT_OF_PERIOD: Un movemento queda fóra do período do extracto.
+    NO_LINES: "O documento non ten liñas."
     NO_MOVEMENTS: O extracto non ten movementos.
     ACCOUNTS_IGNORED: 'O ficheiro contén outras contas que non se leron (a división está desactivada).'
     AMOUNT_NOT_POSITIVE: "O importe debe ser maior que cero."
