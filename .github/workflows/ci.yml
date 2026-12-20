@@ -89,7 +89,9 @@ jobs:
           tools: composer:v2
 
       # The real-pdfinfo tests (object-stream page count, forged Pages line in the Title: ZLA-v-M-1) and the prlimit
-      # test run instead of skipping.
+      # test run instead of skipping. The runner's libheif (1.17 on Ubuntu 24.04) is older than the default
+      # engines.heic.min_libheif (1.22.0), so HeifConverterRealTest skips here and runs in the Alpine dev image
+      # (Dockerfile, libheif-tools); the engines command test uses fixture scripts, not these programs (ZNT-L1).
       - name: Install pdfinfo (poppler-utils), prlimit (util-linux) and heif-convert (libheif-examples)
         if: env.HEAVY == 'true'
         run: |

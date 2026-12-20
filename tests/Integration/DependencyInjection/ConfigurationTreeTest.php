@@ -37,10 +37,10 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame('env', self::at($config, 'runtime', 'max_pages', 'source'));
         self::assertSame('document_extract.anthropic_api_key', self::at($config, 'runtime', 'anthropic_api_key', 'key'));
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
-        self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'rate_limiter' => null, 'per_page' => 50], $config['api']);
+        self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'allowed_auth_schemes' => ['Bearer'], 'rate_limiter' => null, 'per_page' => 50], $config['api']);
         self::assertSame(['enabled' => false, 'tenants' => [], 'document_types' => [], 'engines' => ['norma43', 'camt053', 'ofx', 'csv_mapping'], 'min_confidence' => 0.98, 'max_total' => null, 'actor' => 'system:auto-approval', 'reopen_hours' => 72], $config['auto_approval']);
         self::assertFalse(self::at($config, 'engines', 'heic', 'enabled'));
-        self::assertSame(['1.18.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
+        self::assertSame(['1.22.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
     }
 
     #[Test]
@@ -108,6 +108,9 @@ final class ConfigurationTreeTest extends TestCase
         yield 'auto-approval actor' => [['auto_approval' => ['actor' => 'System Bot']], 'actor must be a short id'];
         yield 'auto-approval actor type' => [['auto_approval' => ['actor' => 1]], 'actor must be a short id'];
         yield 'auto-approval reopen window' => [['auto_approval' => ['reopen_hours' => 721]], 'reopen_hours'];
+        yield 'api auth scheme with a space' => [['api' => ['allowed_auth_schemes' => ['Bearer token']]], 'allowed_auth_schemes must list'];
+        yield 'api auth scheme not a string' => [['api' => ['allowed_auth_schemes' => [['Bearer']]]], 'allowed_auth_schemes'];
+        yield 'api auth schemes empty' => [['api' => ['allowed_auth_schemes' => []]], 'allowed_auth_schemes'];
         yield 'heic minimum version' => [['engines' => ['heic' => ['min_libheif' => 'latest']]], 'min_libheif must be a version'];
         yield 'heic timeout' => [['engines' => ['heic' => ['timeout' => 0]]], 'timeout'];
         yield 'heic memory' => [['engines' => ['heic' => ['memory_limit' => 1024]]], 'memory_limit'];

@@ -255,6 +255,27 @@ final class AutoApprovalTest extends TestCase
         self::assertSame('split_group', $this->auto()->refusal($parts[0], false));
     }
 
+    /**
+     * ZNT-L4: the earlier upload of the same file was never split (split_accounts off, too_many_accounts, a failure
+     * before the split), so only part 1 of the re-upload is marked a duplicate; the other parts must not be approved.
+     */
+    public function testNoPartOfASplitFileIsApprovedWhenAnyPartIsADuplicate(): void
+    {
+        $parts = [
+            $this->store->put(self::pending(id: 1, duplicateOf: 9, splitGroup: 1, splitPart: 1)),
+            $this->store->put(self::pending(id: 2, splitGroup: 1, splitPart: 2)),
+            $this->store->put(self::pending(id: 3, splitGroup: 1, splitPart: 3)),
+        ];
+        self::assertSame([], $this->auto()->approve($parts), 'a resubmitted file stays with a person');
+        self::assertSame('duplicate', $this->auto()->refusal($parts[0], true, true));
+        self::assertSame('split_duplicate', $this->auto()->refusal($parts[1], true, true));
+        self::assertNull($this->auto()->refusal($parts[1]), 'on its own the part would pass');
+
+        $this->store = new InMemoryExtractionStore();
+        $last        = [$this->store->put(self::pending(id: 1, splitGroup: 1, splitPart: 1)), $this->store->put(self::pending(id: 2, duplicateOf: 8, splitGroup: 1, splitPart: 2))];
+        self::assertSame([], $this->auto()->approve($last), 'a later duplicate part refuses the first one too');
+    }
+
     public function testALostConditionalWriteApprovesNothing(): void
     {
         $doc                         = $this->store->put(self::pending());

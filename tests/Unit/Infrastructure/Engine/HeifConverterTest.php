@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Engine;
 
 use Closure;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PngImage;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandResult;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
@@ -36,6 +37,7 @@ use function uniqid;
  * by magic bytes and IHDR; every failure a static reason and never a fallback.
  */
 #[CoversClass(HeifConverter::class)]
+#[CoversClass(PngImage::class)]
 final class HeifConverterTest extends TestCase
 {
     private const INFO = "MIME type: image/heic\nmain brand: heic\n\nimage: 64x48 (id=1), primary\n  colorspace: YCbCr, 4:2:0\n";
@@ -89,19 +91,26 @@ final class HeifConverterTest extends TestCase
 
         self::assertNull($this->converter(new FakeCommandRunner([new CommandResult(1, '')]))->version());
         self::assertNull($this->converter(new FakeCommandRunner([new CommandResult(0, 'no version here')]))->version());
+        // ZNT-L1: only the number next to `libheif` counts, never the first x.y.z of some other program.
+        self::assertNull($this->converter(new FakeCommandRunner([new CommandResult(0, "echo (GNU coreutils) 9.4\nrelease 0.10.0\n")]))->version());
+        self::assertNull($this->converter(new FakeCommandRunner([new CommandResult(0, "1.22.1\n")]))->version(), 'a bare number is not enough');
+        self::assertNull($this->converter(new FakeCommandRunner([new CommandResult(0, "libheif\n1.22.1\n")]))->version(), 'the number must be on the same line');
+        self::assertSame('1.22.1', $this->converter(new FakeCommandRunner([new CommandResult(0, "plugin path: /usr/lib/x 3.4.5\nlibheif version: 1.22.1\n")]))->version());
+        self::assertSame('1.17.6', $this->converter(new FakeCommandRunner([new CommandResult(0, "1.17.6\nLibHeif: 1.17.6\n")]))->version());
 
-        $minimum = $this->converter(new FakeCommandRunner(), '1.18.0');
-        self::assertTrue($minimum->meetsMinimum('1.19.8'));
-        self::assertTrue($minimum->meetsMinimum('1.18.0'));
-        self::assertFalse($minimum->meetsMinimum('1.17.6'));
+        $minimum = $this->converter(new FakeCommandRunner(), '1.22.0');
+        self::assertTrue($minimum->meetsMinimum('1.23.7'));
+        self::assertTrue($minimum->meetsMinimum('1.22.0'));
+        self::assertFalse($minimum->meetsMinimum('1.21.2'));
+        self::assertFalse($minimum->meetsMinimum('1.19.8'));
         self::assertFalse($minimum->meetsMinimum(null), 'an unknown version is refused');
         self::assertTrue($this->converter(new FakeCommandRunner())->meetsMinimum(null), 'no minimum set');
 
-        $old = $this->converter(new FakeCommandRunner([new CommandResult(0, 'libheif: 1.17.6')]), '1.18.0');
+        $old = $this->converter(new FakeCommandRunner([new CommandResult(0, 'libheif: 1.21.2')]), '1.22.0');
         self::assertSame('unavailable', $this->reason(fn (): string => $old->toPng($this->heic())));
 
-        $runner = new FakeCommandRunner([new CommandResult(0, '1.19.8'), new CommandResult(0, self::INFO), self::writes(self::png(64, 48))]);
-        self::assertSame(self::png(64, 48), $this->converter($runner, '1.18.0')->toPng($this->heic()), 'checked on every conversion');
+        $runner = new FakeCommandRunner([new CommandResult(0, "1.22.1\nlibheif: 1.22.1\n"), new CommandResult(0, self::INFO), self::writes(self::png(64, 48))]);
+        self::assertSame(self::png(64, 48), $this->converter($runner, '1.22.0')->toPng($this->heic()), 'checked on every conversion');
     }
 
     public function testRefusesFilesThatAreNotHeifOrTooLargeBeforeRunningAnything(): void

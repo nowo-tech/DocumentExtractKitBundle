@@ -16,6 +16,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Extraction\EngineCandidate;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PngImage;
 use Nowo\DocumentExtractKitBundle\Tests\Support\ConfigurableTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeConfigProvider;
@@ -41,6 +42,7 @@ use Symfony\Component\Clock\MockClock;
 
 use function file_exists;
 use function file_get_contents;
+use function str_repeat;
 
 /**
  * HEIC / HEIF before OCR (S7, Q-DX2-10): the source goes through the converter port into a private PNG copy, the
@@ -48,6 +50,7 @@ use function file_get_contents;
  * or when it refuses, the document fails with a clear code (never an in-process decode); transient failures retry.
  */
 #[CoversClass(ExtractionPipeline::class)]
+#[CoversClass(PngImage::class)]
 final class ExtractionPipelineHeicTest extends TestCase
 {
     private InMemoryExtractionStore $store;
@@ -76,7 +79,7 @@ final class ExtractionPipelineHeicTest extends TestCase
         $this->seed('image/heic');
         $converter = new FakeImageConverter();
         $ocr       = new ScriptedExtractor('tesseract', EngineKind::Local, [static function ($input): EngineCandidate {
-            self::assertSame("\x89PNG\r\n\x1a\nfake", file_get_contents($input->path));
+            self::assertSame(FakeImageConverter::PNG, file_get_contents($input->path));
 
             return ScriptedExtractor::candidate(['total' => '10.00']);
         }]);
@@ -130,6 +133,47 @@ final class ExtractionPipelineHeicTest extends TestCase
         self::assertSame([], $ocr->inputs, 'no engine sees the HEIC bytes');
         self::assertCount(2, $this->scratch->removed);
         self::assertContains('warning: Document extract: no image converter can read this HEIC / HEIF file.', $this->logger->lines());
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function hostConverterOutputs(): iterable
+    {
+        yield 'not a PNG' => ['GIF89a not a png at all, long enough', 'image_unreadable'];
+        yield 'PNG signature without IHDR' => ["\x89PNG\r\n\x1a\n\0\0\0\x0DtEXt\0\0\0\x40\0\0\0\x30", 'image_unreadable'];
+        yield 'zero width' => ["\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR\0\0\0\0\0\0\0\x30", 'image_unreadable'];
+        yield 'above the pixel cap' => ["\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR\0\0\x27\x10\0\0\x27\x10", 'image_too_large'];
+        yield 'above the side cap' => ["\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR\0\x01\0\0\0\0\0\x01", 'image_too_large'];
+    }
+
+    /**
+     * ZNT-I3: the output of a host converter is checked like the bundle's own before any engine reads it.
+     */
+    #[DataProvider('hostConverterOutputs')]
+    public function testTheOutputOfAHostConverterIsCheckedAsAPng(string $png, string $failure): void
+    {
+        $this->seed('image/heic');
+        $ocr = new ScriptedExtractor('tesseract', EngineKind::Local);
+
+        $status = $this->pipeline([$ocr], new FakeImageConverter($png))->process(SequentialIdGenerator::id(1));
+
+        self::assertSame(ExtractionStatus::Failed, $status);
+        self::assertSame($failure, $this->get()->failure);
+        self::assertSame([], $ocr->inputs, 'no engine sees the bytes');
+        self::assertCount(1, $this->scratch->removed);
+        self::assertContains('warning: Document extract: the converted image is not an acceptable PNG.', $this->logger->lines());
+    }
+
+    public function testAHostConverterOutputAboveTheByteCapIsRefused(): void
+    {
+        $this->seed('image/heic');
+        $png = FakeImageConverter::PNG . str_repeat("\0", PngImage::outputCap(1));
+
+        $status = $this->pipeline([new ScriptedExtractor('tesseract', EngineKind::Local)], new FakeImageConverter($png), 1)->process(SequentialIdGenerator::id(1));
+
+        self::assertSame(ExtractionStatus::Failed, $status);
+        self::assertSame('image_too_large', $this->get()->failure);
     }
 
     /**
@@ -197,7 +241,7 @@ final class ExtractionPipelineHeicTest extends TestCase
     /**
      * @param list<ScriptedExtractor> $engines
      */
-    private function pipeline(array $engines, ?FakeImageConverter $converter): ExtractionPipeline
+    private function pipeline(array $engines, ?FakeImageConverter $converter, int $maxMegapixels = 40): ExtractionPipeline
     {
         return new ExtractionPipeline(
             $this->store,
@@ -217,6 +261,7 @@ final class ExtractionPipelineHeicTest extends TestCase
             new MockClock(Extractions::NOW),
             $this->logger,
             images: $converter,
+            maxMegapixels: $maxMegapixels,
         );
     }
 

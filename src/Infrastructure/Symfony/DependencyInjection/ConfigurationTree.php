@@ -27,8 +27,11 @@ use function strlen;
  */
 final class ConfigurationTree
 {
-    /** Default `engines.heic.min_libheif`: the first libheif release with the fix of CVE-2024-41311. */
-    public const MIN_LIBHEIF = '1.18.0';
+    /**
+     * Default `engines.heic.min_libheif`: the first libheif release with the fixes of the latest known decoder flaws
+     * (CVE-2026-32740 grid tiles, CVE-2026-32741 mask images; 1.21.0 fixed CVE-2025-68431 and CVE-2025-65586).
+     */
+    public const MIN_LIBHEIF = '1.22.0';
 
     /** Role list of the defaults. */
     private const ADMIN = ['ROLE_ADMIN'];
@@ -413,11 +416,11 @@ final class ConfigurationTree
                             ->integerNode('memory_limit')->info('Address-space cap of each program, bytes (prlimit --as; 64 MiB..8 GiB).')->min(67108864)->max(8589934592)->defaultValue(1073741824)->end()
                             ->integerNode('max_bytes')->info('Largest HEIC / HEIF file converted, bytes.')->min(1024)->max(104857600)->defaultValue(52428800)->end()
                             ->scalarNode('min_libheif')
-                                ->info('Lowest libheif version allowed (older: the converter is unavailable and engines --check fails); null: no minimum.')
+                                ->info('Lowest libheif version allowed (older: the converter is unavailable and engines --check fails); null: no minimum (a distribution backport, at the host\'s own risk).')
                                 ->defaultValue(self::MIN_LIBHEIF)
                                 ->validate()
                                     ->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || preg_match('/\A\d{1,3}\.\d{1,3}\.\d{1,4}\z/D', $v) !== 1))
-                                    ->thenInvalid('nowo_document_extract_kit.engines.heic.min_libheif must be a version such as 1.18.0, or null.')
+                                    ->thenInvalid('nowo_document_extract_kit.engines.heic.min_libheif must be a version such as 1.22.0, or null.')
                                 ->end()
                             ->end()
                         ->end()
@@ -444,7 +447,7 @@ final class ConfigurationTree
                         ->scalarPrototype()->end()
                         ->defaultValue(AutoApproval::DEFAULT_ENGINES)
                     ->end()
-                    ->floatNode('min_confidence')->info('Lowest document confidence (0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
+                    ->floatNode('min_confidence')->info('Lowest read confidence (mean over filled fields; 0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
                     ->scalarNode('max_total')
                         ->info('Largest total, amount or sum of movement amounts approved automatically (a decimal string such as 5000.00); null: no ceiling.')
                         ->defaultNull()
@@ -546,6 +549,17 @@ final class ConfigurationTree
                         ->end()
                     ->end()
                     ->booleanNode('require_authorization_header')->info('Answer 401 to a request without an Authorization header, so a cross-site form cannot ride a session cookie.')->defaultTrue()->end()
+                    ->arrayNode('allowed_auth_schemes')
+                        ->info('Schemes the Authorization header may use; any other answers 401. Never add Basic, Digest or Negotiate: browsers send them on cross-site forms.')
+                        ->requiresAtLeastOneElement()
+                        ->defaultValue(['Bearer'])
+                        ->scalarPrototype()
+                            ->validate()
+                                ->ifTrue(static fn (mixed $s): bool => !is_string($s) || preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]{1,64}\z/D', $s) !== 1)
+                                ->thenInvalid('nowo_document_extract_kit.api.allowed_auth_schemes must list HTTP authentication scheme names such as Bearer; got %s.')
+                            ->end()
+                        ->end()
+                    ->end()
                     ->scalarNode('rate_limiter')->info('Service id of a host RateLimiterFactory (symfony/rate-limiter); key: tenant + actor; null: no limit.')->defaultNull()->end()
                     ->integerNode('per_page')->info('Default and largest page of the list endpoint.')->min(1)->max(200)->defaultValue(50)->end()
                 ->end()

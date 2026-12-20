@@ -139,6 +139,36 @@ final class OpenAiCompatibleClientTest extends TestCase
         self::assertSame([], $this->requests[0]['options']['resolve'], 'a literal address needs no pin');
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function publicCleartextTargets(): iterable
+    {
+        yield 'public name' => ['http://models.example.net/v1'];
+        yield 'public literal' => ['http://93.184.215.14:8080/v1'];
+        yield 'public IPv6 literal' => ['http://[2606:2800:21f:cb07:6820:80da:af6b:8b2c]:8080/v1'];
+    }
+
+    /**
+     * ZNT-L2: `allow_private` allows a private answer, it does not require one; plain http to a public address is
+     * refused even with both switches on, before anything (page images, the key) is sent.
+     */
+    #[DataProvider('publicCleartextTargets')]
+    public function testPlainHttpToAPublicAddressIsRefusedEvenWithBothSwitches(string $base): void
+    {
+        $this->assertFails(fn (): array => $this->client($base, [self::answer()], true, true)->complete([], self::KEY), 'unsafe_url', false, false);
+        self::assertSame([], $this->requests);
+    }
+
+    public function testPlainHttpReachesPrivateAndLoopbackAddresses(): void
+    {
+        $this->client('http://lan-model.example.net:8080/v1', [self::answer()], true, true)->complete([], null);
+        self::assertSame('http://lan-model.example.net:8080/v1/chat/completions', $this->requests[0]['url'], 'a name pinned to a private address');
+        $this->client('http://127.0.0.1:11434/v1', [self::answer()], true, true)->complete([], null);
+        $this->client('http://[::1]:11434/v1', [self::answer()], true, true)->complete([], null);
+        self::assertCount(3, $this->requests);
+    }
+
     public function testWithoutABaseUrlNothingIsSent(): void
     {
         $this->assertFails(fn (): array => $this->client(null, [])->complete([], null), 'unavailable', false, false);

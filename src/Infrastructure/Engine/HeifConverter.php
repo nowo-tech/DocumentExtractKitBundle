@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Engine;
 
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PngImage;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\CommandRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
 use RuntimeException;
@@ -18,7 +19,6 @@ use function is_file;
 use function is_link;
 use function is_string;
 use function preg_match;
-use function str_starts_with;
 use function strlen;
 use function strpos;
 use function substr;
@@ -47,10 +47,10 @@ use function version_compare;
 final readonly class HeifConverter implements ImageConverterInterface
 {
     /** PNG signature. */
-    public const PNG_MAGIC = "\x89PNG\r\n\x1a\n";
+    public const PNG_MAGIC = PngImage::MAGIC;
 
     /** Largest side, pixels (whatever the pixel cap allows). */
-    public const MAX_SIDE = 32768;
+    public const MAX_SIDE = PngImage::MAX_SIDE;
 
     /** ISO-BMFF brands of HEIF files (image and sequence, HEVC and generic). */
     public const BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'mif2', 'msf1'];
@@ -90,7 +90,8 @@ final readonly class HeifConverter implements ImageConverterInterface
     }
 
     /**
-     * The libheif version `heif-convert` reports (`1.19.8`), or null when it cannot run or says nothing readable.
+     * The libheif version `heif-convert --version` reports on its `libheif: 1.22.1` line, or null when it cannot run
+     * or prints no version next to the word `libheif` (any other number in the output is ignored).
      */
     public function version(): ?string
     {
@@ -99,7 +100,7 @@ final readonly class HeifConverter implements ImageConverterInterface
         }
         $run = $this->runner->run($this->confined([$this->heifConvert, '--version']), $this->timeout, $this->timeout);
 
-        return $run->succeeded() && preg_match('/(\d{1,3}\.\d{1,3}\.\d{1,4})/', $run->output, $m) === 1 ? $m[1] : null;
+        return $run->succeeded() && preg_match('/\blibheif\b[^\d\n]{0,32}(\d{1,3}\.\d{1,3}\.\d{1,4})\b/i', $run->output, $m) === 1 ? $m[1] : null;
     }
 
     /**
@@ -207,13 +208,11 @@ final readonly class HeifConverter implements ImageConverterInterface
         if ((int) @filesize($out) > $this->outputCap()) {
             throw new EngineFailedException('too_large', false, null, false);
         }
-        $png = (string) @file_get_contents($out);
-        if (!str_starts_with($png, self::PNG_MAGIC) || strlen($png) < 24 || substr($png, 12, 4) !== 'IHDR') {
-            throw new EngineFailedException('unreadable', false, null, false);
+        $png     = (string) @file_get_contents($out);
+        $refusal = PngImage::refusal($png, $this->maxMegapixels);
+        if ($refusal !== null) {
+            throw new EngineFailedException($refusal, false, null, false);
         }
-        /** @var array{1: int, 2: int} $ihdr */
-        $ihdr = unpack('N2', substr($png, 16, 8));
-        $this->checkPixels($ihdr[1], $ihdr[2]);
 
         return $png;
     }
@@ -225,11 +224,9 @@ final readonly class HeifConverter implements ImageConverterInterface
      */
     private function checkPixels(int $width, int $height): void
     {
-        if ($width < 1 || $height < 1) {
-            throw new EngineFailedException('unreadable', false, null, false);
-        }
-        if ($width > self::MAX_SIDE || $height > self::MAX_SIDE || $width * $height > $this->maxMegapixels * 1_000_000) {
-            throw new EngineFailedException('too_large', false, null, false);
+        $refusal = PngImage::pixels($width, $height, $this->maxMegapixels);
+        if ($refusal !== null) {
+            throw new EngineFailedException($refusal, false, null, false);
         }
     }
 
@@ -239,7 +236,7 @@ final readonly class HeifConverter implements ImageConverterInterface
      */
     private function outputCap(): int
     {
-        return $this->maxMegapixels * 8_000_000 + 1_048_576;
+        return PngImage::outputCap($this->maxMegapixels);
     }
 
     /**

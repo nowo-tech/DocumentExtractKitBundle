@@ -36,6 +36,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PngImage;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\ValidationReport;
@@ -128,6 +129,7 @@ final readonly class ExtractionPipeline
         private ?PdfPageCopierInterface $pdfPages = null,
         private ?AutoApproval $autoApproval = null,
         private ?ImageConverterInterface $images = null,
+        private int $maxMegapixels = 40,
     ) {
     }
 
@@ -454,6 +456,13 @@ final readonly class ExtractionPipeline
             $this->logger->warning('Document extract: the image conversion failed.', ['document_id' => $doc->id->value, 'reason' => $e->reason, 'transient' => $e->transient]);
 
             return $e->transient ? $this->retryOrFail($doc, $e->reason === 'work_dir' ? 'work_dir' : 'timeout') : ['status' => ExtractionStatus::Failed, 'failure' => self::CONVERSION_FAILURES[$e->reason] ?? 'converter_failed'];
+        }
+        // ZNT-I3: a host converter is not trusted either; its output is checked as a PNG within the same caps.
+        $refusal = PngImage::refusal($bytes, $this->maxMegapixels);
+        if ($refusal !== null) {
+            $this->logger->warning('Document extract: the converted image is not an acceptable PNG.', ['document_id' => $doc->id->value, 'reason' => $refusal]);
+
+            return ['status' => ExtractionStatus::Failed, 'failure' => self::CONVERSION_FAILURES[$refusal]];
         }
         $stream = fopen('php://temp', 'w+');
         try {

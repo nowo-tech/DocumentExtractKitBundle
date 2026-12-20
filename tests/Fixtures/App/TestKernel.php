@@ -135,6 +135,7 @@ final class TestKernel extends Kernel
         $container->register('test.image_converter', FakeImageConverter::class)->setPublic(true);
         $container->register('test.subject_access', HostSubjectAccess::class)->setPublic(true);
         $container->register('test.access_checker', HostAccessChecker::class)->setPublic(true);
+        $container->register('test.api_token_handler', TestApiTokenHandler::class);
         $container->register('test.host_settings', HostSettingsProvider::class)->setPublic(true);
         // The local model engine's API key as an env default (test value, never a real secret).
         $container->setParameter('test.local_model_key', 'local-test-key-from-env');
@@ -151,6 +152,7 @@ final class TestKernel extends Kernel
             $container->register(ActionLogRecorderInterface::class)->setSynthetic(true)->setPublic(true);
         }
         $container->addCompilerPass(new TestOverridesPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -1000);
+        $container->addCompilerPass(new CompilerLogPass(), PassConfig::TYPE_BEFORE_REMOVING, -1000);
     }
 
     protected function configureContainer(ContainerConfigurator $container): void
@@ -212,8 +214,8 @@ final class TestKernel extends Kernel
                     'viewer'    => ['password' => 'x', 'roles' => ['ROLE_VIEWER']],
                     'nobody'    => ['password' => 'x', 'roles' => ['ROLE_USER']],
                 ]]]],
-                // The API firewall is stateless (a token per request), as a host should declare it.
-                'firewalls' => ($this->feature('api') ? ['api' => ['pattern' => '^/api/', 'stateless' => true, 'provider' => 'memory', 'http_basic' => true]] : [])
+                // The API firewall is stateless with a Bearer token per request, as a host should declare it (ZNT-L3).
+                'firewalls' => ($this->feature('api') ? ['api' => ['pattern' => '^/api/', 'stateless' => true, 'provider' => 'memory'] + ($this->feature('api_basic') ? ['http_basic' => true] : ['access_token' => ['token_handler' => 'test.api_token_handler']])] : [])
                     + ['main' => ['lazy' => true, 'provider' => 'memory', 'http_basic' => true]],
             ]);
         } elseif ($this->feature('security')) {

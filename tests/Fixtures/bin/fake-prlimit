@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double of prlimit (ZNT-L1): drops the limit options up to `--`, then runs the command. No limit is applied.
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+[ "$#" -gt 0 ] && shift
+exec "$@"

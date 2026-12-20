@@ -44,6 +44,19 @@ final class PanMaskerTest extends TestCase
         yield 'amount before the PAN' => ['12.50 4111 1111 1111 1111', '12.50 **** **** **** 1111'];
         yield 'two compact cards in one chain' => ['4111111111111111 5555555555554444', '************1111 ************4444'];
         yield 'next to a spaced IBAN' => ['IBAN ES91 2100 0418 4502 0005 1332 card 4111111111111111', 'IBAN ES91 2100 0418 4502 0005 1332 card ************1111'];
+        // ZNT-L5: Unicode digits and dashes are read as their ASCII forms first.
+        yield 'full-width digits' => ["\u{FF14}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}\u{FF11}", '************1111'];
+        yield 'Arabic-Indic digits, spaced' => ["\u{0664}\u{0661}\u{0661}\u{0661} \u{0661}\u{0661}\u{0661}\u{0661} \u{0661}\u{0661}\u{0661}\u{0661} \u{0661}\u{0661}\u{0661}\u{0661}", '**** **** **** 1111'];
+        yield 'extended Arabic-Indic digits' => ["\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F5}\u{06F4}\u{06F4}\u{06F4}\u{06F4}", '************4444'];
+        yield 'Devanagari digits' => ["\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}\u{096A}\u{0968}", '************4242'];
+        yield 'mathematical digits (a range of fifty)' => ["\u{1D7DC}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}\u{1D7D9}", '************1111'];
+        yield 'mixed digits' => ["4111 \u{FF11}\u{FF11}\u{FF11}\u{FF11} 1111 1111", '**** **** **** 1111'];
+        yield 'en dash 4-4-4-4' => ["4111\u{2013}1111\u{2013}1111\u{2013}1111", '****-****-****-1111'];
+        yield 'em dash 4-4-4-4' => ["5555\u{2014}5555\u{2014}5555\u{2014}4444", '****-****-****-4444'];
+        yield 'minus sign 4-4-4-4' => ["4242\u{2212}4242\u{2212}4242\u{2212}4242", '****-****-****-4242'];
+        yield 'non-breaking hyphen 4-4-4-4' => ["4111\u{2011}1111\u{2011}1111\u{2011}1111", '****-****-****-1111'];
+        yield 'en dash 4-4-4-4-3' => ["6011\u{2013}0000\u{2013}0000\u{2013}0000\u{2013}001", '****-****-****-***0-001'];
+        yield 'en dash in a sentence with other text' => ["Tarjeta 4111\u{2013}1111\u{2013}1111\u{2013}1111 \u{2013} 25,00 \u{20AC}", "Tarjeta ****-****-****-1111 - 25,00 \u{20AC}"];
     }
 
     #[Test]
@@ -90,6 +103,12 @@ final class PanMaskerTest extends TestCase
         yield 'end-to-end id' => ['E2E-2026-4111111111111111'];
         yield 'invoice number with a trailing group' => ['INV-4111111111111111 12'];
         yield 'hyphen-joined id after digits' => ['2026-4111111111111111'];
+        // ZNT-L5: a text with Unicode digits or dashes but no card number is returned exactly as it was.
+        yield 'full-width digits, no card' => ["\u{FF11}\u{FF12}\u{FF13}\u{FF14}\u{FF15}\u{FF16}\u{FF17}\u{FF18}\u{FF19}\u{FF10}\u{FF11}\u{FF12}\u{FF13}"];
+        yield 'Arabic-Indic date range' => ["\u{0662}\u{0660}\u{0662}\u{0666}\u{2013}\u{0662}\u{0660}\u{0662}\u{0667} \u{0661}\u{0662}\u{0663}\u{0664}\u{0665}\u{0666}\u{0667}\u{0668}\u{0669}"];
+        yield 'en dash Luhn-invalid' => ["4111\u{2013}1111\u{2013}1111\u{2013}1112"];
+        yield 'en dash invoice number' => ["INV\u{2013}4111111111111111"];
+        yield 'not valid UTF-8' => ["\xFF 4111\u{2013}1111\u{2013}1111\u{2013}1111"];
     }
 
     #[Test]

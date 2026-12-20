@@ -8,7 +8,9 @@ RUN apk add --no-cache \
     libzip-dev \
     libpq
 
-# heif-info / heif-convert (libheif) and prlimit: the real HEIC conversion test (engines.heic, HeifConverterRealTest)
+# heif-info / heif-convert (libheif) and prlimit: the real HEIC conversion test (engines.heic, HeifConverterRealTest).
+# Alpine 3.25 ships libheif 1.23, at or above the default engines.heic.min_libheif (1.22.0); with an older libheif the
+# real test skips.
 RUN apk add --no-cache libheif-tools util-linux-misc
 
 # pdo_mysql / pdo_pgsql: Database suite on the MySQL, MariaDB and PostgreSQL services (make test-with-db, REQ-TEST-005)

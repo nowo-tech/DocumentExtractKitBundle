@@ -84,7 +84,9 @@ use const UPLOAD_ERR_INI_SIZE;
  * corrections, approve / reject and links to host records. No source download (Q-DX2-1).
  *
  * Authentication is the host firewall's; a request without an `Authorization` header answers 401 first
- * (`api.require_authorization_header`, Q-DX2-2), so a cross-site form cannot ride a session cookie. Then the same
+ * (`api.require_authorization_header`, Q-DX2-2), so a cross-site form cannot ride a session cookie, and a header of
+ * a scheme outside `api.allowed_auth_schemes` (default Bearer; a browser attaches Basic, Digest and Negotiate
+ * credentials to cross-site forms on its own) answers 401 too (ZNT-L3). Then the same
  * path as the review pages: {@see DocumentExtractGuard} (no actor ⇒ 401, no tenant or a foreign id ⇒ 404, no
  * permission ⇒ 403, a document the actor may not view ⇒ 404), the host rate limiter (`api.rate_limiter`, key tenant +
  * actor ⇒ 429 + `Retry-After`), and the same Application services (one code path for audit, idempotency, versioning
@@ -383,7 +385,8 @@ final readonly class DocumentExtractApiController
     private function run(Request $request, DocumentAction $action, callable $then): Response
     {
         try {
-            if ($this->options->requireAuthorizationHeader && trim((string) $request->headers->get('Authorization', '')) === '') {
+            $authorization = trim((string) $request->headers->get('Authorization', ''));
+            if ($authorization === '' ? $this->options->requireAuthorizationHeader : !$this->options->allowsScheme($authorization)) {
                 throw new ApiProblem(Response::HTTP_UNAUTHORIZED, ApiProblem::UNAUTHORIZED);
             }
             [$actor, $tenant] = $this->guard->enter($action);
@@ -450,7 +453,8 @@ final readonly class DocumentExtractApiController
     }
 
     /**
-     * The status shape, with the earlier extraction of the same file only when the viewer may see it.
+     * The status shape, with the earlier extraction of the same file and the split group (the first part's id) only
+     * when the viewer may see that document (ZNT-I6).
      *
      * @return array<string, mixed>
      */
@@ -460,8 +464,10 @@ final readonly class DocumentExtractApiController
         if ($earlier instanceof Extraction && !$this->guard->may($actor, $tenant, DocumentAction::View, $earlier)) {
             $earlier = null;
         }
+        $group = $doc->splitGroup;
+        $first = $group instanceof DocumentId && $group->value !== $doc->id->value ? $this->queries->find($tenant, $group) : $doc;
 
-        return $this->presenter->detail($doc, $actor, $earlier);
+        return $this->presenter->detail($doc, $actor, $earlier, $first instanceof Extraction && $this->guard->may($actor, $tenant, DocumentAction::View, $first));
     }
 
     /**

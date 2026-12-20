@@ -16,7 +16,7 @@ use function json_encode;
 use const JSON_THROW_ON_ERROR;
 
 /**
- * Boots the kernel with the REST API under `/api/document-extract/v1` (a stateless `http_basic` firewall on `/api/`),
+ * Boots the kernel with the REST API under `/api/document-extract/v1` (a stateless Bearer `access_token` firewall on `/api/`),
  * the host access checker and subject access, and sends API requests as a user of the in-memory provider.
  */
 abstract class ApiTestCase extends UiTestCase
@@ -59,7 +59,7 @@ abstract class ApiTestCase extends UiTestCase
     protected function send(string $method, string $path, ?string $user = 'admin', array $parameters = [], array $files = [], array $server = [], ?string $content = null): void
     {
         if ($user !== null) {
-            $server += ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x'];
+            $server += ['HTTP_AUTHORIZATION' => 'Bearer ' . $user];
         }
         $this->browser->request($method, self::BASE . $path, $parameters, $files, $server, $content);
     }

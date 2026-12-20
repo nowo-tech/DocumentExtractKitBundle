@@ -21,7 +21,10 @@ final class FakeImageConverter implements ImageConverterInterface
     /** @var list<string> */
     public array $read = [];
 
-    public function __construct(public string $png = "\x89PNG\r\n\x1a\nfake", public ?EngineFailedException $failure = null, public bool $available = true)
+    /** A PNG header of 64 x 48 pixels (signature and `IHDR`; never decoded). */
+    public const PNG = "\x89PNG\r\n\x1a\n\0\0\0\x0DIHDR\0\0\0\x40\0\0\0\x30\x08\x06\0\0\0fake";
+
+    public function __construct(public string $png = self::PNG, public ?EngineFailedException $failure = null, public bool $available = true)
     {
     }
 

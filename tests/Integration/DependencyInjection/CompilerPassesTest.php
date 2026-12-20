@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\DependencyInjection;
 
 use LogicException;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractAuditSinkInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AutoApprovalEnginesPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\CsrfProtectionPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Requirement;
@@ -23,11 +25,36 @@ use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
  * requirement check, on bare container builders.
  */
 #[CoversClass(AuditSinkPass::class)]
+#[CoversClass(AutoApprovalEnginesPass::class)]
 #[CoversClass(CsrfProtectionPass::class)]
 #[CoversClass(RuntimeSettingsPass::class)]
 #[CoversClass(Requirement::class)]
 final class CompilerPassesTest extends TestCase
 {
+    #[Test]
+    public function aNonParserAutoApprovalEngineLogsABuildWarning(): void
+    {
+        $log = static function (mixed $enabled, mixed $engines, bool $define = true): array {
+            $container = new ContainerBuilder();
+            if ($define) {
+                $container->register(AutoApproval::class, AutoApproval::class)->setArguments(['p', 's', 'st', 'i', 'e', 'a', 'c', $enabled, [], $engines]);
+            }
+            (new AutoApprovalEnginesPass())->process($container);
+
+            return $container->getCompiler()->getLog();
+        };
+
+        $warned = $log(true, ['norma43', 'tesseract', 'openai_compatible']);
+        self::assertCount(1, $warned);
+        self::assertIsString($warned[0]);
+        self::assertStringContainsString('[WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract, openai_compatible)', $warned[0]);
+        self::assertCount(1, $log('%env(bool:AUTO)%', ['claude']), 'an env switch may turn it on');
+        self::assertSame([], $log(true, AutoApproval::DEFAULT_ENGINES), 'the parsers are fine');
+        self::assertSame([], $log(false, ['tesseract']), 'off: nothing to say');
+        self::assertSame([], $log(true, '%engines%'), 'not a list');
+        self::assertSame([], $log(true, ['tesseract'], false), 'no definition');
+    }
+
     #[Test]
     public function theAuditSinkSwitchesToTheActionLogWhenTheRecorderExists(): void
     {

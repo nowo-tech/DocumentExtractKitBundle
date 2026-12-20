@@ -47,7 +47,8 @@ use function round;
  * - it has no issue of any severity (validation errors and warnings, and the `CARD_NUMBER_MASKED` warning of a card
  *   number masked at extraction);
  * - it is not a duplicate of an earlier upload, no party matched more than one host record, and when it is part of a
- *   split file no part of that file has an issue;
+ *   split file no part of that file has an issue and no part of it is a duplicate (a re-uploaded file whose earlier
+ *   upload was never split marks part 1 only: the other parts are refused too, ZNT-L4);
  * - with `auto_approval.max_total`, no amount of it is above that ceiling (`total`, `amount`, and the sum of the absolute
  *   movement amounts; an amount that is not a decimal refuses it).
  *
@@ -99,8 +100,9 @@ final readonly class AutoApproval
      * Why the document may not be approved automatically (a static code), or null when it may.
      *
      * @param bool $groupClean whether every part of its split file is free of issues (true for an unsplit file)
+     * @param bool $groupDuplicate whether any part of its split file is a duplicate of an earlier upload (ZNT-L4)
      */
-    public function refusal(Extraction $doc, bool $groupClean = true): ?string
+    public function refusal(Extraction $doc, bool $groupClean = true, bool $groupDuplicate = false): ?string
     {
         return match (true) {
             !$this->enabled                                           => 'disabled',
@@ -111,6 +113,7 @@ final readonly class AutoApproval
             $doc->issues !== []                                       => 'issues',
             !$groupClean                                              => 'split_group',
             $doc->duplicateOf instanceof DocumentId                   => 'duplicate',
+            $groupDuplicate                                           => 'split_duplicate',
             self::ambiguous($doc)                                     => 'ambiguous_party',
             default                                                   => $this->confidenceOrAmount($doc),
         };
@@ -130,16 +133,18 @@ final readonly class AutoApproval
         if (!$this->enabled) {
             return [];
         }
-        $clean = true;
+        $clean     = true;
+        $duplicate = false;
         foreach ($parts as $part) {
-            $clean = $clean && $part->issues === [];
+            $clean     = $clean && $part->issues === [];
+            $duplicate = $duplicate || $part->duplicateOf instanceof DocumentId;
         }
         $now = $this->clock->now();
         // @igor-ignore - $now is a DateTimeImmutable from the clock: add() returns a new instance, nothing shared is changed.
         $until    = $this->reopenHours > 0 ? $now->add(new DateInterval('PT' . $this->reopenHours . 'H')) : null;
         $approved = [];
         foreach ($parts as $part) {
-            if ($this->refusal($part, $clean) !== null) {
+            if ($this->refusal($part, $clean, $duplicate) !== null) {
                 continue;
             }
             $next = ExtractionChanges::apply($part, [

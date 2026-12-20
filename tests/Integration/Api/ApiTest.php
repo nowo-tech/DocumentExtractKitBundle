@@ -53,6 +53,41 @@ final class ApiTest extends ApiTestCase
         $this->assertProblem(401, ApiProblem::UNAUTHORIZED);
     }
 
+    /**
+     * ZNT-L3: a browser attaches Basic, Digest and Negotiate credentials to a cross-site form on its own, so a header
+     * of a scheme outside `api.allowed_auth_schemes` (default Bearer) answers 401 even when the firewall accepted it.
+     */
+    #[Test]
+    public function aSchemeOutsideTheAllowedListAnswers401EvenWhenTheFirewallAcceptedIt(): void
+    {
+        $this->api([], ['api_basic' => true]);
+        $this->seed(1, payload: ReviewPagesTest::receipt());
+        $basic = ['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'x'];
+        $this->send('GET', '/documents/' . self::docId(1)->value, null, server: $basic);
+        $this->assertProblem(401, ApiProblem::UNAUTHORIZED);
+        $this->send('POST', '/documents/' . self::docId(1)->value . '/approve', null, server: $basic + ['HTTP_IF_MATCH' => '"v1"']);
+        $this->assertProblem(401, ApiProblem::UNAUTHORIZED);
+        self::assertSame(ExtractionStatus::PendingReview, $this->stored(1)?->status);
+        foreach (['Digest username="admin"', 'Negotiate YIIB', 'NTLM TlRMTVNT', 'Bearer'] as $header) {
+            $this->send('GET', '/documents', null, server: ['HTTP_AUTHORIZATION' => $header]);
+            $this->assertProblem(401, ApiProblem::UNAUTHORIZED);
+        }
+
+        // A host that knowingly allows the scheme (e.g. a server-to-server client only) gets in.
+        $this->api(['api' => ['allowed_auth_schemes' => ['Bearer', 'Basic']]], ['api_basic' => true]);
+        $this->seed(1, payload: ReviewPagesTest::receipt());
+        $this->send('GET', '/documents/' . self::docId(1)->value, null, server: $basic);
+        self::assertSame(200, $this->code(), $this->body());
+    }
+
+    #[Test]
+    public function aBearerTokenGetsIn(): void
+    {
+        $this->api();
+        $this->send('GET', '/documents', null, server: ['HTTP_AUTHORIZATION' => 'Bearer admin']);
+        self::assertSame(200, $this->code(), $this->body());
+    }
+
     #[Test]
     public function withoutTheHeaderRuleAnAnonymousRequestStillAnswers401(): void
     {
@@ -232,6 +267,17 @@ final class ApiTest extends ApiTestCase
         $this->seed(6, payload: ReviewPagesTest::receipt(), extra: ['splitGroup' => self::docId(5), 'splitPart' => 2]);
         $this->send('GET', '/documents/' . self::docId(6)->value);
         self::assertSame([self::docId(5)->value, 2], [$this->data()['split_group'], $this->data()['split_part']]);
+        $this->seed(9, payload: ReviewPagesTest::receipt(), extra: ['splitGroup' => self::docId(9), 'splitPart' => 1]);
+        $this->send('GET', '/documents/' . self::docId(9)->value);
+        self::assertSame([self::docId(9)->value, 1], [$this->data()['split_group'], $this->data()['split_part']], 'the first part names its own group');
+
+        // ZNT-I6: like duplicate_of, the group (the first part's id) is shown only when the viewer may see that part.
+        $this->seed(7, payload: ReviewPagesTest::receipt(), extra: ['splitGroup' => self::docId(1), 'splitPart' => 2]);
+        $this->send('GET', '/documents/' . self::docId(7)->value);
+        self::assertSame([null, 2], [$this->data()['split_group'], $this->data()['split_part']], 'part 1 belongs to another uploader');
+        $this->seed(8, payload: ReviewPagesTest::receipt(), extra: ['splitGroup' => self::docId(98), 'splitPart' => 2]);
+        $this->send('GET', '/documents/' . self::docId(8)->value);
+        self::assertNull($this->data()['split_group'], 'part 1 is gone');
     }
 
     #[Test]

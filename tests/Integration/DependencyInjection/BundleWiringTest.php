@@ -302,6 +302,17 @@ final class BundleWiringTest extends KernelTestCase
     }
 
     #[Test]
+    public function aNonParserAutoApprovalEngineIsWarnedAboutInTheCompilerLog(): void
+    {
+        $warned = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement'], 'engines' => ['norma43', 'tesseract']]])->getParameter('test.compiler_log');
+        self::assertIsString($warned);
+        self::assertStringContainsString('AutoApprovalEnginesPass: [WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract)', $warned);
+        $quiet = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement']]])->getParameter('test.compiler_log');
+        self::assertIsString($quiet);
+        self::assertStringNotContainsString('AutoApprovalEnginesPass', $quiet, 'the default parsers');
+    }
+
+    #[Test]
     public function theLocalModelEngineIsAbsentByDefault(): void
     {
         $container = $this->boot();
@@ -390,13 +401,15 @@ final class BundleWiringTest extends KernelTestCase
     #[Test]
     public function theApiIsRegisteredWithoutThePagesAndItsPrefixIsAParameter(): void
     {
-        $container = $this->boot(['api' => ['enabled' => true, 'path_prefix' => '/v/', 'per_page' => 20, 'require_authorization_header' => false]], ['security' => true]);
+        $container = $this->boot(['api' => ['enabled' => true, 'path_prefix' => '/v/', 'per_page' => 20, 'require_authorization_header' => false, 'allowed_auth_schemes' => ['Bearer', 'ApiKey']]], ['security' => true]);
 
         self::assertInstanceOf(DocumentExtractApiController::class, $container->get(DocumentExtractApiController::class));
         self::assertFalse($container->has(DocumentExtractController::class));
         self::assertSame('/v/document-extract/v1', $container->getParameter('nowo_document_extract_kit.api_prefix'));
         $options = $this->service(ApiOptions::class, ApiOptions::class);
         self::assertSame([false, 20], [$options->requireAuthorizationHeader, $options->perPage]);
+        self::assertTrue($options->allowsScheme('apikey abc'));
+        self::assertFalse($options->allowsScheme('Basic YWRtaW46eA=='));
     }
 
     #[Test]

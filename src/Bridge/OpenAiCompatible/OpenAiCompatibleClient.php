@@ -13,27 +13,35 @@ use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
+use function filter_var;
 use function is_array;
 use function is_numeric;
 use function json_decode;
 use function json_encode;
 use function parse_url;
+use function reset;
 use function rtrim;
 use function strlen;
 use function strtolower;
 use function trim;
 
+use const FILTER_FLAG_NO_PRIV_RANGE;
+use const FILTER_FLAG_NO_RES_RANGE;
+use const FILTER_VALIDATE_IP;
 use const JSON_PRESERVE_ZERO_FRACTION;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
+use const PHP_URL_HOST;
+use const PHP_URL_SCHEME;
 
 /**
  * One chat-completions call to the configured endpoint (`POST {base_url}/chat/completions`), with every outbound
  * protection in this class:
  *
  * - The base URL is env-only (never from the database, a document or a user) and gets a fixed path suffix. It must be
- *   https; plain http only with both env-only switches `allow_http` and `allow_private` (a server on the host's own
- *   network). User info, query and fragment are refused.
+ *   https; plain http only with both env-only switches `allow_http` and `allow_private`, and only when the checked
+ *   address is private or loopback (a server on the host's own network; a public host over http is refused with
+ *   `unsafe_url` whatever the switches say). User info, query and fragment are refused.
  * - A dedicated outbound URL guard checks the URL on every call: private and loopback addresses only with its own
  *   env-only `allow_private`, cloud metadata never. The address it checked is pinned (`resolve`), so a second DNS
  *   answer cannot rebind the connection, and environment proxies are ignored (a proxy would bypass the pin).
@@ -107,6 +115,9 @@ final readonly class OpenAiCompatibleClient
         } catch (UnsafeOutboundUrlException) {
             throw new EngineFailedException('unsafe_url', false, null, false);
         }
+        if (!self::cleartextAllowed($url, $pin['resolve'] ?? [])) {
+            throw new EngineFailedException('unsafe_url', false, null, false);
+        }
         try {
             $payload = json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
         } catch (JsonException) {
@@ -161,6 +172,24 @@ final readonly class OpenAiCompatibleClient
         }
 
         return is_array($envelope) ? $envelope : throw new EngineFailedException('invalid_output', false, null, true);
+    }
+
+    /**
+     * Whether the call may go out: always over https; over plain http only when the address the guard checked (the
+     * pinned address, or the literal host) is private or loopback (ZNT-L2). `allow_private` only allows a private
+     * answer of the guard, it does not require one, so a public host is refused here even with both switches on.
+     *
+     * @param array<string, string> $resolve the guard's pin (`host => address`), empty for a literal address
+     */
+    private static function cleartextAllowed(string $url, array $resolve): bool
+    {
+        if (strtolower((string) parse_url($url, PHP_URL_SCHEME)) !== 'http') {
+            return true;
+        }
+        $address = $resolve === [] ? trim((string) parse_url($url, PHP_URL_HOST), '[]') : reset($resolve);
+
+        return filter_var($address, FILTER_VALIDATE_IP) !== false
+            && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false;
     }
 
     /**

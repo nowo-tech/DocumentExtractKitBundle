@@ -55,10 +55,12 @@ final readonly class ApiDocumentPresenter
     /**
      * The status of one extraction for `$viewer`. `$duplicateOf` is the earlier extraction of the same file only when
      * the viewer may see it (else null, so the answer never tells that someone else uploaded the same file).
+     * `$splitGroupVisible` is false when the viewer may not see the first part of the split file, whose id the group
+     * is (ZNT-I6): `split_group` is then null.
      *
      * @return array{id: string, document_type: string, status: string, version: int, confidence: float|null, engine: string|null, failure: string|null, issues: list<array{code: string, field: string, severity: string}>, subjects: list<array{type: string, id: string, label: string}>, duplicate_of: string|null, split_group: string|null, split_part: int|null, decided_automatically: bool, reopen_until: string|null, data_purged: bool, created_at: string, updated_at: string, reviewed_at: string|null}
      */
-    public function detail(Extraction $extraction, ActorId $viewer, ?Extraction $duplicateOf = null): array
+    public function detail(Extraction $extraction, ActorId $viewer, ?Extraction $duplicateOf = null, bool $splitGroupVisible = true): array
     {
         $subjects = [];
         foreach ($extraction->subjects as $subject) {
@@ -79,7 +81,7 @@ final readonly class ApiDocumentPresenter
             'issues'        => array_map(static fn (Issue $i): array => $i->toArray(), $extraction->issues),
             'subjects'      => $subjects,
             'duplicate_of'  => $duplicateOf?->id->value,
-            'split_group'   => $extraction->splitGroup?->value,
+            'split_group'   => $splitGroupVisible ? $extraction->splitGroup?->value : null,
             'split_part'    => $extraction->splitPart,
             // An automatic approval (Q-DX2-7) and until when it may be reopened (Q-DX2-8).
             'decided_automatically' => $extraction->decidedAutomatically,

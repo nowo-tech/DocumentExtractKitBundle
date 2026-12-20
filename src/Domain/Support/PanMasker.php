@@ -10,6 +10,8 @@ use function array_reverse;
 use function count;
 use function is_array;
 use function is_string;
+use function mb_chr;
+use function mb_ord;
 use function preg_match;
 use function preg_match_all;
 use function preg_replace;
@@ -38,7 +40,13 @@ use const PREG_OFFSET_CAPTURE;
  * Not masked: a chain glued to a letter or an identifier character (`_`, `/`, `.`, `,`, a hyphen after a letter or
  * digit) on the side of the window — invoice numbers, references and end-to-end ids such as `INV-…`, `ES00…AA`; the
  * integer part of a decimal (`….25`); a single group longer than 19 digits; and any part of a valid IBAN, written
- * compact or in groups of four. Stateless.
+ * compact or in groups of four.
+ *
+ * Before the scan, Unicode decimal digits (`\p{Nd}`: full-width `４`, Arabic-Indic `٤`, Devanagari…) are read as ASCII
+ * digits and Unicode dashes (en and em dash, minus sign, non-breaking hyphen and the other `\p{Pd}`) as `-`, so
+ * `４１１１…` and `4111–1111–1111–1111` (4-4-4-4, or any whole-group layout) are masked like their ASCII spellings
+ * (ZNT-L5). A text in which a card number was masked is returned in that folded form; any other text is returned
+ * unchanged. Stateless.
  */
 final class PanMasker
 {
@@ -51,6 +59,12 @@ final class PanMasker
     /** What may not come right after a chain whose last group ends a window. */
     private const GLUED_AFTER = '/^(?:[\p{L}_\/]|[.,]\p{N}|-\p{L})/u';
 
+    /** Unicode dashes read as `-`: dash punctuation (en and em dash, non-breaking hyphen…) and the minus sign. */
+    private const DASHES = '/[\p{Pd}\x{2212}]/u';
+
+    /** A decimal digit that is not ASCII. */
+    private const WIDE_DIGIT = '/(?![0-9])\p{Nd}/u';
+
     /** An IBAN candidate: country, check digits, then groups of up to four alphanumerics (compact or spaced). */
     private const IBAN = '/(?<![\p{L}\p{N}])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){3,8}(?![\p{L}\p{N}])/u';
 
@@ -59,16 +73,48 @@ final class PanMasker
      */
     public static function text(string $text): string
     {
-        if (preg_match_all('/\d/', $text) < 13) {
+        $folded = self::folded($text);
+        if (preg_match_all('/\d/', $folded) < 13) {
             return $text;
         }
-        $protected = self::ibanSpans($text);
-
-        return (string) preg_replace_callback(self::CHAIN, static function (array $m) use ($text, $protected): string {
+        $protected = self::ibanSpans($folded);
+        $masked    = (string) preg_replace_callback(self::CHAIN, static function (array $m) use ($folded, $protected): string {
             [$chain, $offset] = $m[0];
 
-            return strlen($chain) < 13 ? $chain : self::chain($chain, $offset, $text, $protected);
-        }, $text, -1, $count, PREG_OFFSET_CAPTURE);
+            return strlen($chain) < 13 ? $chain : self::chain($chain, $offset, $folded, $protected);
+        }, $folded, -1, $count, PREG_OFFSET_CAPTURE);
+
+        return $masked === $folded ? $text : $masked;
+    }
+
+    /**
+     * The text with Unicode decimal digits as ASCII digits and Unicode dashes as `-` (ASCII text, and text that is not
+     * valid UTF-8, unchanged).
+     */
+    private static function folded(string $text): string
+    {
+        if (preg_match('/[^\x00-\x7F]/', $text) !== 1) {
+            return $text;
+        }
+        $dashed = preg_replace(self::DASHES, '-', $text);
+        $folded = $dashed === null ? null : preg_replace_callback(self::WIDE_DIGIT, static fn (array $m): string => (string) self::digitValue($m[0]), $dashed);
+
+        return $folded ?? $text;
+    }
+
+    /**
+     * The value of a Unicode decimal digit. Every `\p{Nd}` range is made of whole runs of ten code points 0 to 9
+     * (Unicode stability policy), so the value is the distance to the start of its range, modulo 10.
+     */
+    private static function digitValue(string $digit): int
+    {
+        $code  = mb_ord($digit, 'UTF-8');
+        $start = $code;
+        while (preg_match('/\A\p{Nd}\z/u', mb_chr($start - 1, 'UTF-8')) === 1) {
+            --$start;
+        }
+
+        return ($code - $start) % 10;
     }
 
     /**

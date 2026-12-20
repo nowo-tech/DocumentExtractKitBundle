@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Process\SymfonyCommandRunner;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\TempFiles;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +30,9 @@ use const FILEINFO_MIME_TYPE;
  * The real libheif programs (`heif-info`, `heif-convert`) under the real `prlimit` on the fixtures of
  * tests/Fixtures/Generators/heic_fixtures.py: a valid file becomes a PNG of the same size, a file whose `ispe` box
  * claims 81 megapixels is refused before decoding, a truncated file is unreadable; the private directory is gone
- * afterwards. Skipped when the image has no libheif programs or no prlimit.
+ * afterwards. The converter keeps the default `min_libheif` (ZNT-M1). Skipped when the image has no libheif programs,
+ * no prlimit, or only a libheif older than the default minimum (the Ubuntu runners ship 1.17; the Alpine dev image
+ * ships a current release).
  */
 #[CoversClass(HeifConverter::class)]
 final class HeifConverterRealTest extends TestCase
@@ -45,6 +48,10 @@ final class HeifConverterRealTest extends TestCase
         }
         $this->work = sys_get_temp_dir() . '/nowo-dx-heif-real-' . uniqid();
         mkdir($this->work, 0o700, true);
+        $version = $this->converter()->version();
+        if (!$this->converter()->meetsMinimum($version)) {
+            self::markTestSkipped('libheif ' . ($version ?? 'unknown') . ' is older than the default minimum ' . ConfigurationTree::MIN_LIBHEIF . '.');
+        }
     }
 
     protected function tearDown(): void
@@ -93,7 +100,7 @@ final class HeifConverterRealTest extends TestCase
 
     private function converter(): HeifConverter
     {
-        return new HeifConverter(new SymfonyCommandRunner(sys_get_temp_dir()), new TempFiles($this->work), '/usr/bin/heif-info', '/usr/bin/heif-convert', '/usr/bin/prlimit', 30.0, 40, 52428800, 1073741824, 30);
+        return new HeifConverter(new SymfonyCommandRunner(sys_get_temp_dir()), new TempFiles($this->work), '/usr/bin/heif-info', '/usr/bin/heif-convert', '/usr/bin/prlimit', 30.0, 40, 52428800, 1073741824, 30, ConfigurationTree::MIN_LIBHEIF);
     }
 
     private static function fixture(string $name): string

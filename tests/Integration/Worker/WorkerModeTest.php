@@ -247,7 +247,8 @@ final class WorkerModeTest extends KernelTestCase
     {
         self::assertNotNull($this->kernel);
         if ($user !== null) {
-            $server += ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x'];
+            // The pages sit behind HTTP Basic, the API behind a Bearer token (ZNT-L3).
+            $server += str_starts_with($path, '/api/') ? ['HTTP_AUTHORIZATION' => 'Bearer ' . $user] : ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x'];
         }
         if ($tenant !== null) {
             $server['HTTP_X_TENANT'] = $tenant;

@@ -197,7 +197,7 @@ use function sys_get_temp_dir;
  *     auto_approval: array{enabled: bool|string, tenants: list<string>, document_types: list<string>, engines: list<string>, min_confidence: float, max_total: string|null, actor: string, reopen_hours: int},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
- *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, rate_limiter: string|null, per_page: int},
+ *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, allowed_auth_schemes: list<string>, rate_limiter: string|null, per_page: int},
  *     runtime: array<string, RuntimeEntry>
  * }
  */
@@ -336,6 +336,7 @@ final class ServiceDefinitions
             new Reference(PdfPageCopierInterface::class),
             new Reference(AutoApproval::class),
             $config['engines']['heic']['enabled'] ? new Reference(ImageConverterInterface::class) : null,
+            $config['engines']['tesseract']['max_megapixels'],
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -775,7 +776,7 @@ final class ServiceDefinitions
         Requirement::check($api['rate_limiter'] === null || interface_exists(RateLimiterFactoryInterface::class), 'nowo_document_extract_kit.api.rate_limiter needs symfony/rate-limiter.');
         self::guard($container, $security);
         $container->setDefinition(ApiDocumentPresenter::class, new Definition(ApiDocumentPresenter::class, [new Reference(SubjectAccessInterface::class)]));
-        $container->setDefinition(ApiOptions::class, new Definition(ApiOptions::class, [$api['require_authorization_header'], $api['per_page']]));
+        $container->setDefinition(ApiOptions::class, new Definition(ApiOptions::class, [$api['require_authorization_header'], $api['per_page'], $api['allowed_auth_schemes']]));
         $container->setDefinition(DocumentExtractApiController::class, (new Definition(DocumentExtractApiController::class, [
             new Reference(DocumentExtractGuard::class),
             new Reference(ExtractionQueries::class),
