@@ -145,7 +145,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   private directory that is always removed. Nothing is decoded in PHP. The file is refused before decoding when it is
   larger than `engines.heic.max_bytes`, has no HEIF `ftyp` brand, or declares an image larger than
   `engines.tesseract.max_megapixels` or 32768 pixels a side; the output must be a PNG (magic bytes and `IHDR`) within
-  the same caps. libheif older than `engines.heic.min_libheif` (default 1.18.0) is refused. Without a usable converter
+  the same caps. libheif older than `engines.heic.min_libheif` (default 1.22.0, the fixes of CVE-2026-32740 and CVE-2026-32741; the version is read from the `libheif` line of `heif-convert --version` only) is refused. Without a usable converter
   the document fails with `converter`, a refused image with `image_too_large` / `image_unreadable`, a failed run with
   `converter_failed`; a timeout retries. A host converter replaces it (`engines.heic.converter`, new
   `ImageConverterInterface`). `nowo:document-extract:engines` lists `heif-info` / `heif-convert` and the libheif
@@ -170,6 +170,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   pages only).
 - `nowo:document-extract:engines` describes `pdftoppm` as also needed by the local vision model engine.
 - Dev requirement `nowo-tech/outbound-url-guard-bundle` ^1.6 (suggested for the local vision model engine).
+- `ExtractionPipeline` takes the pixel cap (`engines.tesseract.max_megapixels`) as a new last constructor argument.
+- New `Domain\Support\PngImage`: the PNG header checks shared by the libheif converter and the pipeline.
+
+### Security
+
+- `engines.heic.min_libheif` defaults to **1.22.0** (was 1.18.0): the fixes of CVE-2026-32740 (heap overflow in grid
+  tiles, the normal layout of phone photos) and CVE-2026-32741 (mask images), after CVE-2025-68431 and CVE-2025-65586
+  in 1.21.0. Distributions that backport fixes keep the older version number: `min_libheif: null` (or a lower
+  version) is the host's own decision and risk. The gate does not cover the HEVC decoder (libde265); keep it updated
+  (ZNT-M1).
+- The libheif version is read only from the `libheif` line of `heif-convert --version`; any other number in the
+  output is ignored and an unreadable version stays unknown (refused below a minimum) (ZNT-L1).
+- The output of a host `ImageConverterInterface` is checked like the bundle's own (PNG signature, `IHDR`, pixel and
+  byte caps) before any engine reads it; a refusal fails the document with `image_unreadable` / `image_too_large`
+  (ZNT-I3).
+- Local vision model engine: plain http is sent only when the address the guard checked (or the literal host) is
+  private or loopback; a public host over http is refused with `unsafe_url` even with `allow_http` and
+  `allow_private` on (ZNT-L2). There is no separate connect timeout (not portable across HttpClient transports):
+  `timeout` bounds an unreachable endpoint (documented, ZNT-I2).
+- REST API: new `api.allowed_auth_schemes` (default `[Bearer]`). An `Authorization` header of any other scheme
+  answers 401 before the guard, whatever the firewall decided: browsers attach Basic, Digest and Negotiate
+  credentials to cross-site forms on their own, so the CSRF fence assumes Bearer-style credentials. The `http_basic`
+  example is gone from API.md (ZNT-L3).
+- Auto-approval: when any part of a split file is a duplicate of an earlier upload, no part is approved automatically
+  (refusal `split_duplicate`); a re-uploaded file whose earlier upload was never split no longer slips parts 2..n
+  through (ZNT-L4).
+- Auto-approval: the container build logs a warning (container compiler log) when `auto_approval.engines` lists an
+  engine that is not a bank-file parser; the read-confidence threshold is explained in CONFIGURATION, and the
+  `min_confidence` help text says "read confidence (mean over filled fields)" (ZNT-I4).
+- Card-number masking reads Unicode decimal digits (`\p{Nd}`: full-width, Arabic-Indic, Devanagari…) as ASCII digits
+  and Unicode dashes (en and em dash, minus sign, non-breaking hyphen) as `-` before the scan, so
+  `4111–1111–1111–1111` and `４１１１…` are masked; a text with a masked card is stored in that ASCII form, any other
+  text unchanged (ZNT-L5).
+- REST API: `split_group` (the first part's id) is null when the viewer may not view the first part, like
+  `duplicate_of` (ZNT-I6).
+- Docs: the PHP and web-server request body limits for the API prefix (ZNT-I7); the post-commit audit entry and event
+  of an auto-approval can be lost in a crash and how to reconcile (ZNT-I8); 0.1 rows are masked on read but not
+  rewritten, a rewrite command is planned for 0.2.1 (ZNT-I1); the UPGRADING `split_group` column is `VARCHAR(36)` with
+  the binary collation on MySQL / MariaDB, as mapped (ZNT-I5).
 
 ## [0.1.1] - 2026-12-16
 

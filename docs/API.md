@@ -33,6 +33,7 @@ nowo_document_extract_kit:
         enabled: true
         path_prefix: /api                    # host API prefix; routes at /api/document-extract/v1
         require_authorization_header: true   # 401 without Authorization (default)
+        allowed_auth_schemes: [Bearer]       # 401 for any other Authorization scheme (default)
         rate_limiter: limiter.document_extract_api   # optional, a framework.rate_limiter factory
         per_page: 50                         # list page size, 1..200
 ```
@@ -59,7 +60,7 @@ security:
         document_extract_api:
             pattern: '^%nowo_document_extract_kit.api_prefix%/'
             stateless: true
-            # your token authenticator: an API-token bundle, OAuth, access_token, http_basic…
+            # your Bearer-token authenticator: an API-token bundle, OAuth, access_token…
             access_token:
                 token_handler: App\Security\ApiTokenHandler
     access_control:
@@ -86,6 +87,13 @@ The bundle never reads tokens itself: the host firewall authenticates the reques
 - With `api.require_authorization_header: true` (default) a request without an `Authorization` header answers `401`
   before anything else. A cross-site HTML form (multipart upload, approve) can ride a session cookie but cannot set
   that header, so the API cannot be driven by cross-site request forgery.
+- The fence assumes **Bearer-style credentials**: a token the client sends itself and that the browser never attaches
+  on its own (API tokens, OAuth access tokens). Browsers do attach cached HTTP Basic and Digest credentials, and
+  Negotiate / Kerberos / NTLM (integrated Windows authentication), to cross-site form posts, so with such a firewall
+  the header is present and a forged upload would get through. `api.allowed_auth_schemes` (default `[Bearer]`) lists
+  the schemes the `Authorization` header may use; any other scheme answers `401`, whatever the firewall decided. Do
+  not add `Basic`, `Digest`, `Negotiate` or `NTLM`, and do not serve the prefix to browsers through such a firewall. A
+  custom token scheme (`ApiKey`, `Token`) may be added.
 - Declare the API firewall `stateless: true` and do not allow credentialed CORS on the prefix
   (`Access-Control-Allow-Credentials`): CORS is the host's.
 
@@ -188,8 +196,11 @@ Content-Type: application/json
   records answers `409 DOCX_001 idempotency_conflict`, so a client bug never gets another document back.
 - With `intake.reuse_duplicates`, an upload of a file you already uploaded for the same records also answers `200`
   with the earlier extraction.
-- A `Content-Length` above `intake.max_bytes` + 64 KiB answers `413` before the file is looked at. Set the same limit
-  on the web server in front of PHP: PHP has read the body by then.
+- A `Content-Length` above `intake.max_bytes` + 64 KiB answers `413` before the file is looked at. PHP has already
+  read and parsed the body by then (the multipart upload into a temporary file, a JSON body into memory), and a
+  chunked request has no `Content-Length` at all, so the real caps are in front of the bundle. Set them for the API
+  prefix: PHP `post_max_size` and `upload_max_filesize` at least `intake.max_bytes` + 64 KiB (and no more than you
+  accept), and the request body limit of the web server or proxy in front of PHP to the same value.
 
 ### List documents
 
@@ -242,6 +253,7 @@ Pass `next_cursor` as `cursor` for the next page; `null` means the end. The curs
 `duplicate_of` names an earlier extraction of the same file only when you may view it. A Norma 43 file with several
 accounts gives one document per account: they share `split_group` (the first part's id) and number themselves with
 `split_part` (1, 2, …); the other parts are listed with `GET /documents` (each is `pending_review` from the start).
+Like `duplicate_of`, `split_group` is null when you may not view the first part.
 `decided_automatically` is true for an approval made by `auto_approval`; `reopen_until` is the end of its reopen window
 (null when it cannot be reopened). `ETag: "v3"` comes with it.
 

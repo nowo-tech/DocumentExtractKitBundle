@@ -167,12 +167,12 @@ nowo_document_extract_kit:
             cpu_seconds: 30             # CPU seconds of each program (prlimit), 1..600
             memory_limit: 1073741824    # address space of each program (prlimit), 64 MiB..8 GiB
             max_bytes: 52428800         # largest HEIC / HEIF file converted, 1 KiB..100 MiB
-            min_libheif: 1.18.0         # lowest libheif allowed (CVE-2024-41311); null: no minimum
+            min_libheif: 1.22.0         # lowest libheif allowed (see below); null: no minimum, at the host's own risk
     auto_approval:                      # 0.2.0: fenced automatic approval, off by default (see below)
         enabled: false                  # switch (configuration only, never the database); accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
         document_types: []              # types that may be approved automatically (empty: none)
-        engines: [norma43, camt053, ofx, csv_mapping]   # engines whose results may be approved automatically
+        engines: [norma43, camt053, ofx, csv_mapping]   # engines whose results may be approved automatically (others: build warning)
         min_confidence: 0.98            # lowest read confidence, 0.90..1 (AutoApprovalSettingsInterface per tenant)
         max_total: null                 # largest amount approved automatically, a decimal string such as "5000.00"
         actor: system:auto-approval     # reviewer id stored on automatic decisions
@@ -200,6 +200,7 @@ nowo_document_extract_kit:
         enabled: false                  # register the REST API (import type nowo_document_extract_kit_api)
         path_prefix: /api               # host API prefix; routes at <path_prefix>/document-extract/v1
         require_authorization_header: true   # 401 without an Authorization header (cross-site forms)
+        allowed_auth_schemes: [Bearer]       # Authorization schemes accepted; any other answers 401 (never Basic/Digest/Negotiate)
         rate_limiter: null              # RateLimiterFactory service id (symfony/rate-limiter); key tenant + actor
         per_page: 50                    # list page size and largest limit, 1..200
     runtime:                            # where each runtime setting comes from (see below)
@@ -441,10 +442,14 @@ its usage events are flagged and nothing is counted).
   (unknown keys, missing keys or wrong types refuse the whole answer), then the type normalises and validates it as
   for every engine and a person reviews it. The recorded model is the configured one, never the endpoint's claim.
 - **Network**: `base_url` is env-only and must be https; plain http needs both `allow_http` and `allow_private`
-  (servers on your own network). Every call is checked by a dedicated outbound URL guard: private and loopback
+  and is sent only when the checked address is private or loopback (servers on your own network; a public host over
+  http fails with `unsafe_url` whatever the switches say). Every call is checked by a dedicated outbound URL guard: private and loopback
   addresses only with `allow_private`, cloud metadata never; the checked address is pinned for the connection, no
   redirect is followed, environment proxies are ignored, the whole call is bounded by `timeout` and the answer by
-  `max_response_bytes`.
+  `max_response_bytes`. There is no separate connect timeout: HttpClient has no option for it on every transport,
+  and the idle timeout cannot be short because a local model may think for minutes before its first byte. An
+  unreachable endpoint that drops packets therefore holds the worker for up to `timeout` per attempt (within the
+  message lease); point `base_url` at an address that answers or refuses quickly.
 - **Key**: optional, sent as a bearer token to the configured base URL only. Give it as an `%env(…)%` placeholder or
   the encrypted runtime setting `openai_compatible_api_key`: a literal key in the configuration fails the build, so it
   never shows in config dumps.
@@ -543,7 +548,9 @@ override, clear the Twig cache and diff against the file under `vendor/nowo-tech
 `type: nowo_document_extract_kit_api`) and needs SecurityBundle (unless `allow_unauthenticated`). It uses the same
 access checker, tenant resolver, subject access, intake limits and audit as the pages; the full path is the container
 parameter `nowo_document_extract_kit.api_prefix` for `security.yaml`. Keep `require_authorization_header` on: it is
-what stops a cross-site form from riding a session cookie. `rate_limiter` names a host `RateLimiterFactory` (for
+what stops a cross-site form from riding a session cookie. It assumes Bearer-style credentials: keep
+`allowed_auth_schemes` to token schemes (default `[Bearer]`), because browsers attach Basic, Digest and Negotiate
+credentials to cross-site forms on their own. `rate_limiter` names a host `RateLimiterFactory` (for
 example `limiter.document_extract_api` from `framework.rate_limiter`); each request consumes one token of the key
 tenant + actor, a refusal answers 429 with `Retry-After` and is audited. Reference and examples:
 [API.md](API.md).
@@ -557,16 +564,22 @@ when, in addition:
 
 - the engine that read it is in `auto_approval.engines` (the bank-file parsers by default);
 - it has no issue of any severity, including the warning `CARD_NUMBER_MASKED`;
-- it is not a duplicate, no party matched more than one host record, and every part of a split file is clean;
+- it is not a duplicate, no party matched more than one host record, and every part of a split file is clean and
+  none of them is a duplicate (a re-uploaded file refuses every part, `split_duplicate`);
 - with `max_total`, neither `total`, `amount` nor the sum of the absolute movement amounts is above it;
 - its read confidence reaches `min_confidence`. The read confidence is the mean confidence of the fields that hold a
   value. The document confidence shown on the pages counts empty fields as 0: a complete bank file without optional
-  data stays near 0.6 there, while its read confidence is 1.0.
+  data stays near 0.6 there, while its read confidence is 1.0. With the parser engines the threshold is therefore
+  nearly always met, and the zero-issue gate above carries the safety. An OCR or model engine that fills few fields
+  can reach the threshold more easily, so the container build logs a warning (in the container compiler log) when
+  `auto_approval.engines` lists an engine that is not a bank-file parser; a floor on material fields is planned for
+  0.2.1.
 
 A `settings_provider` that implements `AutoApprovalSettingsInterface` answers `autoApprovalMinConfidence(TenantId)`
 per tenant (clamped to 0.90..1; a failure turns auto-approval off for the document). The approval is written in the
 same write unit as the `pending_review` result, audited as `approve` / `automatic` with the engine and both
-confidences, and announced with `DocumentApproved::$automatic`. Within `reopen_hours` a reviewer with `approve`
+confidences, and announced with `DocumentApproved::$automatic`; the audit entry and the event follow the commit, so
+a crash in between loses them (see [CONCURRENCY.md](CONCURRENCY.md#events-at-least-once)). Within `reopen_hours` a reviewer with `approve`
 access may reopen it (page button, `POST /documents/{id}/reopen`): it goes back to `pending_review` and
 `DocumentReopened` is dispatched.
 
@@ -580,8 +593,16 @@ brand, or when any image it declares is above `engines.tesseract.max_megapixels`
 must be a PNG within the same caps. Without `prlimit`, either program, or with libheif older than `min_libheif`, the
 converter is unavailable and HEIC documents fail with `converter` (there is no in-process fallback). Install
 `libheif-examples` (Debian/Ubuntu) or `libheif-tools` (Alpine) and check with `nowo:document-extract:engines --check`.
-Distributions that backport fixes to older libheif releases need `min_libheif: null` after checking their
-advisories. `converter` names a host `ImageConverterInterface` instead.
+`min_libheif` defaults to 1.22.0, the first libheif release with the fixes of the latest known decoder flaws
+(CVE-2026-32740 heap overflow in grid tiles, the normal layout of phone photos, and CVE-2026-32741 in mask images;
+1.21.0 fixed CVE-2025-68431 and CVE-2025-65586). The gate reads the version `heif-convert --version` prints next to
+`libheif`. Distributions backport security fixes without changing the upstream version (Ubuntu 24.04 ships 1.17,
+Debian 12 ships 1.15): such a host stays at the default and the converter is unavailable, or it sets
+`min_libheif: null` (or a lower version) consciously, after checking its distribution's advisories, at its own risk.
+The gate covers libheif only, not the HEVC decoder it loads (libde265, for example CVE-2025-29482): keep libde265 at
+the latest release of the distribution (1.0.16 or later upstream) too. `prlimit` and the separate process cap memory
+and CPU; they are not a sandbox, the decoder runs as the PHP user. `converter` names a host `ImageConverterInterface`
+instead.
 
 ## Doctrine
 

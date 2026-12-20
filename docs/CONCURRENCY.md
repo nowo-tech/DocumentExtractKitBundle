@@ -114,6 +114,13 @@ runs once as a nested level (savepoint). After the last attempt:
   Each call gets its own `usageId` (UUID v7, generated before the call) and the `attempt` number. Delivery is at least
   once: **dedupe on `usageId`**. Usage of a `meteredByHost()` engine is flagged `hostMetered: true` so the host does
   not count it twice. A failing usage listener is logged and does not break the run.
+- Like every event, the `approve` / `automatic` audit entry and `DocumentApproved` (`automatic: true`) of an
+  auto-approval are written **after** the commit of the approval: a crash (or a failing audit sink) between the
+  commit and them leaves an approved row (`decided_automatically` true, the system actor as reviewer) without its
+  audit entry or event. Moving them into the write unit would dispatch events for writes that may still roll back, and
+  the audit sink is the host's (not transactional with the bundle's tables): the announcement may be lost, but is
+  never sent for a write that did not happen (ZNT-I8). A host that must not miss one reconciles: approved rows with `decided_automatically` true
+  and no matching `approve` audit entry are the ones to announce again.
 
 ## Host rules
 

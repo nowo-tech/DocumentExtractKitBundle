@@ -137,6 +137,10 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
   header answers 401 before the guard (`api.require_authorization_header`, default on, Q-DX2-2), so a cross-site
   form cannot ride a session cookie (a browser never sends that header cross-site without CORS). Hosts must not allow
   credentialed CORS on the prefix.
+- The fence assumes Bearer-style credentials. Browsers attach cached HTTP Basic and Digest credentials and
+  Negotiate / NTLM (integrated Windows authentication) to cross-site form posts on their own, so a header of a scheme
+  outside `api.allowed_auth_schemes` (default `[Bearer]`) answers 401 even when the firewall accepted it (ZNT-L3).
+  Such firewalls must not serve the API prefix to browsers.
 - The same guard, access checker, tenant resolver, subject access, Application services and audit as the pages; a
   document of another tenant or one the caller may not view answers 404. Ids are UUIDv7 but never an authorisation.
 - Writes need `If-Match: "v<version>"` (428 without, 409 `DOCX_003` when stale); the idempotency key is scoped to
@@ -173,8 +177,9 @@ can skip the budget only (`count_in_budget: false`). Protections, all tested on 
 - **SSRF**: `base_url` is env-only (never from the database, a document or a user), gets a fixed path suffix and may
   not carry user info, a query or a fragment. A dedicated outbound URL guard instance (not a shared one) checks it on
   every call: private and loopback addresses only with its own env-only `allow_private`, cloud metadata (literal, by
-  name or by DNS answer) never. `https` is required; plain `http` only with `allow_http` **and** `allow_private`, so
-  never to a public host.
+  name or by DNS answer) never. `https` is required; plain `http` only with `allow_http` **and** `allow_private`, and only
+  when the address the guard checked and pinned (or the literal host) is private or loopback: a public host over plain
+  http is refused with `unsafe_url` even with both switches on, before anything is sent.
 - **No redirects**: `max_redirects: 0`; a 3xx answer fails the call (`redirect`), so neither the document nor the key
   reaches another host.
 - **DNS rebinding**: the guard resolves the host once per call and the connection is pinned to the address it checked
@@ -271,8 +276,12 @@ take a long-running worker down) and the conversion is opt-in (`engines.heic.ena
   failure.
 - Input and output live in a fresh 0700 directory with a random name, removed whatever happens; the PNG copy goes to
   the scratch store and is removed after the engines ran.
-- libheif older than `engines.heic.min_libheif` (default 1.18.0, CVE-2024-41311) is refused at run time and by
-  `nowo:document-extract:engines --check`.
+- libheif older than `engines.heic.min_libheif` (default 1.22.0: CVE-2026-32740 and CVE-2026-32741, after
+  CVE-2025-68431 and CVE-2025-65586 in 1.21.0) is refused at run time and by `nowo:document-extract:engines --check`.
+  The version is read only from the `libheif` line of `heif-convert --version`. Distributions backport fixes without
+  changing the version: `min_libheif: null` on such a package is the host's own decision and risk. The gate does not
+  cover the HEVC decoder (libde265, for example CVE-2025-29482); keep it updated. `prlimit` is a resource cap, not a
+  sandbox.
 - Any refusal fails the document with a code (`converter`, `image_too_large`, `image_unreadable`,
   `converter_failed`); there is no fallback decoder.
 

@@ -4,6 +4,7 @@
 
 - [0.1.0 (current)](#010-current)
 - [0.2.0](#020)
+- [0.2.1](#021)
 - [0.3.0](#030)
 - [Later](#later)
 - [Never](#never)
@@ -32,6 +33,15 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 - **Norma 43 files with several accounts** (on the branch for 0.2.0: one extraction per account).
 - HEIC / HEIF conversion before OCR (on the branch for 0.2.0, opt-in, external libheif under prlimit:
   [CONFIGURATION.md](CONFIGURATION.md#heic--heif-conversion)).
+
+## 0.2.1
+
+- **Card-number rewrite command** (`nowo:document-extract:mask-cards`): rewrites the stored JSON and the line /
+  movement query rows of documents written by 0.1, batched and versioned, so their card numbers are gone from the
+  tables too (0.2.0 masks them on read only; ZNT-I1).
+- **Material-field floor for auto-approval**: each type declares the fields that matter (amounts, dates, IBAN,
+  counterparty) and empty ones count against the read confidence, before any OCR or model engine is recommended for
+  `auto_approval.engines` (0.2.0 logs a build warning for them).
 
 ## 0.3.0
 

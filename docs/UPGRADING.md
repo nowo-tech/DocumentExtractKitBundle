@@ -61,6 +61,10 @@ Nothing changes until you set `api.enabled: true` and import the routes with `ty
 - Put the API prefix (`%nowo_document_extract_kit.api_prefix%`, default `/api/document-extract/v1`) behind a
   **stateless** firewall with your token authenticator and an `access_control` rule; do not allow credentialed CORS
   on it. The routes are `_stateless`: a stateful firewall on the prefix makes the framework report session use.
+- Use a **Bearer-style** authenticator (API tokens, OAuth access tokens). `api.allowed_auth_schemes` (default
+  `[Bearer]`) answers 401 to any other `Authorization` scheme: an HTTP Basic, Digest or Negotiate firewall on the
+  prefix gets 401 for every request, because browsers send those credentials on cross-site forms by themselves. A
+  custom token scheme (`ApiKey`, `Token`) can be added to the list.
 - `ExtractionStoreInterface` gained `searchAfter()` (keyset list). The bundle's DBAL store implements it; a host that
   replaced the store with its own class must add it.
 - `IntakeService::submit()` returns an `IntakeOutcome` (extraction + whether this request stored it); `intake()` is
@@ -75,7 +79,8 @@ Nothing changes until you set `engines.openai_compatible.enabled: true` (see
   not needed: the engine builds its own guard instance.
 - Set `base_url` (env-only), a `model` (or the runtime setting `openai_compatible_model`) and, when the endpoint
   needs one, `api_key` as an `%env(…)%` placeholder or the runtime setting `openai_compatible_api_key`. A server on
-  your own network needs `allow_private: true`; plain http also needs `allow_http: true`.
+  your own network needs `allow_private: true`; plain http also needs `allow_http: true`, and is used only when the
+  host resolves to a private or loopback address.
 - It is a remote engine: it runs only with `remote.enabled`, the tenant opted in and `remote.max_pages`; set
   `count_in_budget: false` for a free model, or raise `remote.daily_calls` / `daily_pages`.
 - `routing.processing_lease` must cover its `timeout` plus a page render (the build says so if it does not).
@@ -112,7 +117,8 @@ Q-DX2-6). Generate the migration with `doctrine:migrations:diff`, or write it by
 ```php
 public function up(Schema $schema): void
 {
-    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_group CHAR(36) DEFAULT NULL');
+    // MySQL: VARCHAR(36) CHARACTER SET utf8mb4 COLLATE `utf8mb4_0900_bin` DEFAULT NULL; MariaDB: COLLATE `utf8mb4_nopad_bin`
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_group VARCHAR(36) DEFAULT NULL');
     $this->addSql('ALTER TABLE nowo_document_extraction ADD split_part SMALLINT DEFAULT NULL');
     $this->addSql('CREATE UNIQUE INDEX document_extraction_split ON nowo_document_extraction (tenant, split_group, split_part)');
 }
@@ -124,6 +130,10 @@ public function down(Schema $schema): void
     $this->addSql('ALTER TABLE nowo_document_extraction DROP split_group');
 }
 ```
+
+`split_group` is a `VARCHAR(36)` like the other id columns (the entity maps `string(36)`), and on MySQL and MariaDB
+it is an exact column with the binary collation of the other identifiers (INSTALLATION, "Supported databases"), so
+`doctrine:migrations:diff` shows no drift afterwards.
 
 Rows of 0.1 keep `NULL` in both (one extraction per file, as before). From 0.2 a Norma 43 file with several accounts
 gives one extraction per account: the first keeps the uploaded document's id, the others are new `pending_review`
@@ -143,8 +153,10 @@ extractions of the same tenant, uploader and source file. Check:
   of these names now clashes with the built-in one: rename it before upgrading.
 - **Card numbers are masked** in every document type (Q-DX2-11): a Luhn-valid run of 13 to 19 digits keeps its last
   four digits only, in stored data, query rows, exports, logs and corrections. Rows written by 0.1 are masked when
-  read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the digits until the row is next written. A
-  host that needs full card numbers must not read them from this bundle.
+  read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the
+  digits until the row is next written (masked on read, not rewritten; a rewrite command is planned for 0.2.1, see
+  ROADMAP). A host that needs full card numbers must not read them from this bundle. Unicode digits (full-width,
+  Arabic-Indic…) and Unicode dashes are read as ASCII before masking.
 - **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
   to export it. JSON exports and the review page always show it.
 
@@ -182,7 +194,12 @@ turn it on:
   mean confidence of the fields that hold a value (empty optional fields are left out; the stored document confidence
   still counts them as 0). A `settings_provider` that implements `AutoApprovalSettingsInterface` answers it per tenant.
 - **Engines.** Only the bank-file parsers by default. List OCR or model engines in `auto_approval.engines` only if
-  you accept their error rate without review.
+  you accept their error rate without review; the container build logs a warning for them.
+- **Split files.** When any part of a split Norma 43 file is a duplicate of an earlier upload, no part of it is
+  approved automatically (`split_duplicate`).
+- **Audit and event after the commit.** The `approve` / `automatic` audit entry and `DocumentApproved` follow the
+  commit and are lost if the process dies in between (see CONCURRENCY): reconcile on `decided_automatically` if you
+  must not miss one.
 - **Ceiling.** `auto_approval.max_total` (a decimal string) keeps large documents for a person.
 - **Listeners of `DocumentApproved`** see the new `automatic` flag; the reviewer is `auto_approval.actor`. A reopened
   approval dispatches the new `DocumentReopened`: a host that booked an automatic approval must undo or hold it.
@@ -194,9 +211,11 @@ turn it on:
 
 `engines.heic.enabled: true` needs `heif-info`, `heif-convert` (Debian/Ubuntu `libheif-examples`, Alpine
 `libheif-tools`) and `prlimit`, or a converter service of the host (`engines.heic.converter`). Run
-`nowo:document-extract:engines --check` after the install. `engines.heic.min_libheif` defaults to 1.18.0 (the fix of
-CVE-2024-41311): a distribution that backports security fixes to an older version (Debian 12 ships 1.15) must set it to
-`null` after checking its advisories, or the converter stays unavailable and HEIC uploads fail with `converter`.
+`nowo:document-extract:engines --check` after the install. `engines.heic.min_libheif` defaults to 1.22.0 (the fixes of
+CVE-2026-32740 and CVE-2026-32741; see CONFIGURATION): a distribution that backports security fixes to an older version
+(Ubuntu 24.04 ships 1.17, Debian 12 ships 1.15) must set it to `null` consciously, after checking its advisories and at
+its own risk, or the converter stays unavailable and HEIC uploads fail with `converter`. Keep the HEVC decoder
+(libde265) updated as well: the version gate does not cover it.
 
 ## To 0.1.1
 

@@ -42,6 +42,17 @@ masked when read. A card number followed by an expiry date, a CVV, an amount or 
 whole groups that passes the Luhn check. When the card and the group after it pass together (one time in ten), both
 are masked as one number and the last four shown are not the card's.
 
+Unicode spellings are read as ASCII before the scan: decimal digits of any script (full-width `４１１１…`, Arabic-Indic
+`٤١١١…`, Devanagari and the other `\p{Nd}` digits) and dashes (en dash, em dash, minus sign, non-breaking hyphen and
+the other dash punctuation). So `4111–1111–1111–1111` (4-4-4-4, also 4-4-4-4-3 and the other whole-group layouts) is
+masked like `4111-1111-1111-1111`. A text in which a card number was masked is stored with those digits and dashes in
+ASCII; a text without a card number is stored as it was.
+
+Rows written by 0.1 are masked **when read** (pages, API, exports, erasure exports), but the stored JSON and the
+`_line` / `_movement` query rows keep the digits until the document is next written. A host that queries those
+tables directly, or wants the digits gone, must wait for the rewrite command planned for 0.2.1 (ROADMAP) or rewrite
+the documents itself.
+
 Deliberately **left unmasked** (they are not card numbers, or cannot be told from identifiers):
 
 - digits glued to a letter, `_`, `/`, `.`, `,` or a hyphen after a letter or digit: invoice numbers, references and
@@ -51,6 +62,8 @@ Deliberately **left unmasked** (they are not card numbers, or cannot be told fro
   written right next to other digits stays as it is;
 - card numbers written with other separators (dots, slashes, two spaces, line breaks inside the number) or as a
   single run of more than 19 digits;
+- card numbers glued to letters, including OCR that lost a space (`VISA4111111111111111`) and `Nº4111…` (`º` is a
+  letter): they cannot be told from references;
 - any part of a valid IBAN; BICs and CUPS hold letters and are never read as cards.
 
 The uploaded **source file** is kept as uploaded until the source purge: restrict who may view it.
