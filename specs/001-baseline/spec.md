@@ -173,7 +173,9 @@ Code paths are relative to `src/`.
   `canLink()` and view-time labels — `Domain/Model/SubjectRef.php`, `Domain/Port/SubjectAccessInterface.php`,
   `Application/ReviewService.php`.
 - **FR-REVIEW-001**: corrections, approve, reject on the version shown; `DOCX_003` on a stale version; retention
-  dates at decision — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`.
+  dates at decision; 0.2: rows of the lists a type opens (`AbstractDocumentType::editableCollections()`) added,
+  changed, moved and removed on the version shown, whole payload re-validated, audit with counts, `DocumentCorrected`
+  — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`, `Domain/Event/DocumentCorrected.php`.
 - **FR-UI-001**: review pages on UiKit + FormKit with CSRF (checked at build), source preview with CSP, translations —
   `Infrastructure/Symfony/{Controller,Form,Routing}`, `Infrastructure/Symfony/DependencyInjection/Compiler/CsrfProtectionPass.php`,
   `Resources/views`, `Resources/translations`.
