@@ -37,8 +37,8 @@
 | Maintenance: purge source / data, re-queue | Conditional update on the version just read | Skipped this round; the next run retries |
 | Erase actor / unlink subject | Conditional update on the version just read | Not counted; call again |
 | Erase document / tenant | Delete by id inside a write unit | — |
-| Three-way match proposals (0.2.1) | Rebuilt for the document's old and new order groups inside the write unit of every pipeline outcome and review write | A concurrent write of another document of the group may leave that document's proposals slightly stale until either is written again (they are suggestions; a reviewer decides) |
-| Three-way match decision (0.2.1) | Checks the version of the document the reviewer saw (not raised), then stores the decision and rebuilds the group in one write unit | `DOCX_003` (409): reload |
+| Three-way match proposals (0.2.1) | Rebuilt for the document's old and new order groups inside the write unit of every pipeline outcome and review write | A concurrent write of another document of the group may leave that document's proposals slightly stale until either is written again (they are suggestions; a reviewer decides). Two write units saving the same proposal both succeed: the save is an upsert (insert-or-ignore, then update), the later one wins |
+| Three-way match decision (0.2.1) | Checks the version of the document the reviewer saw (not raised), then stores the decision and rebuilds the group in one write unit | `DOCX_003` (409) when that document changed: reload. Two reviewers deciding the same pair (from either side) are last-writer-wins: the version is not raised by a decision |
 | Card number rewrite (`mask-cards`, 0.2.1) | Conditional update of the payload on the version read, without raising it; the query rows in the same write unit | Skipped and counted: the newer write is masked already |
 | Budget reserve | `UPDATE … SET calls = calls + 1, pages = pages + :p WHERE … AND calls + 1 <= cap AND pages + :p <= cap` after an insert-or-ignore of the day row | 0 rows: denied (`tenant_day_quota`), retry next UTC midnight |
 | Budget release | `UPDATE … SET calls = calls - 1, pages = pages - :p WHERE … AND calls >= 1 AND pages >= :p` | — |
@@ -158,7 +158,14 @@ idempotency key expiry; unit tests cover the pipeline's claim, lease, deferral a
 - Three-way match proposals are derived data: two documents of one order written at the same time by two workers
   may each rebuild the group without seeing the other's write, so a proposal or an issue can lag until the next write
   of either. Purging or erasing a document drops its rows, but the issues of the rest of its group are recomputed only
-  when one of them is written again.
+  when one of them is written again. The issues of a proposal sum the deliveries of the whole group, including
+  delivery notes the viewer may not open (SECURITY, "Three-way match").
+- The proposal rows are written with an upsert, so a rebuild of the same pair by two write units never fails on the
+  primary key (with a delete-then-insert, PostgreSQL raised a unique violation for the second one, which is not
+  replayed). The rebuild cost is bounded (`max_group` 2..50, hash-map line pairing, `max_lines`), so a large group
+  does not hold the write unit's locks for long.
+- `deleteMatches()` runs on every erasure and data purge, even with the match off: **without the two 0.2.1 tables
+  those writes fail** (UPGRADING, "Database schema: three-way match"). Run the migration before deploying.
 - A run that never finishes (the worker dies on the same file every time) is re-queued after each lease until
   `routing.max_attempts` claims are used; the next claim then fails the document with reason `attempts` without
   running any engine.

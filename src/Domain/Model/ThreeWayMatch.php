@@ -24,7 +24,7 @@ use function strcmp;
 final readonly class ThreeWayMatch
 {
     /** The issue codes. */
-    public const ISSUE_CODES = ['quantity_mismatch', 'price_mismatch', 'not_delivered', 'not_ordered'];
+    public const ISSUE_CODES = ['quantity_mismatch', 'price_mismatch', 'not_delivered', 'not_ordered', 'too_many_lines'];
 
     /** @var list<MatchIssue> */
     public array $issues;

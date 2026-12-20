@@ -39,7 +39,7 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
         self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'allowed_auth_schemes' => ['Bearer'], 'rate_limiter' => null, 'per_page' => 50], $config['api']);
         self::assertSame(['enabled' => false, 'tenants' => [], 'document_types' => [], 'engines' => ['norma43', 'camt053', 'ofx', 'csv_mapping'], 'min_confidence' => 0.98, 'max_total' => null, 'actor' => 'system:auto-approval', 'reopen_hours' => 72], $config['auto_approval']);
-        self::assertSame(['enabled' => false, 'price_tolerance' => '0.01', 'quantity_tolerance' => '0', 'max_group' => 20], $config['three_way_match'], 'off by default');
+        self::assertSame(['enabled' => false, 'price_tolerance' => '0.01', 'quantity_tolerance' => '0', 'max_group' => 20, 'max_lines' => 200, 'key_secret' => null], $config['three_way_match'], 'off by default');
         self::assertFalse(self::at($config, 'engines', 'heic', 'enabled'));
         self::assertSame(['1.22.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
     }
@@ -92,6 +92,9 @@ final class ConfigurationTreeTest extends TestCase
 
         $keys = self::process(['party_keys' => ['enabled' => true, 'secret' => '%env(K)%', 'previous' => ['k0' => '%env(K0)%']]]);
         self::assertSame('%env(K)%', self::at($keys, 'party_keys', 'secret'));
+        $match = self::process(['three_way_match' => ['enabled' => true, 'key_secret' => '%env(K)%', 'max_group' => 50, 'max_lines' => 500]]);
+        self::assertSame(['%env(K)%', 50, 500], [self::at($match, 'three_way_match', 'key_secret'), self::at($match, 'three_way_match', 'max_group'), self::at($match, 'three_way_match', 'max_lines')], 'an env secret is checked when the matcher is built');
+        self::assertSame('short', self::at(self::process(['three_way_match' => ['key_secret' => 'short']]), 'three_way_match', 'key_secret'), 'not checked while off');
         $off = self::process(['party_keys' => ['enabled' => false, 'secret' => 'short']]);
         self::assertSame('short', self::at($off, 'party_keys', 'secret'), 'not checked while off');
     }
@@ -109,6 +112,12 @@ final class ConfigurationTreeTest extends TestCase
         yield 'three-way price tolerance with a comma' => [['three_way_match' => ['price_tolerance' => '0,01']], 'price_tolerance must be a decimal string'];
         yield 'three-way quantity tolerance as a number' => [['three_way_match' => ['quantity_tolerance' => 1]], 'quantity_tolerance must be a decimal string'];
         yield 'three-way group of one' => [['three_way_match' => ['max_group' => 1]], 'max_group'];
+        yield 'three-way group above 50' => [['three_way_match' => ['max_group' => 51]], 'max_group'];
+        yield 'three-way no lines' => [['three_way_match' => ['max_lines' => 0]], 'max_lines'];
+        yield 'three-way lines above 500' => [['three_way_match' => ['max_lines' => 501]], 'max_lines'];
+        yield 'three-way on without a secret' => [['three_way_match' => ['enabled' => true]], 'key_secret is required when three_way_match.enabled'];
+        yield 'three-way on with an empty secret' => [['three_way_match' => ['enabled' => true, 'key_secret' => '']], 'key_secret is required'];
+        yield 'three-way short literal secret' => [['three_way_match' => ['enabled' => true, 'key_secret' => 'short']], 'key_secret must be at least 32 bytes'];
         yield 'auto-approval actor' => [['auto_approval' => ['actor' => 'System Bot']], 'actor must be a short id'];
         yield 'auto-approval actor type' => [['auto_approval' => ['actor' => 1]], 'actor must be a short id'];
         yield 'auto-approval reopen window' => [['auto_approval' => ['reopen_hours' => 721]], 'reopen_hours'];

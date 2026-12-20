@@ -225,7 +225,7 @@ final class WorkerModeTest extends KernelTestCase
     #[Test]
     public function threeWayMatchesOfTwoTenantsOnOneKernelStayApart(): void
     {
-        $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver'], 'three_way_match' => ['enabled' => true]], ['ui' => true, 'api' => true]);
+        $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver'], 'three_way_match' => ['enabled' => true, 'key_secret' => 'test-order-key-test-order-key-test-order-key-']], ['ui' => true, 'api' => true]);
         $matcher  = $this->service(ThreeWayMatcher::class, ThreeWayMatcher::class);
         $supplier = ['name' => 'Acme', 'tax_id' => 'B12345674'];
         foreach (['acme' => [1, 2], 'beta' => [3, 4]] as $tenant => [$order, $invoice]) {

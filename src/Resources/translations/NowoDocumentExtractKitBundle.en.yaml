@@ -397,3 +397,4 @@ document_extract:
       price_mismatch: "Prices do not agree"
       not_delivered: "Not delivered"
       not_ordered: "Not on the order"
+      too_many_lines: "Too many lines to compare"

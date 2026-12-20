@@ -444,3 +444,4 @@ document_extract:
       price_mismatch: "Prezioak ez datoz bat"
       not_delivered: "Entregatu gabe"
       not_ordered: "Ez dago eskaeran"
+      too_many_lines: "Alderatzeko lerro gehiegi"

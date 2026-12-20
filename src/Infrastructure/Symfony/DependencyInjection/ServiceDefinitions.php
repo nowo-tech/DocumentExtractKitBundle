@@ -202,7 +202,7 @@ use function sys_get_temp_dir;
  *     engines: Engines,
  *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
  *     auto_approval: array{enabled: bool|string, tenants: list<string>, document_types: list<string>, engines: list<string>, min_confidence: float, max_total: string|null, actor: string, reopen_hours: int},
- *     three_way_match: array{enabled: bool, price_tolerance: string, quantity_tolerance: string, max_group: int},
+ *     three_way_match: array{enabled: bool, price_tolerance: string, quantity_tolerance: string, max_group: int, max_lines: int, key_secret: string|null},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
  *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, allowed_auth_schemes: list<string>, rate_limiter: string|null, per_page: int},
@@ -337,6 +337,8 @@ final class ServiceDefinitions
             $match['quantity_tolerance'],
             $match['max_group'],
             $logger,
+            $match['enabled'] ? $match['key_secret'] : null,
+            $match['max_lines'],
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
             new Reference(ExtractionStoreInterface::class),

@@ -32,7 +32,7 @@ use function array_column;
 #[CoversClass(ApiDocumentPresenter::class)]
 final class ThreeWayMatchTest extends ApiTestCase
 {
-    private const ON = ['three_way_match' => ['enabled' => true]];
+    private const ON = ['three_way_match' => ['enabled' => true, 'key_secret' => 'test-order-key-test-order-key-test-order-key-']];
 
     private const ACCESS = ['security' => ['access_checker' => 'test.access_checker']];
 

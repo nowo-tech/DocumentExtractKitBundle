@@ -444,3 +444,4 @@ document_extract:
       price_mismatch: "De prijzen komen niet overeen"
       not_delivered: "Niet geleverd"
       not_ordered: "Niet in de order"
+      too_many_lines: "Te veel regels om te vergelijken"

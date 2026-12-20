@@ -16,21 +16,32 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ThreeWayMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalCardMasker;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalThreeWayMatchStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestDatabase;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestPayloadCipher;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingAuditSink;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\Process\Process;
 
 use function array_map;
 use function array_values;
+use function dirname;
+use function hrtime;
 use function is_int;
 use function is_string;
 use function json_encode;
+use function mb_substr;
+use function str_contains;
+use function str_repeat;
+
+use const PHP_BINARY;
 
 /**
  * The three-way match tables (0.2.1, S8) and the rewrite of card numbers stored before 0.2 (ZNT-I1) on every
@@ -87,11 +98,84 @@ final class ThreeWayMatchAndCardsTest extends DatabaseTestCase
         self::assertNull($matches->find($tenant, self::id(1), self::id(2)));
     }
 
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function races(): iterable
+    {
+        yield 'a stored pair saved again by both' => [true];
+        yield 'a new pair saved by both' => [false];
+    }
+
+    /**
+     * ZNV-I5: a line row written before 0.2 cut the description at 500 characters, through a card number. What is left
+     * of it fails the Luhn check, so it is rebuilt from the masked payload, cut the same way; a row without a payload
+     * line is masked as stored.
+     */
+    #[Test]
+    public function aCardNumberCutByTheLineLengthIsRebuiltFromTheMaskedPayload(): void
+    {
+        $long = str_repeat('x', 485) . ' ' . self::CARD;
+        $this->store->insert(self::extraction(1, ExtractionStatus::PendingReview, extra: ['payload' => ['lines' => [['description' => 'x', 'amount' => '1.00'], ['description' => 'y', 'amount' => '1.00']], 'movements' => [['description' => 'z', 'amount' => '1.00']]]]));
+        $this->connection->update($this->tables->extraction(), ['payload' => json_encode(['lines' => [['description' => $long]], 'movements' => [['description' => 'z', 'amount' => '1.00']]])], ['id' => self::id(1)->value]);
+        $this->connection->update($this->tables->line(), ['description' => mb_substr($long, 0, 500)], ['extraction_id' => self::id(1)->value, 'line_no' => 1]);
+        $this->connection->update($this->tables->line(), ['description' => 'Card ' . self::CARD], ['extraction_id' => self::id(1)->value, 'line_no' => 2]);
+        self::assertSame(mb_substr($long, 0, 500), PanMasker::text(mb_substr($long, 0, 500)), 'the cut digits alone are not masked');
+        $masker = new DbalCardMasker($this->connection, $this->tables, new ExtractionRowMapper(), $this->writer($this->connection), new RecordingLogger());
+
+        self::assertSame(1, $masker->batch(10)['masked']);
+        $rows = $this->connection->fetchFirstColumn('SELECT description FROM ' . $this->tables->line() . ' WHERE extraction_id = ? ORDER BY line_no', [self::id(1)->value]);
+        self::assertSame([mb_substr(str_repeat('x', 485) . ' ************1111', 0, 500), 'Card ************1111'], $rows);
+        self::assertSame(['z', null], array_values((array) $this->connection->fetchAssociative('SELECT description, reference FROM ' . $this->tables->movement() . ' WHERE extraction_id = ?', [self::id(1)->value])), 'an empty column is left alone');
+    }
+
+    /**
+     * ZNV-L3 with two connections: while another transaction holds its save of the same pair, this write unit saves
+     * the pair too. It waits for the other one and then writes its own version instead of failing on the key. With the
+     * 0.2.1 draft's delete-then-insert, the second delete on PostgreSQL waited, then did not see the row the first had
+     * inserted, and its insert raised a unique violation that failed the whole write unit.
+     */
+    #[Test]
+    #[DataProvider('races')]
+    public function twoWriteUnitsSavingTheSamePairBothSucceed(bool $stored): void
+    {
+        if (!TestDatabase::isServer()) {
+            self::markTestSkipped('SQLite locks the whole file; the race needs MySQL, MariaDB or PostgreSQL.');
+        }
+        $matches = new DbalThreeWayMatchStore($this->connection, $this->tables);
+        $tenant  = new TenantId('default');
+        if ($stored) {
+            $matches->save(ThreeWayMatch::pair($tenant, self::id(1), 'purchase_order', self::id(2), 'invoice', [], $this->clock->now()));
+        }
+        $child = new Process([PHP_BINARY, dirname(__DIR__, 2) . '/Fixtures/bin/save-match.php', self::id(1)->value, self::id(2)->value, '1500']);
+        $child->setTimeout(30);
+        $child->start();
+        try {
+            $child->waitUntil(static fn (string $type, string $output): bool => str_contains($output, 'saved'));
+            self::assertTrue($child->isRunning(), 'the other writer holds its transaction: ' . $child->getErrorOutput());
+            $mine = ThreeWayMatch::pair($tenant, self::id(1), 'purchase_order', self::id(2), 'invoice', [['code' => 'price_mismatch', 'line' => 1, 'related_line' => 1]], $this->clock->now());
+            // Waits for the other transaction's row until it commits, then writes this version.
+            $start = hrtime(true);
+            $this->writer($this->connection)->write(static function () use ($matches, $mine): bool {
+                $matches->save($mine);
+
+                return true;
+            });
+            self::assertGreaterThan(0.5, (hrtime(true) - $start) / 1e9, 'this write waited for the other one');
+        } finally {
+            self::assertSame(0, $child->wait(), $child->getErrorOutput());
+        }
+        self::assertStringContainsString('committed', $child->getOutput());
+
+        self::assertSame(1, TestDatabase::int($this->connection->fetchOne('SELECT COUNT(*) FROM ' . $this->tables->match())));
+        self::assertSame(['price_mismatch'], array_map(static fn (array $i): string => $i['code'], $matches->find($tenant, self::id(1), self::id(2))->issues ?? []), 'the later writer wins');
+    }
+
     #[Test]
     public function theMatcherRunsOnTheDatabaseAndErasingOrPurgingADocumentDropsItsRows(): void
     {
         $matches  = new DbalThreeWayMatchStore($this->connection, $this->tables);
-        $matcher  = new ThreeWayMatcher($this->store, $matches, $this->writer($this->connection), new Auditor(new RecordingAuditSink()), $this->clock, true);
+        $matcher  = new ThreeWayMatcher($this->store, $matches, $this->writer($this->connection), new Auditor(new RecordingAuditSink()), $this->clock, true, keySecret: 'test-order-key-test-order-key-test-order-key-');
         $supplier = ['name' => 'Acme', 'tax_id' => 'B12345674'];
         $order    = $this->store->insert(self::extraction(1, ExtractionStatus::PendingReview, extra: ['documentType' => 'purchase_order', 'payload' => ['number' => 'PO-1', 'supplier' => $supplier, 'lines' => [['description' => 'Widget', 'quantity' => '2', 'unit_price' => '1.00']]]]));
         $invoice  = $this->store->insert(self::extraction(2, ExtractionStatus::PendingReview, extra: ['documentType' => 'invoice', 'payload' => ['order_number' => 'PO-1', 'issuer' => $supplier, 'lines' => [['description' => 'Widget', 'quantity' => '3', 'unit_price' => '1.00']]]]));

@@ -444,3 +444,4 @@ document_extract:
       price_mismatch: "Les prix ne concordent pas"
       not_delivered: "Non livré"
       not_ordered: "Absent de la commande"
+      too_many_lines: "Trop de lignes à comparer"

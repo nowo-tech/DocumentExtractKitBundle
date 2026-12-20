@@ -35,6 +35,7 @@ use function preg_quote;
 use function round;
 use function str_contains;
 use function str_replace;
+use function trim;
 
 /**
  * The fenced automatic approval (0.2.0 slice S6, Q-DX2-7 / Q-DX2-8). Off on three levels: `auto_approval.enabled`
@@ -50,8 +51,10 @@ use function str_replace;
  *   Optional fields left empty are not counted: the document confidence counts them as 0, so a complete bank file
  *   without optional data (tax id, e-mail, running balances) stays around 0.6. The material fields
  *   ({@see AbstractDocumentType::autoApprovalFields()}: amounts, dates, IBAN, counterparty; 0.2.1, owner decision B)
- *   always count, so a sparse OCR or model reading cannot score higher than a complete one; a required field that is
- *   missing is a validation error, which refuses the document anyway;
+ *   always count, so a sparse OCR or model reading cannot score higher than a complete one;
+ * - none of the type's material fields is empty ({@see self::materialMissing()}, refusal `material_missing`, ZNV-L4):
+ *   every scalar material path holds a value, and every row of a list holds each material field of its rows (an empty
+ *   list is left to the type's validation). This holds whatever the read confidence;
  * - it has no issue of any severity (validation errors and warnings, and the `CARD_NUMBER_MASKED` warning of a card
  *   number masked at extraction);
  * - it is not a duplicate of an earlier upload, no party matched more than one host record, and when it is part of a
@@ -125,6 +128,7 @@ final readonly class AutoApproval
             $doc->duplicateOf instanceof DocumentId                   => 'duplicate',
             $groupDuplicate                                           => 'split_duplicate',
             self::ambiguous($doc)                                     => 'ambiguous_party',
+            self::materialMissing($doc, $this->materialFields($doc))  => 'material_missing',
             default                                                   => $this->confidenceOrAmount($doc),
         };
     }
@@ -267,9 +271,45 @@ final readonly class AutoApproval
     }
 
     /**
+     * Whether a material field is empty (null, or a string of spaces only): a scalar path (`total`, `issuer.name`) with
+     * no value, or a row of a list (`lines.*.quantity`) without that field. A list with no rows is not counted here
+     * (the type's validation refuses a document that needs rows).
+     *
+     * @param list<string> $material
+     */
+    public static function materialMissing(Extraction $doc, array $material): bool
+    {
+        foreach ($material as $path) {
+            if (!str_contains($path, '.*.')) {
+                if (self::isEmpty(self::valueAt($doc->payload, $path))) {
+                    return true;
+                }
+                continue;
+            }
+            [$list, $field] = explode('.*.', $path, 2);
+            $rows           = self::valueAt($doc->payload, $list);
+            foreach (is_array($rows) ? $rows : [] as $row) {
+                if (self::isEmpty(is_array($row) ? self::valueAt($row, $field) : null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a value is empty: null, or a string of spaces only.
+     */
+    private static function isEmpty(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
+    }
+
+    /**
      * The value at a dotted path of the payload, or null.
      *
-     * @param array<string, mixed> $payload
+     * @param array<array-key, mixed> $payload
      */
     private static function valueAt(array $payload, string $path): mixed
     {

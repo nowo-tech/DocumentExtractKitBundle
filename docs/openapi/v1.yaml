@@ -456,7 +456,7 @@ components:
                   type: object
                   required: [code, line, related_line]
                   properties:
-                    code: { type: string, enum: [quantity_mismatch, price_mismatch, not_delivered, not_ordered] }
+                    code: { type: string, enum: [quantity_mismatch, price_mismatch, not_delivered, not_ordered, too_many_lines] }
                     line: { type: [integer, 'null'], minimum: 0 }
                     related_line: { type: [integer, 'null'], minimum: 0 }
     Result:

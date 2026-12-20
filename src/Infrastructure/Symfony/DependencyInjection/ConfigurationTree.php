@@ -449,7 +449,7 @@ final class ConfigurationTree
                         ->scalarPrototype()->end()
                         ->defaultValue(AutoApproval::DEFAULT_ENGINES)
                     ->end()
-                    ->floatNode('min_confidence')->info('Lowest read confidence (mean over filled fields, an empty material field counting as 0; 0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
+                    ->floatNode('min_confidence')->info('Lowest read confidence (mean over filled fields, an empty material field counting as 0, and any empty material field refusing as material_missing; 0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
                     ->scalarNode('max_total')
                         ->info('Largest total, amount or sum of movement amounts approved automatically (a decimal string such as 5000.00); null: no ceiling.')
                         ->defaultNull()
@@ -493,7 +493,18 @@ final class ConfigurationTree
                         ->defaultValue('0')
                         ->validate()->ifTrue($decimal)->thenInvalid('nowo_document_extract_kit.three_way_match.quantity_tolerance must be a decimal string such as "0" or "0.5".')->end()
                     ->end()
-                    ->integerNode('max_group')->info('Most documents of one purchase order compared with each other (oldest first).')->min(2)->max(200)->defaultValue(ThreeWayMatcher::DEFAULT_MAX_GROUP)->end()
+                    ->integerNode('max_group')->info('Most documents of one purchase order compared with each other (oldest first).')->min(2)->max(ThreeWayMatcher::MAX_GROUP)->defaultValue(ThreeWayMatcher::DEFAULT_MAX_GROUP)->end()
+                    ->integerNode('max_lines')->info('Most lines of a document compared line by line; a pair with a longer document gets the single issue too_many_lines.')->min(1)->max(ThreeWayMatcher::MAX_LINES)->defaultValue(ThreeWayMatcher::DEFAULT_MAX_LINES)->end()
+                    ->scalarNode('key_secret')->info('Env-only secret of at least 32 bytes keying the stored order keys (e.g. %env(DOCUMENT_EXTRACT_ORDER_KEY_SECRET)%); required when enabled.')->defaultNull()->end()
+                ->end()
+                ->validate()
+                    ->ifTrue(static fn (mixed $v): bool => is_array($v) && ($v['enabled'] ?? false) === true && (!is_string($v['key_secret'] ?? null) || $v['key_secret'] === ''))
+                    ->thenInvalid('nowo_document_extract_kit.three_way_match.key_secret is required when three_way_match.enabled is true.')
+                ->end()
+                // Literal values are checked here; an %env()% placeholder is checked when the container builds the matcher.
+                ->validate()
+                    ->ifTrue(static fn (mixed $v): bool => is_array($v) && ($v['enabled'] ?? false) === true && is_string($v['key_secret'] ?? null) && !str_contains($v['key_secret'], '%env(') && strlen($v['key_secret']) < ThreeWayMatcher::MIN_SECRET)
+                    ->thenInvalid('nowo_document_extract_kit.three_way_match.key_secret must be at least ' . ThreeWayMatcher::MIN_SECRET . ' bytes.')
                 ->end()
             ->end();
     }

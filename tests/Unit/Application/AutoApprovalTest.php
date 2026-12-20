@@ -17,7 +17,15 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Type\AbstractDocumentType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\CardStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\DeliveryNoteType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\InvoiceType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\PurchaseOrderType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\ReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\TransferReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\UtilityBillType;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Support\AutoApprovalTenantPolicy;
@@ -38,6 +46,10 @@ use Symfony\Component\Clock\MockClock;
 use function array_fill_keys;
 use function array_keys;
 use function array_map;
+use function array_pop;
+use function explode;
+use function is_array;
+use function str_contains;
 
 /**
  * The fenced auto-approval (Q-DX2-7 / Q-DX2-8): off on three levels, every condition required, a conditional write on
@@ -166,8 +178,131 @@ final class AutoApprovalTest extends TestCase
         // Wired through the document type registry: a built-in type's material fields; a host type without any.
         $types = new DocumentTypeRegistry([new BankStatementType(), new FakeDocumentType()]);
         $auto  = new AutoApproval($this->policy, new Settings($this->config), $this->store, new SequentialIdGenerator(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), true, ['fake', 'bank_statement'], AutoApproval::DEFAULT_ENGINES, null, AutoApproval::DEFAULT_ACTOR, 72, $this->logger, $types);
-        self::assertSame('confidence', $auto->refusal(self::pending(type: 'bank_statement')), 'IBAN, currency and balances empty');
+        self::assertSame('material_missing', $auto->refusal(self::pending(type: 'bank_statement')), 'IBAN, currency and balances empty');
         self::assertNull($auto->refusal(self::pending()), 'a host type without material fields');
+    }
+
+    /**
+     * ZNV-L4: the auditor's cases. Many well-read rows lift the mean above the threshold, but an empty counterparty
+     * name is still refused, whatever the score.
+     */
+    public function testAnEmptyMaterialFieldRefusesWhateverTheScore(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < 30; ++$i) {
+            $lines[] = ['description' => 'Item ' . $i, 'quantity' => '1', 'unit_price' => '1.00', 'amount' => '1.00'];
+        }
+        $invoice = ['number' => 'F-1', 'issue_date' => '2026-01-05', 'currency' => 'EUR', 'issuer' => ['name' => '', 'tax_id' => 'B12345674'], 'total' => '30.00', 'lines' => $lines];
+        $receipt = ['date' => '2026-01-05', 'currency' => 'EUR', 'merchant' => ['name' => null], 'total' => '30.00', 'lines' => $lines];
+        $auto    = new AutoApproval($this->policy, new Settings($this->config), $this->store, new SequentialIdGenerator(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), true, ['invoice', 'receipt'], AutoApproval::DEFAULT_ENGINES, null, AutoApproval::DEFAULT_ACTOR, 72, $this->logger, new DocumentTypeRegistry([new InvoiceType(), new ReceiptType()]));
+
+        foreach (['invoice' => $invoice, 'receipt' => $receipt] as $type => $payload) {
+            $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'acme', documentType: $type, version: 3, payload: $payload, fieldConfidence: array_fill_keys(self::paths($payload), 0.99), engine: 'norma43');
+            $read = AutoApproval::readConfidence($doc, ($type === 'invoice' ? new InvoiceType() : new ReceiptType())->autoApprovalFields());
+            self::assertGreaterThanOrEqual(0.98, $read, $type . ': the mean alone would pass');
+            self::assertSame('material_missing', $auto->refusal($doc), $type);
+
+            $filled                                                      = $payload;
+            $filled[$type === 'invoice' ? 'issuer' : 'merchant']['name'] = 'Acme';
+            $complete                                                    = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'acme', documentType: $type, version: 3, payload: $filled, fieldConfidence: array_fill_keys(self::paths($filled), 0.99), engine: 'norma43');
+            self::assertNull($auto->refusal($complete), $type . ' with the name read');
+        }
+    }
+
+    /**
+     * @return iterable<string, array{AbstractDocumentType}>
+     */
+    public static function builtInTypes(): iterable
+    {
+        foreach ([new InvoiceType(), new ReceiptType(), new BankStatementType(), new TransferReceiptType(), new CardStatementType(), new UtilityBillType(), new PurchaseOrderType(), new DeliveryNoteType()] as $type) {
+            yield $type->name() => [$type];
+        }
+    }
+
+    /**
+     * ZNV-L4: for every built-in type, a document with every material field read passes the gate, and blanking any
+     * one of them (a scalar, or the field of one row among 30) refuses it.
+     */
+    #[DataProvider('builtInTypes')]
+    public function testEveryMaterialFieldOfEveryBuiltInTypeIsAHardCondition(AbstractDocumentType $type): void
+    {
+        $fields   = $type->autoApprovalFields();
+        $complete = [];
+        foreach ($fields as $path) {
+            self::put($complete, $path, 'x');
+        }
+        self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: $complete), $fields));
+
+        foreach ($fields as $path) {
+            foreach (['', '  ', null] as $empty) {
+                $payload = $complete;
+                self::put($payload, $path, $empty, 17);
+                self::assertTrue(AutoApproval::materialMissing(Extractions::make(1, payload: $payload), $fields), $type->name() . ' ' . $path);
+            }
+        }
+    }
+
+    public function testAListWithoutRowsIsLeftToTheValidation(): void
+    {
+        self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: ['movements' => []]), ['movements.*.amount']));
+        self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: []), ['movements.*.amount']));
+        self::assertTrue(AutoApproval::materialMissing(Extractions::make(1, payload: ['movements' => ['not a row']]), ['movements.*.amount']));
+        self::assertFalse(AutoApproval::materialMissing(Extractions::make(1, payload: ['total' => '0']), ['total']), 'zero is a value');
+    }
+
+    /**
+     * Sets a dotted path; a `*` path gets 30 rows, the one at `$row` holding `$value` (the others 'x').
+     *
+     * @param array<string, mixed> $payload
+     */
+    private static function put(array &$payload, string $path, mixed $value, ?int $row = null): void
+    {
+        if (str_contains($path, '.*.')) {
+            [$list, $field] = explode('.*.', $path, 2);
+            $rows           = is_array($payload[$list] ?? null) ? $payload[$list] : [];
+            for ($i = 0; $i < 30; ++$i) {
+                $current         = is_array($rows[$i] ?? null) ? $rows[$i] : [];
+                $current[$field] = $row === null || $row === $i ? ($row === null ? 'x' : $value) : ($current[$field] ?? 'x');
+                $rows[$i]        = $current;
+            }
+            $payload[$list] = $rows;
+
+            return;
+        }
+        $keys = explode('.', $path);
+        $last = array_pop($keys);
+        $node = &$payload;
+        foreach ($keys as $key) {
+            if (!is_array($node[$key] ?? null)) {
+                $node[$key] = [];
+            }
+            $node = &$node[$key];
+        }
+        $node[$last] = $row === null ? 'x' : $value;
+    }
+
+    /**
+     * The dotted paths of the scalar leaves of a payload.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return list<string>
+     */
+    private static function paths(array $data, string $prefix = ''): array
+    {
+        $out = [];
+        foreach ($data as $key => $value) {
+            $path = $prefix . $key;
+            if (is_array($value)) {
+                foreach (self::paths($value, $path . '.') as $leaf) {
+                    $out[] = $leaf;
+                }
+            } else {
+                $out[] = $path;
+            }
+        }
+
+        return $out;
     }
 
     public function testOneHostMatchPerPartyIsFine(): void

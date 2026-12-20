@@ -31,8 +31,9 @@
 ### Database schema: three-way match
 
 Two new tables (S8): the order key of each invoice, purchase order and delivery note, and the proposals linking them.
-The bundle deletes their rows when a document is erased or its data is purged, so **create them before deploying
-0.2.1 even if you leave the three-way match off**. Generate the migration with `doctrine:migrations:diff`, or write it
+The bundle deletes their rows when a document is erased or its data is purged, so **the migration is mandatory and
+must run before 0.2.1 is deployed, even if you leave the three-way match off**: without the tables every erasure
+(GDPR) and every data purge fails. Generate the migration with `doctrine:migrations:diff`, or write it
 by hand (default prefix `nowo_`; MySQL / MariaDB shown):
 
 ```php
@@ -73,6 +74,18 @@ public function down(Schema $schema): void
   rejects each proposal on the review page or through `POST /documents/{id}/matches/{related}/{decision}`: nothing is
   approved, changed or linked to host records. Only documents written after it is turned on are matched; documents
   already pending or approved join their group the next time they are written (a correction, a decision).
+- **Turning it on needs `three_way_match.key_secret`**: an env-only secret of at least 32 bytes
+  (`%env(DOCUMENT_EXTRACT_ORDER_KEY_SECRET)%`); the container build fails without it. The stored order keys are an
+  HMAC under it, so a database reader cannot recover purchase order numbers by guessing. Changing the secret splits
+  existing groups until their documents are written again.
+- **Bounds.** `three_way_match.max_group` now accepts 2..50 (default 20); the new `three_way_match.max_lines`
+  (1..500, default 200) is the most lines of a document compared line by line: a pair with a longer document gets the
+  single issue `too_many_lines`, and such a delivery note counts as nothing delivered.
+- **What a proposal means.** Its issues sum the deliveries of the whole group, including delivery notes the viewer may
+  not open; a decision applies to the pair, needs `review` on the document answered and `view` on the other one, and
+  does not raise the version (two reviewers deciding the same pair: the later one wins). Match issues do not stop an
+  automatic approval: keep invoices out of `auto_approval.document_types` if a `price_mismatch` must stop one. See
+  SECURITY "Three-way match" and CONCURRENCY.
 - **Host extraction stores** (a custom `ExtractionStoreInterface`) need nothing new; the proposals live in the new
   `ThreeWayMatchStoreInterface` (DBAL by default). A host that erases rows itself must also delete the rows of these
   two tables.
@@ -81,9 +94,11 @@ public function down(Schema $schema): void
 
 Owner decision B (0.2.1): each built-in type names its material fields (amounts, dates, IBAN, counterparty;
 `AbstractDocumentType::autoApprovalFields()`), and an empty material field counts as 0 in the read confidence the
-auto-approval compares with `auto_approval.min_confidence`. A document missing one of them is no longer approved
-automatically (`confidence`). Bank files that carry their account, currency and balances, the default case, are not
-affected.
+auto-approval compares with `auto_approval.min_confidence`. On top of that, a document with any material field empty
+is never approved automatically, whatever its read confidence (refusal `material_missing`): every scalar material
+field must hold a value and every row of a list each material field of its rows (a list with no rows is left to the
+type's validation). Bank files that carry their account, currency and balances, the default case, are not affected.
+A host that reads `AutoApproval::refusal()` reasons gets the new code `material_missing`.
 
 - **Host types** name none by default (`[]`, as in 0.2.0): override `autoApprovalFields()` to opt in.
 - **The build warning** for engines that are not bank-file parsers in `auto_approval.engines` is now logged only when
@@ -104,7 +119,10 @@ php bin/console nowo:document-extract:mask-cards --after=<id> --max-batches=50  
 Each row is rewritten only if it is still at the version read, and its version is not raised (readers already saw
 it masked). A row changed meanwhile is skipped: the application wrote it masked. A second run changes nothing. With a
 payload cipher the payload is encrypted again with the same cipher; rows whose data cannot be read are counted and
-left alone. Back up the extraction tables first, as for any data rewrite.
+left alone. The line and movement texts are rebuilt from the masked payload (cut at 500 / 64 characters as the store
+writes them), so a card number that 0.1 cut at that limit, whose remaining digits no longer pass the Luhn check, is
+masked too. A batch holds up to `--batch` full payloads in memory (statements of thousands of movements are large):
+keep the default 200, or lower it for such files. Back up the extraction tables first, as for any data rewrite.
 
 ## To 0.2.0
 

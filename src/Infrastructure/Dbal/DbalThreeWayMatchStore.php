@@ -112,19 +112,34 @@ final readonly class DbalThreeWayMatchStore implements ThreeWayMatchStoreInterfa
      */
     public function save(ThreeWayMatch $match): void
     {
-        $this->delete($match->tenant, $match->extractionId, $match->relatedId);
-        $this->connection->insert($this->tables->match(), [
+        // ZNV-L3: an upsert, so two write units rebuilding the same pair never fail on the primary key. The insert
+        // raises no error on a row that is there (or that another transaction just inserted: it waits for it), so a
+        // PostgreSQL transaction is never aborted; the update then writes this version (last writer wins).
+        $result    = json_encode(['issues' => $match->issues], JSON_THROW_ON_ERROR);
+        $decidedAt = $match->decidedAt instanceof DateTimeImmutable ? ExtractionRowMapper::date($match->decidedAt) : null;
+        $inserted  = DbalSql::insertIgnore($this->connection, $this->tables->match(), [
             'extraction_id'   => $match->extractionId->value,
             'related_id'      => $match->relatedId->value,
             'tenant'          => $match->tenant->value,
             'extraction_type' => $match->extractionType,
             'related_type'    => $match->relatedType,
             'decision'        => $match->decision->value,
-            'result'          => json_encode(['issues' => $match->issues], JSON_THROW_ON_ERROR),
-            'decided_at'      => $match->decidedAt instanceof DateTimeImmutable ? ExtractionRowMapper::date($match->decidedAt) : null,
+            'result'          => $result,
+            'decided_at'      => $decidedAt,
             'created_at'      => ExtractionRowMapper::date($match->createdAt),
             'updated_at'      => ExtractionRowMapper::date($match->updatedAt),
-        ]);
+        ], ['extraction_id', 'related_id']);
+        if ($inserted === 1) {
+            return;
+        }
+        $this->connection->update($this->tables->match(), [
+            'extraction_type' => $match->extractionType,
+            'related_type'    => $match->relatedType,
+            'decision'        => $match->decision->value,
+            'result'          => $result,
+            'decided_at'      => $decidedAt,
+            'updated_at'      => ExtractionRowMapper::date($match->updatedAt),
+        ], ['extraction_id' => $match->extractionId->value, 'related_id' => $match->relatedId->value, 'tenant' => $match->tenant->value]);
     }
 
     /**

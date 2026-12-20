@@ -46,7 +46,8 @@ interface ThreeWayMatchStoreInterface
     public function find(TenantId $tenant, DocumentId $a, DocumentId $b): ?ThreeWayMatch;
 
     /**
-     * Inserts or replaces a proposal.
+     * Inserts or replaces a proposal. Two write units saving the same pair at once must both succeed (an upsert: the
+     * later one wins), never fail on the key.
      */
     public function save(ThreeWayMatch $match): void;
 

@@ -152,7 +152,7 @@ prefix of an installed application means renaming the tables in a migration.
 receipt lines and statement movements, decimal(19,4); not written when a payload cipher is configured) and
 `<prefix>document_extract_usage` (`tenant`, `usage_day`, `calls`, `pages`: the default budget guard's counters).
 From 0.2.1, `<prefix>document_extraction_order_key` (`extraction_id` PK, `tenant`, `document_type`, `order_key`
-SHA-256; lookup index on `tenant, order_key`) and `<prefix>document_extraction_match` (`extraction_id`, `related_id`
+HMAC-SHA256 under `three_way_match.key_secret`; lookup index on `tenant, order_key`) and `<prefix>document_extraction_match` (`extraction_id`, `related_id`
 composite PK with the lower id first, `tenant`, `extraction_type`, `related_type`, `decision`, `result` JSON of issue
 codes and line positions, `decided_at`, `created_at`, `updated_at`; indexes on `tenant, extraction_id` and
 `tenant, related_id`) hold the three-way match; every string column is exact (binary collation on MySQL / MariaDB).

@@ -294,7 +294,7 @@ final class BundleWiringTest extends KernelTestCase
 
         $auto = $this->service(AutoApproval::class, AutoApproval::class);
         $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '10.00'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95);
-        self::assertSame('confidence', $auto->refusal($doc), 'the material fields of a bank statement are empty');
+        self::assertSame('material_missing', $auto->refusal($doc), 'the material fields of a bank statement are empty');
         $full = ['account' => ['iban' => 'ES9121000418450200051332'], 'currency' => 'EUR', 'opening_balance' => '0.00', 'closing_balance' => '10.00', 'total' => '10.00'];
         $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: $full, fieldConfidence: ['account.iban' => 0.95, 'currency' => 0.95, 'opening_balance' => 0.95, 'closing_balance' => 0.95, 'total' => 0.95], engine: 'norma43', confidence: 0.95);
         self::assertNull($auto->refusal($doc));

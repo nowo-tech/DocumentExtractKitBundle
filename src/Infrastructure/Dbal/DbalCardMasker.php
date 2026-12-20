@@ -13,9 +13,12 @@ use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
+use function array_values;
+use function is_array;
 use function is_scalar;
 use function is_string;
 use function max;
+use function mb_substr;
 use function min;
 
 /**
@@ -126,34 +129,59 @@ final readonly class DbalCardMasker
         if ((int) $changed !== 1) {
             return false;
         }
-        $this->maskRows($this->tables->line(), $id, ['description']);
-        $this->maskRows($this->tables->movement(), $id, ['description', 'reference']);
+        $lines     = [];
+        $movements = [];
+        foreach (is_array($masked['lines'] ?? null) ? array_values($masked['lines']) : [] as $i => $line) {
+            $lines[$i + 1] = ['description' => self::cut(is_array($line) ? ($line['description'] ?? null) : null, 500)];
+        }
+        foreach (is_array($masked['movements'] ?? null) ? array_values($masked['movements']) : [] as $i => $movement) {
+            $movement          = is_array($movement) ? $movement : [];
+            $movements[$i + 1] = ['description' => self::cut($movement['description'] ?? $movement['merchant'] ?? null, 500), 'reference' => self::cut($movement['reference'] ?? null, 64)];
+        }
+        $this->maskRows($this->tables->line(), $id, ['description'], $lines);
+        $this->maskRows($this->tables->movement(), $id, ['description', 'reference'], $movements);
 
         return true;
     }
 
     /**
-     * Masks text columns of the query rows of an extraction.
+     * Masks text columns of the query rows of an extraction. Each column is rebuilt from the masked payload, cut as
+     * the store cuts it (ZNV-I5: a card number cut by that limit no longer passes the Luhn check, so masking the
+     * stored text alone would leave its digits); a row without a payload counterpart is masked as stored.
      *
      * @param list<string> $columns
+     * @param array<int, array<string, string|null>> $expected line number => column => text from the masked payload
      */
-    private function maskRows(string $table, DocumentId $id, array $columns): void
+    private function maskRows(string $table, DocumentId $id, array $columns, array $expected): void
     {
         $rows = $this->connection->createQueryBuilder()->select('line_no', ...$columns)->from($table)
             ->where('extraction_id = :id')->setParameter('id', $id->value)
             ->executeQuery()->fetchAllAssociative();
         foreach ($rows as $row) {
+            $lineNo  = (int) self::text($row['line_no'] ?? null);
             $changes = [];
             foreach ($columns as $column) {
                 $value = $row[$column] ?? null;
-                if (is_string($value) && ($masked = PanMasker::text($value)) !== $value) {
-                    $changes[$column] = $masked;
+                if (!is_string($value)) {
+                    continue;
+                }
+                $rebuilt = $expected[$lineNo][$column] ?? PanMasker::text($value);
+                if ($rebuilt !== $value) {
+                    $changes[$column] = $rebuilt;
                 }
             }
             if ($changes !== []) {
-                $this->connection->update($table, $changes, ['extraction_id' => $id->value, 'line_no' => (int) self::text($row['line_no'] ?? null)]);
+                $this->connection->update($table, $changes, ['extraction_id' => $id->value, 'line_no' => $lineNo]);
             }
         }
+    }
+
+    /**
+     * Text cut to the column length, as the store writes it (null for anything else).
+     */
+    private static function cut(mixed $value, int $max): ?string
+    {
+        return is_string($value) ? mb_substr($value, 0, $max) : null;
     }
 
     /**

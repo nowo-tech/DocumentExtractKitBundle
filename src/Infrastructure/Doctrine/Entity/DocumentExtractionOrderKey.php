@@ -7,7 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Read-only mapping of `<prefix>document_extraction_order_key` (0.2.1): the SHA-256 order key of each invoice, purchase order and delivery note taking part in the three-way match (tenant and normalised purchase order number). Written through DBAL only. The prefix and the binary collations are added by the schema listener.
+ * Read-only mapping of `<prefix>document_extraction_order_key` (0.2.1): the HMAC-SHA256 order key (under `three_way_match.key_secret`) of each invoice, purchase order and delivery note taking part in the three-way match (tenant and normalised purchase order number). Written through DBAL only. The prefix and the binary collations are added by the schema listener.
  */
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'document_extraction_order_key')]

@@ -21,8 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   delivery notes of one tenant that name the same purchase order (normalised) and the same supplier (tax id, else
   name) are proposed to each other, with their line issues `quantity_mismatch`, `price_mismatch` (beyond
   `three_way_match.price_tolerance`, or another currency), `not_delivered` and `not_ordered` (codes and line positions
-  only, never values; delivered quantities summed over the delivery notes not rejected). Proposals follow every
-  pipeline and review write in the same write unit, at most `three_way_match.max_group` documents per order. A
+  only, never values; delivered quantities summed over the delivery notes not rejected), and `too_many_lines` for a
+  pair with a document above `three_way_match.max_lines` (default 200, at most 500), which is not compared line by
+  line. Lines pair through hash maps and the delivered sums are computed once per group, so a rebuild is linear in the
+  lines (ZNV-L1). Proposals follow every pipeline and review write in the same write unit, at most
+  `three_way_match.max_group` documents per order (default 20, at most 50). The order key is an HMAC-SHA256 under the
+  new env-only `three_way_match.key_secret` (at least 32 bytes, required when the match is on; ZNV-L2), over letters
+  and digits of any script; a number holding a masked card number gets no key. Two write units saving the same
+  proposal at once both succeed (an upsert; ZNV-L3). A
   reviewer confirms or rejects each one on the review page (new section *Matching documents*, route
   `nowo_document_extract_kit_match`) or through the REST API (`GET /documents/{id}/matches`,
   `POST /documents/{id}/matches/{related}/{confirm|reject}` with `If-Match`); a decision is audited as `match` with the
@@ -33,15 +39,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`nowo:document-extract:mask-cards`** (ZNT-I1): rewrites the card numbers of rows stored by 0.1 masked, in the
   stored JSON (encrypted again with a payload cipher) and in the line / movement query rows. Batched (`--batch`,
   `--max-batches`), resumable (`--after=<id>`), per tenant (`--tenant`), with `--dry-run`; each row only if it is
-  still at the version read, without raising it, so it is safe while the application runs. Prints and logs counts
-  only. New `DbalCardMasker`.
+  still at the version read, without raising it, so it is safe while the application runs. The line and movement texts
+  are rebuilt from the masked payload, so a card number cut by their 500-character limit is masked too (ZNV-I5).
+  Prints and logs counts only. New `DbalCardMasker`.
 - `AbstractDocumentType::autoApprovalFields()`: the material fields of a type (empty by default; host types opt in).
 
 ### Changed
 
 - **Auto-approval material fields** (owner decision B): an empty material field (amounts, dates, IBAN, counterparty of
-  each built-in type) counts as 0 in the read confidence, so a sparse reading can no longer reach
-  `auto_approval.min_confidence`. The audit entry of an automatic approval records that read confidence.
+  each built-in type) refuses the automatic approval with the new reason `material_missing`, whatever the read
+  confidence (ZNV-L4): every scalar material field must hold a value, and every row of a list each material field of
+  its rows. It also counts as 0 in the read confidence compared with `auto_approval.min_confidence`. The audit entry of
+  an automatic approval records that read confidence. New `AutoApproval::materialMissing()`.
 - The build warning for engines that are not bank-file parsers in `auto_approval.engines` is logged only when
   `auto_approval.document_types` lists a host type: the built-in types are now gated by their material fields.
 - `PanMasker` reads non-ASCII decimal digits from a constant table of the Unicode digit runs (ZNT-v-I3), walking back

@@ -182,7 +182,9 @@ nowo_document_extract_kit:
         enabled: false                  # switch
         price_tolerance: '0.01'         # unit price difference that is not a price_mismatch (decimal string)
         quantity_tolerance: '0'         # quantity difference that is not a quantity_mismatch (decimal string)
-        max_group: 20                   # most documents of one purchase order compared, 2..200 (oldest first)
+        max_group: 20                   # most documents of one purchase order compared, 2..50 (oldest first)
+        max_lines: 200                  # most lines of a document compared line by line, 1..500 (above: too_many_lines)
+        key_secret: null                # env-only HMAC secret of the order keys, >= 32 bytes; required when enabled
     remote:
         enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
@@ -579,7 +581,14 @@ when, in addition:
   material fields are the amounts, dates, IBAN and counterparty of each built-in type
   (`AbstractDocumentType::autoApprovalFields()`; for example the account IBAN, currency, opening and closing balance
   and every movement date and amount of a bank statement), so a sparse OCR or model reading cannot score higher than
-  a complete one. Optional fields left empty still do not count. The document confidence shown on the pages counts
+  a complete one. Optional fields left empty still do not count;
+- none of the type's material fields is empty, whatever the read confidence (0.2.1, refusal `material_missing`): every
+  scalar material field holds a value and every row of a list each material field of its rows (a list with no rows is
+  left to the type's validation).
+
+  Match issues of the [three-way match](#three-way-match) are not part of these conditions: a `price_mismatch` or a
+  `quantity_mismatch` does not stop an automatic approval. Keep invoices out of `auto_approval.document_types` if it
+  must. The document confidence shown on the pages counts
   every empty field as 0: a complete bank file without optional data stays near 0.6 there, while its read confidence
   is 1.0. Host types name no material field unless they override `autoApprovalFields()`, so the container build logs
   a warning (in the container compiler log) when `auto_approval.engines` lists an engine that is not a bank-file
@@ -597,10 +606,13 @@ access may reopen it (page button, `POST /documents/{id}/reopen`): it goes back 
 
 Off unless `three_way_match.enabled` (S8, 0.2.1). Invoices (`order_number`), purchase orders (`number`) and delivery
 notes (`order_number`) pending review or approved are grouped per tenant by their purchase order number (letters and
-digits only, case ignored; stored as a SHA-256 key, never the number). Within a group, two documents of different
-types are proposed to each other when their suppliers agree (invoice issuer, order and delivery note supplier: the
-same tax id when both have one, else the same name). Lines pair by item code, then description, then the rest in order
-when both lists are as long. The issues of a proposal are codes and line positions only:
+digits of any script only, case ignored; stored as an HMAC-SHA256 key under `key_secret`, never the number). Letters
+are not transliterated (`ÄB-12` and `AB-12` are different orders). A number that holds a card number masked by the
+bundle (13 to 19 digits passing the Luhn check, shown as `*` and the last four digits) gets no key and is not matched.
+Within a group (at most `max_group` documents, oldest first), two documents of different types are proposed to each
+other when their suppliers agree (invoice issuer, order and delivery note supplier: the same tax id when both have
+one, else the same name). Lines pair by item code, then description, then the rest in order when both lists are as
+long. The issues of a proposal are codes and line positions only:
 
 - `not_ordered`: an invoice line not on the order, or a delivery note line on neither;
 - `price_mismatch`: an invoice unit price that differs from the order by more than `price_tolerance`, or another
@@ -608,7 +620,13 @@ when both lists are as long. The issues of a proposal are codes and line positio
 - `quantity_mismatch`: more invoiced than ordered or delivered, or more delivered than ordered, beyond
   `quantity_tolerance`;
 - `not_delivered`: a line of the invoice or order that no delivery note of the group (whose proposal is not rejected)
-  delivered.
+  delivered;
+- `too_many_lines`: one of the two documents has more than `max_lines` lines, so the pair is not compared line by
+  line; such a delivery note counts as nothing delivered for the other pairs.
+
+`key_secret` is required when the match is on (env-only, at least 32 bytes, for example
+`%env(DOCUMENT_EXTRACT_ORDER_KEY_SECRET)%`; the container build fails without it, an env value shorter than 32 bytes
+fails when the matcher is first built). Changing it splits existing groups until their documents are written again.
 
 Proposals follow every pipeline and review write of a document in the same write unit, and drop out when it is
 rejected, fails, is purged or erased, or names another order; a decision survives as long as the pair is still

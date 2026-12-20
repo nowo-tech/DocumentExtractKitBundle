@@ -383,6 +383,12 @@ the switch off answer `404 DOCX_002`. A confirmed or rejected proposal approves,
 audited as `match` with the other id and the decision. A rejected delivery note no longer counts as delivered for the
 order and the invoice.
 
+A decision applies to the pair, seen from both documents: a reviewer of the delivery note who rejects (note, invoice)
+changes the invoice's issues too. Since the version is not raised, two callers deciding the same pair at once are
+last-writer-wins. The issues sum the deliveries of the whole group, including delivery notes the caller may not view.
+`too_many_lines` (no line positions) means one of the two documents has more than `three_way_match.max_lines` lines
+and the pair was not compared line by line.
+
 ## A full review from a script
 
 ```python
