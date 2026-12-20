@@ -39,6 +39,7 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
         self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'allowed_auth_schemes' => ['Bearer'], 'rate_limiter' => null, 'per_page' => 50], $config['api']);
         self::assertSame(['enabled' => false, 'tenants' => [], 'document_types' => [], 'engines' => ['norma43', 'camt053', 'ofx', 'csv_mapping'], 'min_confidence' => 0.98, 'max_total' => null, 'actor' => 'system:auto-approval', 'reopen_hours' => 72], $config['auto_approval']);
+        self::assertSame(['enabled' => false, 'price_tolerance' => '0.01', 'quantity_tolerance' => '0', 'max_group' => 20], $config['three_way_match'], 'off by default');
         self::assertFalse(self::at($config, 'engines', 'heic', 'enabled'));
         self::assertSame(['1.22.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
     }
@@ -105,6 +106,9 @@ final class ConfigurationTreeTest extends TestCase
         yield 'auto-approval ceiling with a comma' => [['auto_approval' => ['max_total' => '5,000']], 'max_total must be a decimal string'];
         yield 'auto-approval ceiling as a number' => [['auto_approval' => ['max_total' => 5000]], 'max_total must be a decimal string'];
         yield 'auto-approval negative ceiling' => [['auto_approval' => ['max_total' => '-1']], 'max_total must be a decimal string'];
+        yield 'three-way price tolerance with a comma' => [['three_way_match' => ['price_tolerance' => '0,01']], 'price_tolerance must be a decimal string'];
+        yield 'three-way quantity tolerance as a number' => [['three_way_match' => ['quantity_tolerance' => 1]], 'quantity_tolerance must be a decimal string'];
+        yield 'three-way group of one' => [['three_way_match' => ['max_group' => 1]], 'max_group'];
         yield 'auto-approval actor' => [['auto_approval' => ['actor' => 'System Bot']], 'actor must be a short id'];
         yield 'auto-approval actor type' => [['auto_approval' => ['actor' => 1]], 'actor must be a short id'];
         yield 'auto-approval reopen window' => [['auto_approval' => ['reopen_hours' => 721]], 'reopen_hours'];

@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Justificante de transferencia"
     card_statement: "Extracto de tarjeta"
     utility_bill: "Factura de suministro"
+    purchase_order: "Pedido de compra"
+    delivery_note: "Albarán"
   role:
     issuer: Emisor
     recipient: Destinatario
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titular de la tarjeta"
     supplier: "Proveedor"
     customer: "Cliente"
+    buyer: "Comprador"
   reason:
     tax_id_exact: mismo NIF
     iban_exact: mismo IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'No se ha podido leer la imagen.'
     converter_failed: 'La conversión de la imagen ha fallado.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "La fecha de entrega es anterior a la fecha del pedido."
+    NEGATIVE_QUANTITY: "Una cantidad es negativa."
     FIELD_MISSING: Falta un campo obligatorio.
     TAX_ID_INVALID: El NIF no es válido.
     TAX_ID_UNVERIFIED: No se pudo verificar el NIF.
@@ -111,6 +116,7 @@ document_extract:
       withholding: Retención
       total: Total
       corrected_number: Número de la factura rectificada
+      order_number: "Número de pedido"
       lines:
         '*':
           description: Descripción de la línea
@@ -239,6 +245,55 @@ document_extract:
           rate: "Tipo impositivo"
           base: "Base del impuesto"
           amount: "Cuota del impuesto"
+    purchase_order:
+      number: "Número"
+      issue_date: "Fecha del pedido"
+      delivery_date: "Fecha de entrega"
+      currency: "Moneda"
+      buyer:
+        name: "Nombre del comprador"
+        tax_id: "NIF del comprador"
+        iban: "IBAN del comprador"
+        email: "Correo electrónico del comprador"
+        country: "País del comprador"
+      supplier:
+        name: "Nombre del proveedor"
+        tax_id: "NIF del proveedor"
+        iban: "IBAN del proveedor"
+        email: "Correo electrónico del proveedor"
+        country: "País del proveedor"
+      subtotal: "Subtotal"
+      tax_total: "Total de impuestos"
+      total: "Total"
+      lines:
+        '*':
+          code: "Código del artículo de la línea"
+          description: "Descripción de la línea"
+          quantity: "Cantidad de la línea"
+          unit_price: "Precio unitario de la línea"
+          amount: "Importe de la línea"
+    delivery_note:
+      number: "Número"
+      order_number: "Número de pedido"
+      delivery_date: "Fecha de entrega"
+      supplier:
+        name: "Nombre del proveedor"
+        tax_id: "NIF del proveedor"
+        iban: "IBAN del proveedor"
+        email: "Correo electrónico del proveedor"
+        country: "País del proveedor"
+      customer:
+        name: "Nombre del cliente"
+        tax_id: "NIF del cliente"
+        iban: "IBAN del cliente"
+        email: "Correo electrónico del cliente"
+        country: "País del cliente"
+      lines:
+        '*':
+          code: "Código del artículo de la línea"
+          description: "Descripción de la línea"
+          quantity: "Cantidad de la línea"
+          unit: "Unidad de la línea"
   error:
     subject: El registro vinculado no es válido.
     DOCX_001: Se rechazó la subida.
@@ -372,3 +427,20 @@ document_extract:
       partial: Se estaba guardando otro cambio al mismo tiempo; se guardó una parte del cambio. Hay que recargar y comprobar.
       stale: El documento ha cambiado desde que se abrió.
       link_refused: No se pudo vincular o desvincular el registro.
+  match:
+    title: "Documentos relacionados"
+    intro: "Documentos del mismo pedido y proveedor. Es solo una sugerencia: confírmela o recházela; no se aprueba nada."
+    clean: "Las líneas coinciden."
+    confirm: "Confirmar"
+    reject: "Rechazar"
+    line: "línea %line%"
+    related_line: "línea %line% del otro documento"
+    decision:
+      proposed: "Sugerido"
+      confirmed: "Confirmado"
+      rejected: "Rechazado"
+    issue:
+      quantity_mismatch: "Las cantidades no coinciden"
+      price_mismatch: "Los precios no coinciden"
+      not_delivered: "No entregado"
+      not_ordered: "No figura en el pedido"

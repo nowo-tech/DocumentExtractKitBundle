@@ -7,6 +7,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Purchase order and delivery note types** (0.2.1 slice S8): `purchase_order` (number, order and delivery dates,
+  currency, buyer, supplier, lines with item code, quantity, unit price and amount, totals) and `delivery_note`
+  (number, purchase order number, delivery date, supplier, customer, lines with item code, quantity and unit), with
+  text finders, validation (line amounts, totals, the new `DELIVERY_BEFORE_ISSUE` and `NEGATIVE_QUANTITY` errors),
+  parties, CSV tables (`header`, `lines`), editable fields and lines, review labels in every locale and their
+  canonical schemas in the OpenAPI document.
+- **Invoice `order_number`**: the purchase order an invoice answers (found after "Su pedido", "Nº pedido",
+  "Purchase order", "P.O."), editable, at the end of the invoice CSV `header` table. Additive: schema version 1.
+- **Three-way match** (`three_way_match.enabled`, off by default; new `ThreeWayMatcher`): invoices, purchase orders and
+  delivery notes of one tenant that name the same purchase order (normalised) and the same supplier (tax id, else
+  name) are proposed to each other, with their line issues `quantity_mismatch`, `price_mismatch` (beyond
+  `three_way_match.price_tolerance`, or another currency), `not_delivered` and `not_ordered` (codes and line positions
+  only, never values; delivered quantities summed over the delivery notes not rejected). Proposals follow every
+  pipeline and review write in the same write unit, at most `three_way_match.max_group` documents per order. A
+  reviewer confirms or rejects each one on the review page (new section *Matching documents*, route
+  `nowo_document_extract_kit_match`) or through the REST API (`GET /documents/{id}/matches`,
+  `POST /documents/{id}/matches/{related}/{confirm|reject}` with `If-Match`); a decision is audited as `match` with the
+  related id and the decision, and approves, changes or links nothing. Strictly tenant-scoped, and only proposals whose
+  other document the viewer may view are shown or answered (404 otherwise), like `duplicate_of` and `split_group`.
+  New tables `document_extraction_match` and `document_extraction_order_key` (UPGRADING), new port
+  `ThreeWayMatchStoreInterface` (DBAL by default), new `AuditEntry::MATCH`.
+- **`nowo:document-extract:mask-cards`** (ZNT-I1): rewrites the card numbers of rows stored by 0.1 masked, in the
+  stored JSON (encrypted again with a payload cipher) and in the line / movement query rows. Batched (`--batch`,
+  `--max-batches`), resumable (`--after=<id>`), per tenant (`--tenant`), with `--dry-run`; each row only if it is
+  still at the version read, without raising it, so it is safe while the application runs. Prints and logs counts
+  only. New `DbalCardMasker`.
+- `AbstractDocumentType::autoApprovalFields()`: the material fields of a type (empty by default; host types opt in).
+
+### Changed
+
+- **Auto-approval material fields** (owner decision B): an empty material field (amounts, dates, IBAN, counterparty of
+  each built-in type) counts as 0 in the read confidence, so a sparse reading can no longer reach
+  `auto_approval.min_confidence`. The audit entry of an automatic approval records that read confidence.
+- The build warning for engines that are not bank-file parsers in `auto_approval.engines` is logged only when
+  `auto_approval.document_types` lists a host type: the built-in types are now gated by their material fields.
+- `PanMasker` reads non-ASCII decimal digits from a constant table of the Unicode digit runs (ZNT-v-I3), walking back
+  only for a digit outside it.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

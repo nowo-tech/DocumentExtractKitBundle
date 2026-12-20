@@ -28,7 +28,7 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 - **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default; on
   the branch for 0.2.0, with a reopen window: [CONFIGURATION.md](CONFIGURATION.md#auto-approval)).
 - **More document types**: transfer / SEPA receipt, card statement, utility bill (on the branch for 0.2.0, with card
-  number masking in every type), purchase order and delivery note (with a three-way match against the invoice).
+  number masking in every type); purchase order and delivery note moved to 0.2.1.
 - **Corrections of lines and movements** in the review UI (0.1 corrects scalar fields only).
 - **Norma 43 files with several accounts** (on the branch for 0.2.0: one extraction per account).
 - HEIC / HEIF conversion before OCR (on the branch for 0.2.0, opt-in, external libheif under prlimit:
@@ -36,12 +36,14 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 
 ## 0.2.1
 
-- **Card-number rewrite command** (`nowo:document-extract:mask-cards`): rewrites the stored JSON and the line /
+- **Purchase order and delivery note** types with a **three-way match** against the invoice (proposals a reviewer
+  confirms or rejects, off by default; on the branch for 0.2.1: [CONFIGURATION.md](CONFIGURATION.md#three-way-match)).
+- **Card-number rewrite command** (`nowo:document-extract:mask-cards`, on the branch for 0.2.1): rewrites the stored JSON and the line /
   movement query rows of documents written by 0.1, batched and versioned, so their card numbers are gone from the
   tables too (0.2.0 masks them on read only; ZNT-I1).
-- **Material-field floor for auto-approval**: each type declares the fields that matter (amounts, dates, IBAN,
+- **Material-field floor for auto-approval** (on the branch for 0.2.1): each type declares the fields that matter (amounts, dates, IBAN,
   counterparty) and empty ones count against the read confidence, before any OCR or model engine is recommended for
-  `auto_approval.engines` (0.2.0 logs a build warning for them).
+  `auto_approval.engines` (the build warning remains for host types only).
 
 ## 0.3.0
 

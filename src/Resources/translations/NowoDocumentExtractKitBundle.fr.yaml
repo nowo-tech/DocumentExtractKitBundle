@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Avis de virement"
     card_statement: "Relevé de carte"
     utility_bill: "Facture de fourniture"
+    purchase_order: "Bon de commande"
+    delivery_note: "Bon de livraison"
   role:
     issuer: Émetteur
     recipient: Destinataire
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titulaire de la carte"
     supplier: "Fournisseur"
     customer: "Client"
+    buyer: "Acheteur"
   reason:
     tax_id_exact: même numéro fiscal
     iban_exact: même IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'L''image n''a pas pu être lue.'
     converter_failed: 'La conversion de l''image a échoué.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "La date de livraison est antérieure à la date de commande."
+    NEGATIVE_QUANTITY: "Une quantité est négative."
     FIELD_MISSING: Un champ obligatoire est manquant.
     TAX_ID_INVALID: Le numéro fiscal n'est pas valide.
     TAX_ID_UNVERIFIED: Le numéro fiscal n'a pas pu être vérifié.
@@ -111,6 +116,7 @@ document_extract:
       withholding: Retenue
       total: Total
       corrected_number: Numéro de la facture corrigée
+      order_number: "Numéro de commande"
       lines:
         '*':
           description: Description de la ligne
@@ -239,6 +245,55 @@ document_extract:
           rate: "Taux de taxe"
           base: "Base de la taxe"
           amount: "Montant de la taxe"
+    purchase_order:
+      number: "Numéro"
+      issue_date: "Date de commande"
+      delivery_date: "Date de livraison"
+      currency: "Devise"
+      buyer:
+        name: "Nom de l’acheteur"
+        tax_id: "Identifiant fiscal de l’acheteur"
+        iban: "IBAN de l’acheteur"
+        email: "E-mail de l’acheteur"
+        country: "Pays de l’acheteur"
+      supplier:
+        name: "Nom du fournisseur"
+        tax_id: "Identifiant fiscal du fournisseur"
+        iban: "IBAN du fournisseur"
+        email: "E-mail du fournisseur"
+        country: "Pays du fournisseur"
+      subtotal: "Sous-total"
+      tax_total: "Total des taxes"
+      total: "Total"
+      lines:
+        '*':
+          code: "Code article de la ligne"
+          description: "Description de la ligne"
+          quantity: "Quantité de la ligne"
+          unit_price: "Prix unitaire de la ligne"
+          amount: "Montant de la ligne"
+    delivery_note:
+      number: "Numéro"
+      order_number: "Numéro de commande"
+      delivery_date: "Date de livraison"
+      supplier:
+        name: "Nom du fournisseur"
+        tax_id: "Identifiant fiscal du fournisseur"
+        iban: "IBAN du fournisseur"
+        email: "E-mail du fournisseur"
+        country: "Pays du fournisseur"
+      customer:
+        name: "Nom du client"
+        tax_id: "Identifiant fiscal du client"
+        iban: "IBAN du client"
+        email: "E-mail du client"
+        country: "Pays du client"
+      lines:
+        '*':
+          code: "Code article de la ligne"
+          description: "Description de la ligne"
+          quantity: "Quantité de la ligne"
+          unit: "Unité de la ligne"
   error:
     subject: L'enregistrement lié n'est pas valide.
     DOCX_001: L'envoi a été refusé.
@@ -372,3 +427,20 @@ document_extract:
       partial: Une autre modification était enregistrée en même temps ; une partie de la modification a été enregistrée. Rechargez et vérifiez.
       stale: Le document a changé depuis son ouverture.
       link_refused: L'enregistrement n'a pas pu être lié ou délié.
+  match:
+    title: "Documents liés"
+    intro: "Documents de la même commande et du même fournisseur. Ce n’est qu’une suggestion : confirmez-la ou rejetez-la ; rien n’est approuvé."
+    clean: "Les lignes concordent."
+    confirm: "Confirmer"
+    reject: "Rejeter"
+    line: "ligne %line%"
+    related_line: "ligne %line% de l’autre document"
+    decision:
+      proposed: "Suggéré"
+      confirmed: "Confirmé"
+      rejected: "Rejeté"
+    issue:
+      quantity_mismatch: "Les quantités ne concordent pas"
+      price_mismatch: "Les prix ne concordent pas"
+      not_delivered: "Non livré"
+      not_ordered: "Absent de la commande"

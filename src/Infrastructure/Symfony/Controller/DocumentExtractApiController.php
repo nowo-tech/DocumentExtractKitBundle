@@ -15,6 +15,7 @@ use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
 use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException as DomainAccessDenied;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExportRefusedException;
@@ -27,8 +28,10 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
+use Nowo\DocumentExtractKitBundle\Domain\Model\MatchDecision;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ThreeWayMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentAction;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
@@ -127,6 +130,7 @@ final readonly class DocumentExtractApiController
         private ClockInterface $clock,
         private ApiOptions $options = new ApiOptions(),
         private ?RateLimiterFactoryInterface $limiter = null,
+        private ?ThreeWayMatcher $matcher = null,
     ) {
     }
 
@@ -336,6 +340,55 @@ final readonly class DocumentExtractApiController
     public function unlink(Request $request, string $id): Response
     {
         return $this->relink($request, $id, false);
+    }
+
+    /**
+     * `GET /documents/{id}/matches` (0.2.1): the three-way match proposals of a document, only those whose other
+     * document the viewer may see (an empty list while `three_way_match.enabled` is off).
+     */
+    public function matches(Request $request, string $id): Response
+    {
+        return $this->run($request, DocumentAction::View, function (ActorId $actor, TenantId $tenant) use ($id): Response {
+            $doc = $this->document($actor, $tenant, $id, DocumentAction::View);
+
+            return $this->json($this->presenter->matches($doc, $this->visibleMatches($doc, $actor, $tenant)), Response::HTTP_OK, $doc);
+        });
+    }
+
+    /**
+     * `POST /documents/{id}/matches/{related}/{decision}` (`confirm` or `reject`, `If-Match` of the document, 0.2.1):
+     * the reviewer's answer to a proposal. Access `review` on the document and `view` on the other one (404 otherwise,
+     * and while the three-way match is off). Answers the proposals of the document.
+     */
+    public function match(Request $request, string $id, string $related, string $decision): Response
+    {
+        return $this->run($request, DocumentAction::Review, function (ActorId $actor, TenantId $tenant) use ($request, $id, $related, $decision): Response {
+            $doc   = $this->document($actor, $tenant, $id, DocumentAction::Review);
+            $other = $this->document($actor, $tenant, $related, DocumentAction::View);
+            if (!$this->matcher instanceof ThreeWayMatcher || !$this->matcher->enabled()) {
+                throw new ExtractionNotFoundException();
+            }
+            $this->matcher->decide($tenant, $doc->id, self::ifMatch($request), $actor, $other->id, $decision === 'confirm' ? MatchDecision::Confirmed : MatchDecision::Rejected);
+
+            return $this->json($this->presenter->matches($doc, $this->visibleMatches($doc, $actor, $tenant)), Response::HTTP_OK, $doc);
+        });
+    }
+
+    /**
+     * The proposals of a document whose other document the viewer may see.
+     *
+     * @return list<array{match: ThreeWayMatch, related: Extraction}>
+     */
+    private function visibleMatches(Extraction $doc, ActorId $actor, TenantId $tenant): array
+    {
+        $out = [];
+        foreach ($this->matcher?->matchesFor($tenant, $doc) ?? [] as $entry) {
+            if ($this->guard->may($actor, $tenant, DocumentAction::View, $entry['related'])) {
+                $out[] = $entry;
+            }
+        }
+
+        return $out;
     }
 
     /**

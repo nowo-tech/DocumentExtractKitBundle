@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Transferentzia-ziurtagiria"
     card_statement: "Txartelaren extraktua"
     utility_bill: "Hornidura-faktura"
+    purchase_order: "Erosketa-eskaera"
+    delivery_note: "Albarana"
   role:
     issuer: Igortzailea
     recipient: Hartzailea
@@ -33,6 +35,7 @@ document_extract:
     holder: "Txartelaren titularra"
     supplier: "Hornitzailea"
     customer: "Bezeroa"
+    buyer: "Eroslea"
   reason:
     tax_id_exact: IFZ bera
     iban_exact: IBAN bera
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'Ezin izan da irudia irakurri.'
     converter_failed: 'Irudiaren bihurketak huts egin du.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "Entrega-data eskaera-data baino lehenagokoa da."
+    NEGATIVE_QUANTITY: "Kantitate bat negatiboa da."
     FIELD_MISSING: Derrigorrezko eremu bat falta da.
     TAX_ID_INVALID: IFZ ez da baliozkoa.
     TAX_ID_UNVERIFIED: Ezin izan da IFZ egiaztatu.
@@ -111,6 +116,7 @@ document_extract:
       withholding: Atxikipena
       total: Guztizkoa
       corrected_number: Zuzendutako fakturaren zenbakia
+      order_number: "Eskaera-zenbakia"
       lines:
         '*':
           description: Lerroaren deskribapena
@@ -239,6 +245,55 @@ document_extract:
           rate: "Zerga-tasa"
           base: "Zergaren oinarria"
           amount: "Zergaren kuota"
+    purchase_order:
+      number: "Zenbakia"
+      issue_date: "Eskaera-data"
+      delivery_date: "Entrega-data"
+      currency: "Moneta"
+      buyer:
+        name: "Eroslearen izena"
+        tax_id: "Eroslearen IFZ"
+        iban: "Eroslearen IBAN"
+        email: "Eroslearen helbide elektronikoa"
+        country: "Eroslearen herrialdea"
+      supplier:
+        name: "Hornitzailearen izena"
+        tax_id: "Hornitzailearen IFZ"
+        iban: "Hornitzailearen IBAN"
+        email: "Hornitzailearen helbide elektronikoa"
+        country: "Hornitzailearen herrialdea"
+      subtotal: "Azpitotala"
+      tax_total: "Zergak guztira"
+      total: "Guztira"
+      lines:
+        '*':
+          code: "Lerroko artikulu-kodea"
+          description: "Lerroaren deskribapena"
+          quantity: "Lerroaren kantitatea"
+          unit_price: "Lerroaren prezio unitarioa"
+          amount: "Lerroaren zenbatekoa"
+    delivery_note:
+      number: "Zenbakia"
+      order_number: "Eskaera-zenbakia"
+      delivery_date: "Entrega-data"
+      supplier:
+        name: "Hornitzailearen izena"
+        tax_id: "Hornitzailearen IFZ"
+        iban: "Hornitzailearen IBAN"
+        email: "Hornitzailearen helbide elektronikoa"
+        country: "Hornitzailearen herrialdea"
+      customer:
+        name: "Bezeroaren izena"
+        tax_id: "Bezeroaren IFZ"
+        iban: "Bezeroaren IBAN"
+        email: "Bezeroaren helbide elektronikoa"
+        country: "Bezeroaren herrialdea"
+      lines:
+        '*':
+          code: "Lerroko artikulu-kodea"
+          description: "Lerroaren deskribapena"
+          quantity: "Lerroaren kantitatea"
+          unit: "Lerroaren unitatea"
   error:
     subject: Lotutako erregistroa ez da baliozkoa.
     DOCX_001: Igoera baztertu da.
@@ -372,3 +427,20 @@ document_extract:
       partial: Beste aldaketa bat aldi berean gordetzen ari zen; aldaketaren zati bat gorde da. Berriz kargatu eta egiaztatu behar da.
       stale: Dokumentua aldatu da ireki zenuenetik.
       link_refused: Ezin izan da erregistroa lotu edo askatu.
+  match:
+    title: "Lotutako dokumentuak"
+    intro: "Eskaera eta hornitzaile bereko dokumentuak. Iradokizun bat baino ez da: berretsi edo baztertu; ez da ezer onartzen."
+    clean: "Lerroak bat datoz."
+    confirm: "Berretsi"
+    reject: "Baztertu"
+    line: "%line%. lerroa"
+    related_line: "beste dokumentuko %line%. lerroa"
+    decision:
+      proposed: "Iradokia"
+      confirmed: "Berretsia"
+      rejected: "Baztertua"
+    issue:
+      quantity_mismatch: "Kantitateak ez datoz bat"
+      price_mismatch: "Prezioak ez datoz bat"
+      not_delivered: "Entregatu gabe"
+      not_ordered: "Ez dago eskaeran"

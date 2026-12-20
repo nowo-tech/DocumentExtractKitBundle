@@ -236,6 +236,34 @@ final readonly class ExtractionRowMapper
     }
 
     /**
+     * The payload of a row as stored: decrypted and decoded, card numbers NOT masked (the rewrite of rows written
+     * before 0.2, `nowo:document-extract:mask-cards`, compares it with its masked form). Never returned to readers.
+     *
+     * @param array<string, mixed> $row with `id`, `tenant` and `payload`
+     *
+     * @throws UnreadablePayloadException
+     *
+     * @return array<array-key, mixed>
+     */
+    public function storedPayload(array $row): array
+    {
+        return $this->decode(new TenantId(self::str($row, 'tenant')), new DocumentId(self::str($row, 'id')), $row['payload'] ?? null);
+    }
+
+    /**
+     * The payload column of a payload: card numbers masked, JSON, encrypted with a cipher (as {@see self::toRow()}
+     * writes it).
+     *
+     * @param array<array-key, mixed> $payload
+     */
+    public function payloadColumn(TenantId $tenant, DocumentId $id, array $payload): string
+    {
+        $json = self::json(PanMasker::payload($payload));
+
+        return $this->cipher instanceof PayloadCipherInterface ? $this->cipher->encrypt($tenant, $id, $json) : $json;
+    }
+
+    /**
      * UTC text of a date.
      */
     public static function date(DateTimeImmutable $date): string

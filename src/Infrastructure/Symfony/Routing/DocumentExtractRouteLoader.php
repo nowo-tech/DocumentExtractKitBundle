@@ -52,6 +52,7 @@ final class DocumentExtractRouteLoader extends Loader
         'reopen'     => ['/{id}/reopen', 'reopen', ['POST']],
         'link'       => ['/{id}/link', 'link', ['POST']],
         'unlink'     => ['/{id}/unlink', 'unlink', ['POST']],
+        'match'      => ['/{id}/matches/{related}/{decision}', 'match', ['POST']],
     ];
 
     /** name => [path suffix, API controller method, HTTP methods] (Q-DX2-1: no source download). */
@@ -66,6 +67,8 @@ final class DocumentExtractRouteLoader extends Loader
         'reopen'  => ['/documents/{id}/reopen', 'reopen', ['POST']],
         'link'    => ['/documents/{id}/subjects', 'link', ['POST']],
         'unlink'  => ['/documents/{id}/subjects', 'unlink', ['DELETE']],
+        'matches' => ['/documents/{id}/matches', 'matches', ['GET']],
+        'match'   => ['/documents/{id}/matches/{related}/{decision}', 'match', ['POST']],
     ];
 
     /** Placeholder patterns. */
@@ -75,6 +78,8 @@ final class DocumentExtractRouteLoader extends Loader
         'format'     => '[a-z][a-z0-9_]{0,31}',
         'collection' => '[a-z][a-z0-9_]{0,31}',
         'index'      => '0|[1-9][0-9]{0,4}',
+        'related'    => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+        'decision'   => 'confirm|reject',
     ];
 
     /**
@@ -100,14 +105,8 @@ final class DocumentExtractRouteLoader extends Loader
         }
         $prefix = rtrim($this->prefix, '/');
         foreach (self::PAGES as $page => [$suffix, $method, $methods]) {
-            $path         = ($prefix . $suffix) === '' ? '/' : $prefix . $suffix;
-            $requirements = [];
-            foreach (self::REQUIREMENTS as $name => $pattern) {
-                if (str_contains($path, '{' . $name . '}')) {
-                    $requirements[$name] = $pattern;
-                }
-            }
-            $routes->add(self::PREFIX . $page, new Route($path, ['_controller' => DocumentExtractController::class . '::' . $method], $requirements, [], '', [], $methods));
+            $path = ($prefix . $suffix) === '' ? '/' : $prefix . $suffix;
+            $routes->add(self::PREFIX . $page, new Route($path, ['_controller' => DocumentExtractController::class . '::' . $method], self::requirements($path), [], '', [], $methods));
         }
 
         return $routes;
@@ -135,7 +134,7 @@ final class DocumentExtractRouteLoader extends Loader
             $routes->add(self::API_PREFIX . $name, new Route(
                 $path,
                 ['_controller' => DocumentExtractApiController::class . '::' . $method, '_stateless' => true, '_format' => 'json'],
-                str_contains($path, '{id}') ? ['id' => self::REQUIREMENTS['id']] : [],
+                self::requirements($path),
                 [],
                 '',
                 [],
@@ -144,5 +143,22 @@ final class DocumentExtractRouteLoader extends Loader
         }
 
         return $routes;
+    }
+
+    /**
+     * The placeholder patterns of a path.
+     *
+     * @return array<string, string>
+     */
+    private static function requirements(string $path): array
+    {
+        $requirements = [];
+        foreach (self::REQUIREMENTS as $name => $pattern) {
+            if (str_contains($path, '{' . $name . '}')) {
+                $requirements[$name] = $pattern;
+            }
+        }
+
+        return $requirements;
     }
 }

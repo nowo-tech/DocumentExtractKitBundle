@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Domain\Type;
 
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
@@ -45,6 +46,20 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
      * @return array<string, int>
      */
     public function editableCollections(): array
+    {
+        return [];
+    }
+
+    /**
+     * The material fields of the type for the auto-approval (0.2.1, owner decision B on the confidence gate): dotted
+     * paths of scalar values (`total`, `issuer.tax_id`) or of every row of a list (`movements.*.amount`). In the read
+     * confidence of {@see AutoApproval} an empty material field counts as 0,
+     * so a sparse reading no longer scores higher than a complete one. Empty by default: a host type opts in (additive);
+     * its empty fields are then left out of the read confidence as in 0.2.0.
+     *
+     * @return list<string>
+     */
+    public function autoApprovalFields(): array
     {
         return [];
     }

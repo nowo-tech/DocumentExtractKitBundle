@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Transfer receipt"
     card_statement: "Card statement"
     utility_bill: "Utility bill"
+    purchase_order: "Purchase order"
+    delivery_note: "Delivery note"
   role:
     issuer: Issuer
     recipient: Recipient
@@ -33,6 +35,7 @@ document_extract:
     holder: "Card holder"
     supplier: "Supplier"
     customer: "Customer"
+    buyer: "Buyer"
   reason:
     tax_id_exact: same tax id
     iban_exact: same IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'The image could not be read.'
     converter_failed: 'The image conversion failed.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "The delivery date is before the order date."
+    NEGATIVE_QUANTITY: "A quantity is negative."
     FIELD_MISSING: A required field is missing.
     TAX_ID_INVALID: The tax id is not valid.
     TAX_ID_UNVERIFIED: The tax id could not be verified.
@@ -101,6 +106,7 @@ document_extract:
       withholding: Withholding
       total: Total
       corrected_number: Corrected invoice number
+      order_number: "Purchase order number"
       lines: { '*': { description: Line description, quantity: Line quantity, unit_price: Line unit price, tax_rate: Line tax rate, amount: Line amount } }
       taxes: { '*': { rate: Tax rate, base: Tax base, amount: Tax amount } }
     receipt:
@@ -192,6 +198,55 @@ document_extract:
           rate: "Tax rate"
           base: "Tax base"
           amount: "Tax amount"
+    purchase_order:
+      number: "Number"
+      issue_date: "Order date"
+      delivery_date: "Delivery date"
+      currency: "Currency"
+      buyer:
+        name: "Buyer name"
+        tax_id: "Buyer tax id"
+        iban: "Buyer IBAN"
+        email: "Buyer e-mail"
+        country: "Buyer country"
+      supplier:
+        name: "Supplier name"
+        tax_id: "Supplier tax id"
+        iban: "Supplier IBAN"
+        email: "Supplier e-mail"
+        country: "Supplier country"
+      subtotal: "Subtotal"
+      tax_total: "Tax total"
+      total: "Total"
+      lines:
+        '*':
+          code: "Line item code"
+          description: "Line description"
+          quantity: "Line quantity"
+          unit_price: "Line unit price"
+          amount: "Line amount"
+    delivery_note:
+      number: "Number"
+      order_number: "Purchase order number"
+      delivery_date: "Delivery date"
+      supplier:
+        name: "Supplier name"
+        tax_id: "Supplier tax id"
+        iban: "Supplier IBAN"
+        email: "Supplier e-mail"
+        country: "Supplier country"
+      customer:
+        name: "Customer name"
+        tax_id: "Customer tax id"
+        iban: "Customer IBAN"
+        email: "Customer e-mail"
+        country: "Customer country"
+      lines:
+        '*':
+          code: "Line item code"
+          description: "Line description"
+          quantity: "Line quantity"
+          unit: "Line unit"
   error:
     subject: The linked record is not valid.
     DOCX_001: The upload was refused.
@@ -325,3 +380,20 @@ document_extract:
       partial: Another change was being saved at the same time; part of the change was saved. Reload and check.
       stale: The document has changed since you opened it.
       link_refused: The record could not be linked or unlinked.
+  match:
+    title: "Matching documents"
+    intro: "Documents of the same purchase order and supplier. A suggestion only: confirm or reject it; nothing is approved."
+    clean: "Lines agree."
+    confirm: "Confirm"
+    reject: "Reject"
+    line: "line %line%"
+    related_line: "line %line% of the other document"
+    decision:
+      proposed: "Suggested"
+      confirmed: "Confirmed"
+      rejected: "Rejected"
+    issue:
+      quantity_mismatch: "Quantities do not agree"
+      price_mismatch: "Prices do not agree"
+      not_delivered: "Not delivered"
+      not_ordered: "Not on the order"

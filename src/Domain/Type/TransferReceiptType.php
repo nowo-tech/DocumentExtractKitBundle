@@ -222,6 +222,14 @@ final class TransferReceiptType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function autoApprovalFields(): array
+    {
+        return ['ordering_party.iban', 'beneficiary.name', 'beneficiary.iban', 'amount', 'currency', 'execution_date'];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): TransferReceipt
     {
         return TransferReceipt::fromArray($payload);

@@ -21,6 +21,7 @@ that). The machine-readable contract is [openapi/v1.yaml](openapi/v1.yaml) (Open
   - [Approve or reject](#approve-or-reject)
   - [Reopen an automatic approval](#reopen-an-automatic-approval)
   - [Link or unlink a host record](#link-or-unlink-a-host-record)
+  - [Three-way match proposals](#three-way-match-proposals)
 - [A full review from a script](#a-full-review-from-a-script)
 - [Worker mode](#worker-mode)
 
@@ -347,6 +348,40 @@ curl -sS -X DELETE "$API/documents/$ID/subjects" -H "Authorization: Bearer $TOKE
 
 Linking a record you may not link answers `422 DOCX_004`; unlinking one answers `403 DOCX_008`. Linking a linked
 record or unlinking one that is not linked changes nothing (same version).
+
+### Three-way match proposals
+
+With `three_way_match.enabled` (0.2.1, see [CONFIGURATION.md](CONFIGURATION.md#three-way-match)):
+
+```bash
+curl -sS "$API/documents/$ID/matches" -H "Authorization: Bearer $TOKEN"
+curl -sS -X POST "$API/documents/$ID/matches/$ORDER_ID/confirm" -H "Authorization: Bearer $TOKEN" -H 'If-Match: "v2"'
+curl -sS -X POST "$API/documents/$ID/matches/$NOTE_ID/reject"   -H "Authorization: Bearer $TOKEN" -H 'If-Match: "v2"'
+```
+
+```json
+{
+  "id": "0193…",
+  "version": 2,
+  "matches": [
+    {
+      "related_id": "0193…",
+      "related_type": "purchase_order",
+      "decision": "proposed",
+      "decided_at": null,
+      "issues": [{ "code": "price_mismatch", "line": 0, "related_line": 0 }]
+    }
+  ]
+}
+```
+
+The list holds only proposals of the caller's tenant whose other document the caller may view (access `view`; an empty
+list while the three-way match is off). `line` is the 0-based line of this document, `related_line` that of the other
+one; issues never carry values. Answering needs `review` on the document and `view` on the other one; `If-Match` is
+the version of `{id}`, which the answer does not raise. A hidden or missing document, a pair that is not proposed and
+the switch off answer `404 DOCX_002`. A confirmed or rejected proposal approves, changes or links nothing; it is
+audited as `match` with the other id and the decision. A rejected delivery note no longer counts as delivered for the
+order and the invoice.
 
 ## A full review from a script
 

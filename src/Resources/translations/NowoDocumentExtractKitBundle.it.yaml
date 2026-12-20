@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Ricevuta di bonifico"
     card_statement: "Estratto conto della carta"
     utility_bill: "Bolletta"
+    purchase_order: "Ordine di acquisto"
+    delivery_note: "Documento di trasporto"
   role:
     issuer: Emittente
     recipient: Destinatario
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titolare della carta"
     supplier: "Fornitore"
     customer: "Cliente"
+    buyer: "Acquirente"
   reason:
     tax_id_exact: stesso codice fiscale
     iban_exact: stesso IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'Non è stato possibile leggere l''immagine.'
     converter_failed: 'La conversione dell''immagine non è riuscita.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "La data di consegna è precedente alla data dell'ordine."
+    NEGATIVE_QUANTITY: "Una quantità è negativa."
     FIELD_MISSING: Manca un campo obbligatorio.
     TAX_ID_INVALID: Il codice fiscale non è valido.
     TAX_ID_UNVERIFIED: Non è stato possibile verificare il codice fiscale.
@@ -111,6 +116,7 @@ document_extract:
       withholding: Ritenuta
       total: Totale
       corrected_number: Numero della fattura rettificata
+      order_number: "Numero d'ordine"
       lines:
         '*':
           description: Descrizione della riga
@@ -239,6 +245,55 @@ document_extract:
           rate: "Aliquota"
           base: "Base imponibile"
           amount: "Importo imposta"
+    purchase_order:
+      number: "Numero"
+      issue_date: "Data dell'ordine"
+      delivery_date: "Data di consegna"
+      currency: "Valuta"
+      buyer:
+        name: "Nome dell’acquirente"
+        tax_id: "Codice fiscale dell’acquirente"
+        iban: "IBAN dell’acquirente"
+        email: "E-mail dell’acquirente"
+        country: "Paese dell’acquirente"
+      supplier:
+        name: "Nome del fornitore"
+        tax_id: "Codice fiscale del fornitore"
+        iban: "IBAN del fornitore"
+        email: "E-mail del fornitore"
+        country: "Paese del fornitore"
+      subtotal: "Imponibile"
+      tax_total: "Totale imposte"
+      total: "Totale"
+      lines:
+        '*':
+          code: "Codice articolo della riga"
+          description: "Descrizione della riga"
+          quantity: "Quantità della riga"
+          unit_price: "Prezzo unitario della riga"
+          amount: "Importo della riga"
+    delivery_note:
+      number: "Numero"
+      order_number: "Numero d'ordine"
+      delivery_date: "Data di consegna"
+      supplier:
+        name: "Nome del fornitore"
+        tax_id: "Codice fiscale del fornitore"
+        iban: "IBAN del fornitore"
+        email: "E-mail del fornitore"
+        country: "Paese del fornitore"
+      customer:
+        name: "Nome del cliente"
+        tax_id: "Codice fiscale del cliente"
+        iban: "IBAN del cliente"
+        email: "E-mail del cliente"
+        country: "Paese del cliente"
+      lines:
+        '*':
+          code: "Codice articolo della riga"
+          description: "Descrizione della riga"
+          quantity: "Quantità della riga"
+          unit: "Unità della riga"
   error:
     subject: Il record collegato non è valido.
     DOCX_001: Il caricamento è stato rifiutato.
@@ -372,3 +427,20 @@ document_extract:
       partial: Un'altra modifica veniva salvata nello stesso momento; una parte della modifica è stata salvata. Ricaricare e verificare.
       stale: Il documento è cambiato dopo l'apertura.
       link_refused: Non è stato possibile collegare o scollegare il record.
+  match:
+    title: "Documenti collegati"
+    intro: "Documenti dello stesso ordine e fornitore. È solo un suggerimento: confermalo o rifiutalo; non viene approvato nulla."
+    clean: "Le righe coincidono."
+    confirm: "Conferma"
+    reject: "Rifiuta"
+    line: "riga %line%"
+    related_line: "riga %line% dell'altro documento"
+    decision:
+      proposed: "Suggerito"
+      confirmed: "Confermato"
+      rejected: "Rifiutato"
+    issue:
+      quantity_mismatch: "Le quantità non coincidono"
+      price_mismatch: "I prezzi non coincidono"
+      not_delivered: "Non consegnato"
+      not_ordered: "Non presente nell'ordine"

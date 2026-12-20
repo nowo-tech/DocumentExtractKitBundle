@@ -3,7 +3,8 @@
   the field confidence, the lines / movements, the corrections form and the approve / reject buttons.
   Variables: page (View\ShowPage), extraction, issues, fields, preview (URL or null), preview_kind (pdf|image|download),
   review_form (FormView or null), decisions (approve / reject FormViews, and reopen for an automatic approval that may be reopened), subjects (label + unlink FormView or null),
-  link_form (FormView or null), row_tables (one page of each editable row list: name, title, columns, rows with cells
+  link_form (FormView or null), matches (three-way match proposals, 0.2.1: id, type, url, decision, issues, confirm /
+  reject FormViews or null), row_tables (one page of each editable row list: name, title, columns, rows with cells
   and the edit / remove openers, add opener, pager), row_dialog (id of the deferred row dialog, null when the viewer
   may not review).
   REQ-UI-001 modals rule 8: adding, editing and removing a row opens a small form in the deferred row dialog (UiKit
@@ -135,6 +136,36 @@
     {% endfor %}
     {% if row_dialog %}
         {{ include(nowo_ui_partial('remote_form_dialog', _b), {id: row_dialog, title: 'document_extract.ui.rows.dialog'|trans({}, _d), size: 'md', bundle: _b, labels: {error: 'document_extract.ui.rows.save_failed'|trans({}, _d)}, attr: {'data-testid': 'document-extract-row-dialog'}}) }}
+    {% endif %}
+
+    {% if matches is defined and matches is not empty %}
+        <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-matches-title" data-testid="document-extract-matches">
+            <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-matches-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.match.title'|trans({}, _d) }}</h2></header>
+            <div class="{{ nowo_ui_class('card_body', _b) }}">
+                <p class="{{ nowo_ui_class('table_cell_muted', _b) }}">{{ 'document_extract.match.intro'|trans({}, _d) }}</p>
+                <ul class="{{ nowo_ui_class('detail_list', _b) }}">
+                    {% for match in matches %}
+                        <li data-testid="document-extract-match" data-related="{{ match.id }}" data-decision="{{ match.decision }}">
+                            <a class="nowo-ui-link" href="{{ match.url }}">{{ match.type }}</a>
+                            <span class="{{ nowo_ui_class(match.decision == 'confirmed' ? 'badge_success' : (match.decision == 'rejected' ? 'badge_neutral' : 'badge_warning'), _b) }}">{{ ('document_extract.match.decision.' ~ match.decision)|trans({}, _d) }}</span>
+                            {% if match.issues is empty %}
+                                <span data-testid="document-extract-match-clean">{{ 'document_extract.match.clean'|trans({}, _d) }}</span>
+                            {% else %}
+                                <ul>
+                                    {% for issue in match.issues %}<li data-testid="document-extract-match-issue">{{ issue }}</li>{% endfor %}
+                                </ul>
+                            {% endif %}
+                            {% if match.confirm %}
+                                {{ form_start(match.confirm, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(match.confirm) }}<button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="document-extract-match-confirm">{{ 'document_extract.match.confirm'|trans({}, _d) }}</button>{{ form_end(match.confirm) }}
+                            {% endif %}
+                            {% if match.reject %}
+                                {{ form_start(match.reject, {attr: {class: 'nowo-ui-inline'}}) }}{{ form_widget(match.reject) }}<button type="submit" class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" data-testid="document-extract-match-reject">{{ 'document_extract.match.reject'|trans({}, _d) }}</button>{{ form_end(match.reject) }}
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </section>
     {% endif %}
 
     <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-subjects-title" data-testid="document-extract-subjects">

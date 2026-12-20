@@ -95,6 +95,7 @@ on who is asking takes the `TenantId` (and the `ActorId` where it matters).
 | `ExportFormatterInterface` | Export formats | `JsonExportFormatter`, `CsvExportFormatter` |
 | `IdGeneratorInterface` | Extraction, event and usage ids | `UuidV7IdGenerator` |
 | `WriteRunnerInterface` | One transaction per write unit, replayed on lock conflicts | `DbalWriteRunner` |
+| `ThreeWayMatchStoreInterface` | Order keys and three-way match proposals, tenant-scoped (0.2.1) | `DbalThreeWayMatchStore` |
 
 Public surface: the ports, the value objects, the typed documents, the document types, the events, the enums, the
 exceptions, the Application services and `AbstractDocumentExtractor` (the base meant to be extended, optional).

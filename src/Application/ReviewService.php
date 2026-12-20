@@ -54,7 +54,8 @@ use function strlen;
  * addressed by its position, which is only meaningful at that version). Corrections are normalised and validated again
  * as a whole; a corrected field gets confidence 1 and the confidence of the other rows follows them when rows shift. A
  * decision starts the retention of the source file and of the extracted data. Every action is audited (field names or
- * row counts only, never values); events follow the commit.
+ * row counts only, never values); events follow the commit. With {@see ThreeWayMatcher} on, every write brings the
+ * three-way match proposals of the document up to date in the same write unit (a rejected document drops out).
  */
 final readonly class ReviewService
 {
@@ -75,6 +76,7 @@ final readonly class ReviewService
         private EventDispatcherInterface $events,
         private Auditor $audit,
         private ClockInterface $clock,
+        private ?ThreeWayMatcher $matcher = null,
     ) {
     }
 
@@ -522,9 +524,22 @@ final readonly class ReviewService
      */
     private function save(Extraction $next, int $expected): void
     {
-        if (!$this->writer->write(fn (): bool => $this->store->update($next, $expected))) {
+        if (!$this->writer->write(fn (): bool => $this->updateAndMatch($next, $expected))) {
             throw new StaleExtractionException();
         }
+    }
+
+    /**
+     * The conditional update of a review write; the three-way match proposals (0.2.1) follow it in the same write unit.
+     */
+    private function updateAndMatch(Extraction $next, int $expected): bool
+    {
+        if (!$this->store->update($next, $expected)) {
+            return false;
+        }
+        $this->matcher?->refresh($next);
+
+        return true;
     }
 
     /**

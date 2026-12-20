@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjecti
 
 use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
@@ -60,6 +61,7 @@ final class ConfigurationTree
         self::engines($children);
         self::remote($children);
         self::autoApproval($children);
+        self::threeWayMatch($children);
         self::security($children);
         self::ui($children);
         self::api($children);
@@ -447,7 +449,7 @@ final class ConfigurationTree
                         ->scalarPrototype()->end()
                         ->defaultValue(AutoApproval::DEFAULT_ENGINES)
                     ->end()
-                    ->floatNode('min_confidence')->info('Lowest read confidence (mean over filled fields; 0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
+                    ->floatNode('min_confidence')->info('Lowest read confidence (mean over filled fields, an empty material field counting as 0; 0.90..1); a settings_provider implementing AutoApprovalSettingsInterface answers it per tenant.')->min(Settings::AUTO_APPROVAL_FLOOR)->max(1.0)->defaultValue(Settings::DEFAULT_AUTO_APPROVAL)->end()
                     ->scalarNode('max_total')
                         ->info('Largest total, amount or sum of movement amounts approved automatically (a decimal string such as 5000.00); null: no ceiling.')
                         ->defaultNull()
@@ -465,6 +467,33 @@ final class ConfigurationTree
                         ->end()
                     ->end()
                     ->integerNode('reopen_hours')->info('Hours an automatic approval may be reopened (0: never).')->min(0)->max(AutoApproval::MAX_REOPEN_HOURS)->defaultValue(72)->end()
+                ->end()
+            ->end();
+    }
+
+    /**
+     * `three_way_match` (0.2.1, slice S8).
+     */
+    private static function threeWayMatch(NodeBuilder $children): void
+    {
+        $decimal = static fn (mixed $v): bool => !is_string($v) || preg_match('/\A\d{1,9}(?:\.\d{1,4})?\z/D', $v) !== 1;
+        $children
+            ->arrayNode('three_way_match')
+                ->info('Proposals linking invoices, purchase orders and delivery notes of the same purchase order, for a reviewer to confirm or reject (off by default). Never approves anything.')
+                ->addDefaultsIfNotSet()
+                ->children()
+                    ->booleanNode('enabled')->info('Switch of the three-way match.')->defaultFalse()->end()
+                    ->scalarNode('price_tolerance')
+                        ->info('Largest difference between an invoiced and an ordered unit price that is not a price_mismatch (a decimal string).')
+                        ->defaultValue('0.01')
+                        ->validate()->ifTrue($decimal)->thenInvalid('nowo_document_extract_kit.three_way_match.price_tolerance must be a decimal string such as "0.01".')->end()
+                    ->end()
+                    ->scalarNode('quantity_tolerance')
+                        ->info('Largest quantity difference (invoiced against delivered, delivered against ordered) that is not a quantity_mismatch (a decimal string).')
+                        ->defaultValue('0')
+                        ->validate()->ifTrue($decimal)->thenInvalid('nowo_document_extract_kit.three_way_match.quantity_tolerance must be a decimal string such as "0" or "0.5".')->end()
+                    ->end()
+                    ->integerNode('max_group')->info('Most documents of one purchase order compared with each other (oldest first).')->min(2)->max(200)->defaultValue(ThreeWayMatcher::DEFAULT_MAX_GROUP)->end()
                 ->end()
             ->end();
     }

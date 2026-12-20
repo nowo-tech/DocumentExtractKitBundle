@@ -221,6 +221,14 @@ final class CardStatementType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function autoApprovalFields(): array
+    {
+        return ['card_last_four', 'currency', 'new_balance', 'movements.*.date', 'movements.*.amount'];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): CardStatement
     {
         return CardStatement::fromArray($payload);

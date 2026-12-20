@@ -779,6 +779,7 @@ Multi-tenant hosts (`tenant.required`) pass `--tenant` to every command that has
 | `nowo:document-extract:settings` | `--tenant` | Every setting with its type, default and effective value (a secret shows only whether it is set) |
 | `nowo:document-extract:export` | `type`, `format=json`, `--table=header`, `--tenant`, `--output` (`-o`) | Export approved extractions |
 | `nowo:document-extract:personal-data` | `scope` (`actor`, `subject`, `party`, `document`, `tenant`), `value`, `--erase`, `--tenant`, `--all-tenants` (actor only), `--by=cli` | Export or erase personal data (exit 1 when rows remain) |
+| `nowo:document-extract:mask-cards` | `--batch=200`, `--max-batches=0`, `--after=<id>`, `--tenant`, `--dry-run` (0.2.1) | Rewrite the card numbers of rows stored by 0.1 masked, in the stored JSON and the line / movement rows; each row only at the version read, without raising it; prints counts and, with `-v`, the last id of each batch to resume from |
 
 ```bash
 bin/console nowo:document-extract:intake var/in/ticket.jpg --type=receipt --subject=expense:42
@@ -836,6 +837,8 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 | `AMOUNT_NOT_POSITIVE`, `DATE_IN_FUTURE` | error | Transfer amount zero or negative; execution date after today |
 | `AMOUNT_DUE_EXCEEDS_BALANCE` | warning | Card statement amount due above the new balance |
 | `ACCOUNTS_IGNORED` | warning | A Norma 43 file holds more accounts and `engines.norma43.split_accounts` is off |
+| `DELIVERY_BEFORE_ISSUE` | error | Purchase order delivery date before its order date (0.2.1) |
+| `NEGATIVE_QUANTITY` | error | Delivery note line with a negative quantity (0.2.1) |
 | `CURRENCY_MISSING`, `NEGATIVE_TOTAL`, `CORRECTED_INVOICE_MISSING` | warning | Missing currency, negative total on an invoice that is not a credit note, credit note without the corrected invoice number |
 
 ## Errors

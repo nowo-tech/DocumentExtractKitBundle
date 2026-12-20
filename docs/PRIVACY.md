@@ -32,12 +32,14 @@ IBANs, e-mail addresses and, in bank statements, a person's movements.
 | `document_extraction_subject` | Links to host records (type, id) | Pseudonymous references |
 | `document_extraction_party_key` | Only with `party_keys.enabled`: HMAC-SHA256 (env-only secret, tenant-bound) of each party's normalised tax id, IBAN and e-mail, with the key id, for search | Pseudonymous (keyed; without the secret a reader cannot test guesses) |
 | `document_extraction_line` / `_movement` | Invoice lines and statement movements in clear, for queries (not written when a payload cipher is set) | Movement descriptions and references |
+| `document_extraction_order_key` / `_match` (0.2.1, three-way match) | Per invoice, purchase order and delivery note: SHA-256 of the tenant and the normalised purchase order number; per proposal: the two ids and types, the decision and its date, issue codes and line positions (no value, no reviewer id: who decided is in the audit trail) | None (deleted with the document and when its data is purged) |
 | `document_extract_usage` | Tenant, UTC day, remote calls and pages | None |
 
 **Card numbers** are never stored (Q-DX2-11): every Luhn-valid run of 13 to 19 digits in any field of any document
 type keeps its last four digits only, before the payload, the query rows, exports, logs and the text handed to the next
 engine see it (`Domain\Support\PanMasker`; valid IBANs and other identifiers are left alone). Rows written by 0.1 are
-masked when read. A card number followed by an expiry date, a CVV, an amount or a date (`4111 1111 1111 1111 12/26`,
+masked when read; `nowo:document-extract:mask-cards` (0.2.1) rewrites their stored JSON and line / movement rows
+masked once, batched and safe while the application runs. A card number followed by an expiry date, a CVV, an amount or a date (`4111 1111 1111 1111 12/26`,
 `4111111111111111 0526`) is masked too: each chain of digit groups is scanned for the longest 13 to 19-digit window of
 whole groups that passes the Luhn check. When the card and the group after it pass together (one time in ten), both
 are masked as one number and the last four shown are not the card's.

@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Xustificante de transferencia"
     card_statement: "Extracto de tarxeta"
     utility_bill: "Factura de subministración"
+    purchase_order: "Pedido de compra"
+    delivery_note: "Albará"
   role:
     issuer: Emisor
     recipient: Destinatario
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titular da tarxeta"
     supplier: "Provedor"
     customer: "Cliente"
+    buyer: "Comprador"
   reason:
     tax_id_exact: mesmo NIF
     iban_exact: mesmo IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'Non se puido ler a imaxe.'
     converter_failed: 'A conversión da imaxe fallou.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "A data de entrega é anterior á data do pedido."
+    NEGATIVE_QUANTITY: "Unha cantidade é negativa."
     FIELD_MISSING: Falta un campo obrigatorio.
     TAX_ID_INVALID: O NIF non é válido.
     TAX_ID_UNVERIFIED: Non se puido verificar o NIF.
@@ -111,6 +116,7 @@ document_extract:
       withholding: Retención
       total: Total
       corrected_number: Número da factura rectificada
+      order_number: "Número de pedido"
       lines:
         '*':
           description: Descrición da liña
@@ -239,6 +245,55 @@ document_extract:
           rate: "Tipo impositivo"
           base: "Base do imposto"
           amount: "Cota do imposto"
+    purchase_order:
+      number: "Número"
+      issue_date: "Data do pedido"
+      delivery_date: "Data de entrega"
+      currency: "Moeda"
+      buyer:
+        name: "Nome do comprador"
+        tax_id: "NIF do comprador"
+        iban: "IBAN do comprador"
+        email: "Correo electrónico do comprador"
+        country: "País do comprador"
+      supplier:
+        name: "Nome do provedor"
+        tax_id: "NIF do provedor"
+        iban: "IBAN do provedor"
+        email: "Correo electrónico do provedor"
+        country: "País do provedor"
+      subtotal: "Subtotal"
+      tax_total: "Total de impostos"
+      total: "Total"
+      lines:
+        '*':
+          code: "Código do artigo da liña"
+          description: "Descrición da liña"
+          quantity: "Cantidade da liña"
+          unit_price: "Prezo unitario da liña"
+          amount: "Importe da liña"
+    delivery_note:
+      number: "Número"
+      order_number: "Número de pedido"
+      delivery_date: "Data de entrega"
+      supplier:
+        name: "Nome do provedor"
+        tax_id: "NIF do provedor"
+        iban: "IBAN do provedor"
+        email: "Correo electrónico do provedor"
+        country: "País do provedor"
+      customer:
+        name: "Nome do cliente"
+        tax_id: "NIF do cliente"
+        iban: "IBAN do cliente"
+        email: "Correo electrónico do cliente"
+        country: "País do cliente"
+      lines:
+        '*':
+          code: "Código do artigo da liña"
+          description: "Descrición da liña"
+          quantity: "Cantidade da liña"
+          unit: "Unidade da liña"
   error:
     subject: O rexistro vinculado non é válido.
     DOCX_001: Rexeitouse a subida.
@@ -372,3 +427,20 @@ document_extract:
       partial: Estábase gardando outro cambio ao mesmo tempo; gardouse unha parte do cambio. Hai que recargar e comprobar.
       stale: O documento cambiou desde que se abriu.
       link_refused: Non se puido vincular ou desvincular o rexistro.
+  match:
+    title: "Documentos relacionados"
+    intro: "Documentos do mesmo pedido e provedor. É só unha suxestión: confírmea ou rexéitea; non se aproba nada."
+    clean: "As liñas coinciden."
+    confirm: "Confirmar"
+    reject: "Rexeitar"
+    line: "liña %line%"
+    related_line: "liña %line% do outro documento"
+    decision:
+      proposed: "Suxerido"
+      confirmed: "Confirmado"
+      rejected: "Rexeitado"
+    issue:
+      quantity_mismatch: "As cantidades non coinciden"
+      price_mismatch: "Os prezos non coinciden"
+      not_delivered: "Non entregado"
+      not_ordered: "Non figura no pedido"

@@ -32,27 +32,29 @@ use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 final class CompilerPassesTest extends TestCase
 {
     #[Test]
-    public function aNonParserAutoApprovalEngineLogsABuildWarning(): void
+    public function aNonParserAutoApprovalEngineForAHostTypeLogsABuildWarning(): void
     {
-        $log = static function (mixed $enabled, mixed $engines, bool $define = true): array {
+        $log = static function (mixed $enabled, mixed $engines, mixed $types = ['expense_note'], bool $define = true): array {
             $container = new ContainerBuilder();
             if ($define) {
-                $container->register(AutoApproval::class, AutoApproval::class)->setArguments(['p', 's', 'st', 'i', 'e', 'a', 'c', $enabled, [], $engines]);
+                $container->register(AutoApproval::class, AutoApproval::class)->setArguments(['p', 's', 'st', 'i', 'e', 'a', 'c', $enabled, $types, $engines]);
             }
             (new AutoApprovalEnginesPass())->process($container);
 
             return $container->getCompiler()->getLog();
         };
 
-        $warned = $log(true, ['norma43', 'tesseract', 'openai_compatible']);
+        $warned = $log(true, ['norma43', 'tesseract', 'openai_compatible'], ['invoice', 'expense_note']);
         self::assertCount(1, $warned);
         self::assertIsString($warned[0]);
-        self::assertStringContainsString('[WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract, openai_compatible)', $warned[0]);
+        self::assertStringContainsString('[WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract, openai_compatible) for document types that are not built in (expense_note)', $warned[0]);
         self::assertCount(1, $log('%env(bool:AUTO)%', ['claude']), 'an env switch may turn it on');
+        self::assertSame([], $log(true, ['tesseract', 'claude'], AutoApprovalEnginesPass::BUILT_IN_TYPES), 'built-in types declare their material fields (0.2.1)');
         self::assertSame([], $log(true, AutoApproval::DEFAULT_ENGINES), 'the parsers are fine');
         self::assertSame([], $log(false, ['tesseract']), 'off: nothing to say');
         self::assertSame([], $log(true, '%engines%'), 'not a list');
-        self::assertSame([], $log(true, ['tesseract'], false), 'no definition');
+        self::assertSame([], $log(true, ['tesseract'], '%types%'), 'types not a list');
+        self::assertSame([], $log(true, ['tesseract'], ['expense_note'], false), 'no definition');
     }
 
     #[Test]

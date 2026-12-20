@@ -9,11 +9,13 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ConsoleValue;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\EnginesCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ExportCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\IntakeCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaintenanceCommand;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaskCardsCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\PersonalDataCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ProcessCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\SettingsCommand;
@@ -28,6 +30,7 @@ use function dirname;
 use function file_get_contents;
 use function json_decode;
 use function json_encode;
+use function str_repeat;
 use function substr;
 use function sys_get_temp_dir;
 use function unlink;
@@ -44,6 +47,7 @@ use function unlink;
 #[CoversClass(ExportCommand::class)]
 #[CoversClass(PersonalDataCommand::class)]
 #[CoversClass(TenantOption::class)]
+#[CoversClass(MaskCardsCommand::class)]
 #[CoversClass(ConsoleValue::class)]
 final class CommandsTest extends KernelTestCase
 {
@@ -134,6 +138,34 @@ final class CommandsTest extends KernelTestCase
         $tester = $this->command('nowo:document-extract:process', ['id' => 'nope']);
         self::assertSame(2, $tester->getStatusCode());
         self::assertStringContainsString('Invalid id.', $tester->getDisplay());
+    }
+
+    #[Test]
+    public function maskCardsRewritesOldRowsInResumableBatches(): void
+    {
+        $this->boot();
+        $table = $this->service(TableNames::class, TableNames::class)->extraction();
+        foreach ([1, 2, 3] as $n) {
+            $this->seed($n, payload: ['note' => 'x'], tenant: $n === 3 ? 'other' : 'default');
+            $this->connection()->update($table, ['payload' => '{"note":"Card 4111111111111111"}'], ['id' => self::docId($n)->value]);
+        }
+
+        $dry = $this->command('nowo:document-extract:mask-cards', ['--dry-run' => true, '--batch' => '1', '--max-batches' => '1']);
+        self::assertSame(0, $dry->getStatusCode());
+        self::assertSame('Dry run over 1 row(s): 1 to rewrite, 0 already masked, 0 changed meanwhile (skipped), 0 unreadable. Stopped at --max-batches: resume with --after=' . self::docId(1)->value . "\n", $dry->getDisplay());
+        self::assertStringContainsString('4111111111111111', $this->payloadColumn($table, 1));
+
+        $one = $this->command('nowo:document-extract:mask-cards', ['--tenant' => 'other']);
+        self::assertSame("Scanned 1 row(s): 1 rewritten, 0 already masked, 0 changed meanwhile (skipped), 0 unreadable.\n", $one->getDisplay());
+        $rest = $this->command('nowo:document-extract:mask-cards', ['--after' => self::docId(1)->value, '--batch' => '1'], verbose: true);
+        self::assertStringContainsString('Batch 1: 1 row(s), 1 masked; resume with --after=' . self::docId(2)->value, $rest->getDisplay());
+        self::assertStringContainsString('Scanned 2 row(s): 1 rewritten, 1 already masked', $rest->getDisplay());
+        self::assertStringNotContainsString('4111111111111111', $this->payloadColumn($table, 2));
+
+        $bad = $this->command('nowo:document-extract:mask-cards', ['--after' => 'nope']);
+        self::assertSame(2, $bad->getStatusCode());
+        self::assertStringContainsString('--after must be an extraction id.', $bad->getDisplay());
+        self::assertSame(2, $this->command('nowo:document-extract:mask-cards', ['--tenant' => str_repeat('t', 200)])->getStatusCode());
     }
 
     #[Test]
@@ -359,5 +391,13 @@ final class CommandsTest extends KernelTestCase
     private function store(): ExtractionStoreInterface
     {
         return $this->service(ExtractionStoreInterface::class, ExtractionStoreInterface::class);
+    }
+
+    private function payloadColumn(string $table, int $number): string
+    {
+        $payload = $this->connection()->fetchOne('SELECT payload FROM ' . $table . ' WHERE id = ?', [self::docId($number)->value]);
+        self::assertIsString($payload);
+
+        return $payload;
     }
 }

@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Worker;
 
 use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
 use Nowo\DocumentExtractKitBundle\Application\IntakeService;
+use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
@@ -219,6 +220,26 @@ final class WorkerModeTest extends KernelTestCase
         self::assertCount(1, $automatic);
         self::assertSame(['acme', $acme->id->value, 'system:auto-approval', 'norma43', 1.0], [$automatic[0]->tenant->value, $automatic[0]->documentId?->value, $automatic[0]->actor->value, $automatic[0]->context['engine'] ?? null, $automatic[0]->context['confidence'] ?? null]);
         self::assertLessThan(0.9, $automatic[0]->context['document_confidence'] ?? 1.0, 'empty optional fields lower only the document confidence');
+    }
+
+    #[Test]
+    public function threeWayMatchesOfTwoTenantsOnOneKernelStayApart(): void
+    {
+        $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver'], 'three_way_match' => ['enabled' => true]], ['ui' => true, 'api' => true]);
+        $matcher  = $this->service(ThreeWayMatcher::class, ThreeWayMatcher::class);
+        $supplier = ['name' => 'Acme', 'tax_id' => 'B12345674'];
+        foreach (['acme' => [1, 2], 'beta' => [3, 4]] as $tenant => [$order, $invoice]) {
+            $matcher->refresh($this->seed($order, type: 'purchase_order', payload: ['number' => 'PO-1', 'supplier' => $supplier], tenant: $tenant, uploader: 'alice'));
+            $matcher->refresh($this->seed($invoice, type: 'invoice', payload: ['order_number' => 'PO-1', 'issuer' => $supplier], tenant: $tenant, uploader: 'alice'));
+        }
+        $api = '/api/document-extract/v1/documents/';
+
+        foreach ([['acme', 2, 1, 3], ['beta', 4, 3, 1], ['acme', 2, 1, 3]] as [$tenant, $doc, $related, $foreign]) {
+            $answer = (string) $this->request('alice', $tenant, $api . self::docId($doc)->value . '/matches')->getContent();
+            self::assertStringContainsString(self::docId($related)->value, $answer, $tenant);
+            self::assertStringNotContainsString(self::docId($foreign)->value, $answer, $tenant);
+        }
+        self::assertSame(404, $this->request('alice', 'beta', $api . self::docId(2)->value . '/matches')->getStatusCode());
     }
 
     #[Test]

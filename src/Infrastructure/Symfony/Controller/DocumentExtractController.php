@@ -13,6 +13,7 @@ use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
 use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException as DomainAccessDenied;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\DocumentExtractKitException;
@@ -25,6 +26,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\MatchDecision;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentAction;
@@ -58,6 +60,7 @@ use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Form\FormError;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -72,6 +75,7 @@ use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_slice;
+use function array_values;
 use function ceil;
 use function count;
 use function fclose;
@@ -137,6 +141,7 @@ final readonly class DocumentExtractController
         private RemoteDialogResponder $dialog,
         private ?TranslatorInterface $translator = null,
         private ClockInterface $clock = new NativeClock(),
+        private ?ThreeWayMatcher $matcher = null,
     ) {
     }
 
@@ -392,6 +397,35 @@ final readonly class DocumentExtractController
             /** @var array<string, mixed> $data */
             $data = $form->getData();
             $this->review->reopen($tenant, $extraction->id, self::version($data), $actor);
+
+            return new Response('', Response::HTTP_SEE_OTHER, ['Location' => $this->url('show', ['id' => $extraction->id->value])]);
+        });
+    }
+
+    /**
+     * `POST <prefix>/{id}/matches/{related}/{decision}` (`confirm` or `reject`, 0.2.1): the reviewer's answer to a
+     * three-way match proposal, at the version of the document shown. Access `review` on the document and `view` on
+     * the other one (a document the actor may not see answers 404, like a foreign id).
+     */
+    public function match(Request $request, string $id, string $related, string $decision): Response
+    {
+        return $this->handle(function () use ($request, $id, $related, $decision): Response {
+            [$actor, $tenant] = $this->guard->enter(DocumentAction::Review);
+            $extraction       = $this->queries->get($tenant, self::id($id));
+            $this->guard->document($actor, $tenant, DocumentAction::Review, $extraction);
+            $other = $this->queries->get($tenant, self::id($related));
+            $this->guard->document($actor, $tenant, DocumentAction::View, $other);
+            if (!$this->matcher instanceof ThreeWayMatcher || !$this->matcher->enabled()) {
+                throw new ExtractionNotFoundException();
+            }
+            $form = $this->forms->createNamed('document_extract_decision', DecisionType::class);
+            $form->handleRequest($request);
+            if (!$form->isSubmitted() || !$form->isValid()) {
+                return $this->showPage($extraction, $actor, $tenant, null, Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            /** @var array<string, mixed> $data */
+            $data = $form->getData();
+            $this->matcher->decide($tenant, $extraction->id, self::version($data), $actor, $other->id, $decision === 'confirm' ? MatchDecision::Confirmed : MatchDecision::Rejected);
 
             return new Response('', Response::HTTP_SEE_OTHER, ['Location' => $this->url('show', ['id' => $extraction->id->value])]);
         });
@@ -688,6 +722,7 @@ final readonly class DocumentExtractController
         }
 
         $collections = $this->collections($extraction);
+        $matches     = $this->matches($extraction, $actor, $tenant);
         $inRows      = $collections === [] ? null : '/\A(?:' . implode('|', array_map(static fn (string $c): string => preg_quote($c, '/'), array_keys($collections))) . ')\.\d+(?:\.|\z)/';
         $rows        = [];
         foreach ($values as $path => $value) {
@@ -727,7 +762,54 @@ final readonly class DocumentExtractController
             'decisions'    => $decisions,
             'subjects'     => $subjects,
             'link_form'    => $linkForm,
+            'matches'      => $matches,
         ], $status);
+    }
+
+    /**
+     * The three-way match proposals of the review page (0.2.1): only those whose other document the viewer may see,
+     * each with its issues (from this document's point of view, each once) and, for a reviewer of a document pending
+     * review or approved, the confirm / reject forms at the version shown.
+     *
+     * @return list<array{id: string, type: string, url: string, decision: string, issues: list<string>, confirm: FormView|null, reject: FormView|null}>
+     */
+    private function matches(Extraction $extraction, ActorId $actor, TenantId $tenant): array
+    {
+        $canDecide = in_array($extraction->status, [ExtractionStatus::PendingReview, ExtractionStatus::Approved], true) && $this->guard->may($actor, $tenant, DocumentAction::Review, $extraction);
+        $out       = [];
+        foreach ($this->matcher?->matchesFor($tenant, $extraction) ?? [] as ['match' => $match, 'related' => $related]) {
+            if (!$this->guard->may($actor, $tenant, DocumentAction::View, $related)) {
+                continue;
+            }
+            $issues = [];
+            foreach ($match->issuesFor($extraction->id) as $issue) {
+                $text = $this->trans('document_extract.match.issue.' . $issue['code']);
+                if ($issue['line'] !== null) {
+                    $text .= ' — ' . $this->trans('document_extract.match.line', ['%line%' => (string) ($issue['line'] + 1)]);
+                }
+                if ($issue['related_line'] !== null) {
+                    $text .= ' — ' . $this->trans('document_extract.match.related_line', ['%line%' => (string) ($issue['related_line'] + 1)]);
+                }
+                $issues[$text] = $text;
+            }
+            $forms = [];
+            foreach (['confirm' => MatchDecision::Confirmed, 'reject' => MatchDecision::Rejected] as $name => $decision) {
+                $forms[$name] = $canDecide && $match->decision !== $decision
+                    ? $this->forms->createNamed('document_extract_decision', DecisionType::class, ['version' => (string) $extraction->version], ['action' => $this->url('match', ['id' => $extraction->id->value, 'related' => $related->id->value, 'decision' => $name])])->createView()
+                    : null;
+            }
+            $out[] = [
+                'id'       => $related->id->value,
+                'type'     => $this->trans('document_extract.type.' . $related->documentType),
+                'url'      => $this->url('show', ['id' => $related->id->value]),
+                'decision' => $match->decision->value,
+                'issues'   => array_values($issues),
+                'confirm'  => $forms['confirm'],
+                'reject'   => $forms['reject'],
+            ];
+        }
+
+        return $out;
     }
 
     /**

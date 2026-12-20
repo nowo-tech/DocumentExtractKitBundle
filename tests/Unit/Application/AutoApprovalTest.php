@@ -7,6 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Application;
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
 use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
+use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
@@ -16,12 +17,14 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Support\AutoApprovalTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Tests\Support\ConfigurableTenantPolicy;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeConfigProvider;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakeDocumentType;
 use Nowo\DocumentExtractKitBundle\Tests\Support\InMemoryExtractionStore;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingAuditSink;
 use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingEventDispatcher;
@@ -149,6 +152,22 @@ final class AutoApprovalTest extends TestCase
         self::assertNull(AutoApproval::readConfidence(Extractions::make(1, payload: ['total' => null], fieldConfidence: ['total' => 0.0])), 'nothing read');
         self::assertNull(AutoApproval::readConfidence(Extractions::make(1, payload: ['total' => '1'])), 'no field confidence');
         self::assertNull($this->auto()->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, version: 3, payload: $doc->payload, fieldConfidence: $doc->fieldConfidence, engine: 'norma43', confidence: 0.4)), 'a low document confidence alone does not refuse');
+    }
+
+    public function testEmptyMaterialFieldsCountAsZero(): void
+    {
+        $doc = Extractions::make(1, payload: ['total' => '10.00', 'number' => null, 'movements' => [['amount' => null, 'date' => '2026-01-01'], ['amount' => '1.00']]], fieldConfidence: ['total' => 1.0, 'number' => 0.0, 'movements.0.amount' => 0.0, 'movements.0.date' => 1.0, 'movements.1.amount' => 1.0, 'note' => 0.0]);
+
+        self::assertSame(1.0, AutoApproval::readConfidence($doc), 'optional fields left out');
+        self::assertSame(0.5, AutoApproval::readConfidence($doc, ['number', 'total', 'movements.*.amount', 'currency']), 'number, the first amount and the currency (no confidence, no value) count 0');
+        self::assertSame(0.6, AutoApproval::readConfidence($doc, ['number', 'total', 'movements.*.amount']));
+        self::assertSame(1.0, AutoApproval::readConfidence($doc, ['total', 'movements.*.date']), 'a wildcard path without confidence is not counted');
+
+        // Wired through the document type registry: a built-in type's material fields; a host type without any.
+        $types = new DocumentTypeRegistry([new BankStatementType(), new FakeDocumentType()]);
+        $auto  = new AutoApproval($this->policy, new Settings($this->config), $this->store, new SequentialIdGenerator(), $this->events, new Auditor($this->audit), new MockClock(Extractions::NOW), true, ['fake', 'bank_statement'], AutoApproval::DEFAULT_ENGINES, null, AutoApproval::DEFAULT_ACTOR, 72, $this->logger, $types);
+        self::assertSame('confidence', $auto->refusal(self::pending(type: 'bank_statement')), 'IBAN, currency and balances empty');
+        self::assertNull($auto->refusal(self::pending()), 'a host type without material fields');
     }
 
     public function testOneHostMatchPerPartyIsFine(): void
