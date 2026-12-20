@@ -29,6 +29,20 @@ final class PanMaskerTest extends TestCase
         yield 'two cards' => ['4111111111111111 and 5555555555554444', '************1111 and ************4444'];
         yield 'nineteen digits' => ['6011000000000000001', '***************0001'];
         yield 'thirteen digits' => ['4222222222222', '*********2222'];
+        yield 'PAN + expiry' => ['4111 1111 1111 1111 12/26', '**** **** **** 1111 12/26'];
+        yield 'compact PAN + expiry digits' => ['4111111111111111 0526', '************1111 0526'];
+        yield 'PAN + CVV' => ['Card 4111 1111 1111 1111 123', 'Card **** **** **** 1111 123'];
+        // The longest Luhn-valid window wins: when the card and its trailing group also pass (one time in ten), both
+        // are masked as one number and the last four shown are the window's.
+        yield 'PAN + CVV, longer window valid' => ['Card 5555 5555 5555 4444 737', 'Card **** **** **** ***4 737'];
+        yield 'PAN + amount' => ['4111111111111111 25.00 EUR', '************1111 25.00 EUR'];
+        yield 'PAN + date' => ['5555555555554444 20/11/2026', '************4444 20/11/2026'];
+        yield '4-4-4-4 with a trailing group' => ['4242 4242 4242 4242 0001', '**** **** **** 4242 0001'];
+        yield 'amex 4-6-5 + CVV' => ['3782 822463 10005 1234', '**** ****** *0005 1234'];
+        yield 'amex 4-6-5 + expiry, longer window valid' => ['3782 822463 10005 0927', '**** ****** ***** 0927'];
+        yield 'dashes + trailing group' => ['4111-1111-1111-1111 123', '****-****-****-1111 123'];
+        yield 'amount before the PAN' => ['12.50 4111 1111 1111 1111', '12.50 **** **** **** 1111'];
+        yield 'two compact cards in one chain' => ['4111111111111111 5555555555554444', '************1111 ************4444'];
         yield 'next to a spaced IBAN' => ['IBAN ES91 2100 0418 4502 0005 1332 card 4111111111111111', 'IBAN ES91 2100 0418 4502 0005 1332 card ************1111'];
     }
 
@@ -64,6 +78,18 @@ final class PanMaskerTest extends TestCase
         yield 'already masked' => ['**** **** **** 4242'];
         yield 'run followed by a hyphenated word' => ['4111111111111111-ABC'];
         yield 'few digits' => ['Total 12.50 EUR'];
+        // Digits next to other digits that are not cards (a window that is only part of its chain must start with 2-6).
+        yield 'Spanish account number 4-4-2-10' => ['2100 0418 45 0200051332'];
+        yield 'phone and postal code' => ['Tel 900 123 456 28001 Madrid'];
+        yield 'date digits then a reference' => ['2026 11 20 0418450200051332'];
+        yield 'reference starting with 0 before an expiry' => ['0000000000000000 12/26'];
+        yield 'reference starting with 7 before a CVV' => ['7000000000000006 123'];
+        yield 'spaced IBAN then digits' => ['ES91 2100 0418 4502 0005 1332 25'];
+        yield 'IBAN then a card-like amount' => ['DE89370400440532013000 4111'];
+        yield 'BIC and CUPS with digits after' => ['CAIXESBBXXX ES0021000000000001RK 2026'];
+        yield 'end-to-end id' => ['E2E-2026-4111111111111111'];
+        yield 'invoice number with a trailing group' => ['INV-4111111111111111 12'];
+        yield 'hyphen-joined id after digits' => ['2026-4111111111111111'];
     }
 
     #[Test]

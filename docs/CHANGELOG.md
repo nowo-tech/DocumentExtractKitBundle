@@ -98,7 +98,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   in the 10 locales. The OpenAPI contract describes their data (`TransferReceiptData`, `CardStatementData`,
   `UtilityBillData`).
 - **Card number masking** (Q-DX2-11): new `Domain\Support\PanMasker`. Every Luhn-valid run of 13 to 19 digits
-  (spaces or dashes allowed between digits) in any field of any document type keeps its last four digits only, before
+  (spaces or dashes allowed between digit groups, also when an expiry, CVV, amount or date follows) in any field of
+  any document type keeps its last four digits only, before
   the data is stored, logged, exported, put in the query rows or handed to the next engine. Valid IBANs, decimals,
   dates and identifiers such as `INV-…` are left alone. Corrections are masked too, and rows written before 0.2 are
   masked when read.

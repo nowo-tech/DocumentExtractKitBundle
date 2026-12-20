@@ -36,7 +36,23 @@ IBANs, e-mail addresses and, in bank statements, a person's movements.
 **Card numbers** are never stored (Q-DX2-11): every Luhn-valid run of 13 to 19 digits in any field of any document
 type keeps its last four digits only, before the payload, the query rows, exports, logs and the text handed to the next
 engine see it (`Domain\Support\PanMasker`; valid IBANs and other identifiers are left alone). Rows written by 0.1 are
-masked when read. The uploaded **source file** is kept as uploaded until the source purge: restrict who may view it.
+masked when read. A card number followed by an expiry date, a CVV, an amount or a date (`4111 1111 1111 1111 12/26`,
+`4111111111111111 0526`) is masked too: each chain of digit groups is scanned for the longest 13 to 19-digit window of
+whole groups that passes the Luhn check. When the card and the group after it pass together (one time in ten), both
+are masked as one number and the last four shown are not the card's.
+
+Deliberately **left unmasked** (they are not card numbers, or cannot be told from identifiers):
+
+- digits glued to a letter, `_`, `/`, `.`, `,` or a hyphen after a letter or digit: invoice numbers, references and
+  end-to-end ids such as `INV-4111…`, `REF_…`, `2026-4111…`, and the integer part of a decimal;
+- a window that is only part of a longer chain of digits and does not start with 2 to 6 (card industries of ISO/IEC
+  7812): account numbers, dates and references written next to other digits; an airline card (starting with 1)
+  written right next to other digits stays as it is;
+- card numbers written with other separators (dots, slashes, two spaces, line breaks inside the number) or as a
+  single run of more than 19 digits;
+- any part of a valid IBAN; BICs and CUPS hold letters and are never read as cards.
+
+The uploaded **source file** is kept as uploaded until the source purge: restrict who may view it.
 
 The **utility bill supply address** (usually the customer's home) is shown on the review page and in JSON results but
 left out of CSV exports unless `export.include_address` is on (Q-DX2-12).

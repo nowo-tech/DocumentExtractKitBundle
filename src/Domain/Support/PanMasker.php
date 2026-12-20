@@ -6,8 +6,11 @@ namespace Nowo\DocumentExtractKitBundle\Domain\Support;
 
 use Nowo\DocumentExtractKitBundle\Domain\Validation\IbanValidator;
 
+use function array_reverse;
+use function count;
 use function is_array;
 use function is_string;
+use function preg_match;
 use function preg_match_all;
 use function preg_replace;
 use function preg_replace_callback;
@@ -19,20 +22,34 @@ use function substr;
 use const PREG_OFFSET_CAPTURE;
 
 /**
- * Masks payment card numbers (PANs) in extracted text, in every document type (owner decision Q-DX2-11): every run of
- * 13 to 19 digits, optionally grouped by single spaces or hyphens, that passes the Luhn check keeps its last four
- * digits and has the others replaced by `*` (separators kept: `**** **** **** 4242`). Storing a full card number would
- * bring card-data duties; the last four are enough to tell cards apart.
+ * Masks payment card numbers (PANs) in extracted text, in every document type (owner decision Q-DX2-11).
  *
- * Not masked: a run touching a letter, a digit or an identifier character (`_`, `/`, `.`, a hyphen after a letter or
- * digit) on either side — invoice numbers, references and end-to-end ids such as `INV-…`, `ES00…AA`; a run that is the
- * integer part of a decimal (`….25`); a run longer than 19 digits; and any part of a valid IBAN, written compact or in
- * groups of four. Stateless.
+ * The text is read as chains of digit groups joined by a single space or hyphen (`4111 1111 1111 1111 12/26` is the
+ * chain `4111 1111 1111 1111 12`). In each chain, every window of whole groups holding 13 to 19 digits that passes the
+ * Luhn check is a card number: the longest one from each starting group keeps its last four digits and has the others
+ * replaced by `*` (separators kept: `**** **** **** 4242 12/26`). So a card number followed by an expiry date, a CVV,
+ * an amount or a date is masked too. Storing a full card number would bring card-data duties; the last four are
+ * enough to tell cards apart.
+ *
+ * A window starts at the first group of a chain, or at a later group after a space; it ends at the last group, or
+ * before a space. A window that is only part of its chain must also start with 2 to 6 (the card industries of
+ * ISO/IEC 7812), so account numbers, dates and references next to other digits are not taken for cards.
+ *
+ * Not masked: a chain glued to a letter or an identifier character (`_`, `/`, `.`, `,`, a hyphen after a letter or
+ * digit) on the side of the window — invoice numbers, references and end-to-end ids such as `INV-…`, `ES00…AA`; the
+ * integer part of a decimal (`….25`); a single group longer than 19 digits; and any part of a valid IBAN, written
+ * compact or in groups of four. Stateless.
  */
 final class PanMasker
 {
-    /** A digit run of 13–19 digits, single space / hyphen separators, not glued to an identifier. */
-    private const RUN = '/(?<![\p{L}\p{N}_\/.,])(?<![\p{L}\p{N}]-)(?<!\p{N} )\d(?:[ -]?\d){12,18}(?![ -]?\p{N})(?![\p{L}_\/])(?![.,]\p{N})(?!-\p{L})/u';
+    /** A chain of digit groups joined by single spaces or hyphens. */
+    private const CHAIN = '/\d+(?:[ -]\d+)*/';
+
+    /** What may not come right before a chain whose first group starts a window. */
+    private const GLUED_BEFORE = '/(?:[\p{L}\p{N}_\/.,]|[\p{L}\p{N}]-)$/u';
+
+    /** What may not come right after a chain whose last group ends a window. */
+    private const GLUED_AFTER = '/^(?:[\p{L}_\/]|[.,]\p{N}|-\p{L})/u';
 
     /** An IBAN candidate: country, check digits, then groups of up to four alphanumerics (compact or spaced). */
     private const IBAN = '/(?<![\p{L}\p{N}])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{1,4}){3,8}(?![\p{L}\p{N}])/u';
@@ -47,16 +64,10 @@ final class PanMasker
         }
         $protected = self::ibanSpans($text);
 
-        return (string) preg_replace_callback(self::RUN, static function (array $m) use ($protected): string {
-            [$run, $offset] = $m[0];
-            $end            = $offset + strlen($run);
-            foreach ($protected as [$from, $to]) {
-                if ($offset < $to && $end > $from) {
-                    return $run;
-                }
-            }
+        return (string) preg_replace_callback(self::CHAIN, static function (array $m) use ($text, $protected): string {
+            [$chain, $offset] = $m[0];
 
-            return self::luhn($run) ? self::mask($run) : $run;
+            return strlen($chain) < 13 ? $chain : self::chain($chain, $offset, $text, $protected);
         }, $text, -1, $count, PREG_OFFSET_CAPTURE);
     }
 
@@ -101,6 +112,93 @@ final class PanMasker
         }
 
         return $sum % 10 === 0;
+    }
+
+    /**
+     * One chain with its card numbers masked.
+     *
+     * @param list<array{int, int}> $protected byte ranges of valid IBANs in the text
+     */
+    private static function chain(string $chain, int $offset, string $text, array $protected): string
+    {
+        preg_match_all('/\d+/', $chain, $m, PREG_OFFSET_CAPTURE);
+        /** @var list<array{string, int}> $groups */
+        $groups = $m[0];
+        $last   = count($groups) - 1;
+        $start  = preg_match(self::GLUED_BEFORE, substr($text, 0, $offset)) !== 1;
+        $end    = preg_match(self::GLUED_AFTER, substr($text, $offset + strlen($chain))) !== 1;
+        /** @var int<0, max> $i */
+        $i = 0;
+        while ($i <= $last) {
+            $opens = $i === 0 ? $start : $chain[$groups[$i][1] - 1] === ' ';
+            $j     = $opens ? self::window($chain, $offset, $groups, $i, $end, $protected) : null;
+            if ($j === null) {
+                ++$i;
+                continue;
+            }
+            $from  = $groups[$i][1];
+            $to    = $groups[$j][1] + strlen($groups[$j][0]);
+            $chain = substr($chain, 0, $from) . self::mask(substr($chain, $from, $to - $from)) . substr($chain, $to);
+            $i     = $j + 1;
+        }
+
+        return $chain;
+    }
+
+    /**
+     * The last group of the longest card number starting at group `$i`, if any.
+     *
+     * @param list<array{string, int}> $groups
+     * @param int<0, max> $i
+     * @param list<array{int, int}> $protected
+     *
+     * @return int<0, max>|null
+     */
+    private static function window(string $chain, int $offset, array $groups, int $i, bool $endFree, array $protected): ?int
+    {
+        $last   = count($groups) - 1;
+        $digits = 0;
+        $ends   = [];
+        for ($j = $i; $j <= $last; ++$j) {
+            $digits += strlen($groups[$j][0]);
+            if ($digits > 19) {
+                break;
+            }
+            if ($digits >= 13 && ($j === $last ? $endFree : $chain[$groups[$j][1] + strlen($groups[$j][0])] === ' ')) {
+                $ends[] = $j;
+            }
+        }
+        $from = $groups[$i][1];
+        foreach (array_reverse($ends) as $j) {
+            $to     = $groups[$j][1] + strlen($groups[$j][0]);
+            $window = substr($chain, $from, $to - $from);
+            if (($i > 0 || $j < $last) && ($window[0] < '2' || $window[0] > '6')) {
+                continue;
+            }
+            if (self::overlaps($offset + $from, $offset + $to, $protected) || !self::luhn($window)) {
+                continue;
+            }
+
+            return $j;
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether a byte range touches a protected range.
+     *
+     * @param list<array{int, int}> $protected
+     */
+    private static function overlaps(int $from, int $to, array $protected): bool
+    {
+        foreach ($protected as [$a, $b]) {
+            if ($from < $b && $to > $a) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

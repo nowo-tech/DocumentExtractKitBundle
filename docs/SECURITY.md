@@ -259,7 +259,8 @@ memory cap. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` o
 Only approved data is exported, at most `export.max_documents` per export, streamed page by page. CSV cells starting
 with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are audited with their count and format.
 
-Card numbers never leave the bundle in full (Q-DX2-11): every Luhn-valid run of 13 to 19 digits keeps its last four
+Card numbers are masked (Q-DX2-11; the patterns deliberately left as they are are listed in
+[PRIVACY.md](PRIVACY.md#what-is-stored)): every Luhn-valid run of 13 to 19 digits keeps its last four
 digits in every document type before the payload, the query rows, exports, logs and the text chained to the next engine
 see it; corrections are masked the same way and rows of 0.1 are masked when read. The uploaded file itself is kept as
 uploaded until the source purge. The utility bill supply address is left out of CSV exports unless
