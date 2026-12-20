@@ -7,6 +7,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Corrections of lines, taxes and movements** (0.2.0 slice S1). Reviewers add, change, move and remove rows of the
+  lists a document type opens to editing: invoice and receipt `lines` and `taxes`, bank statement `movements`. New
+  `ReviewService::addRow()`, `editRow()` (values and, optionally, a new position in one versioned write) and
+  `removeRow()`, plus `ReviewService::collections()` (the editable lists of a type with their row fields and maximum).
+  Each change names the version the reviewer saw (`DOCX_003` on a newer one, so two reviewers never overwrite each
+  other), normalises and validates the whole payload again, keeps the field confidence with its row when rows shift
+  (changed or added fields get confidence 1), rewrites the `line` / `movement` query rows in the same write unit and is
+  audited as `correct` with counts only (`collection`, `rows_added`, `rows_removed`, `rows_changed`), never values.
+  Lists are capped (`Invoice::MAX_LINES`, new `Invoice::MAX_TAXES`, `BankStatement::MAX_MOVEMENTS`).
+- `AbstractDocumentType::editableCollections()`: `collection => max rows`, empty by default (additive; host types opt
+  in). The row fields are the `<collection>.*.<field>` paths of `editableFields()`. `DocumentTypeInterface` is unchanged.
+- **Event `DocumentCorrected`** after every correction (header fields or rows): ids, `fieldsChanged`, `collection`,
+  `rowsAdded`, `rowsRemoved`, `rowsChanged`; never values.
+- **Review page row tables and the row dialog** (REQ-UI-001 modals rule 8). Each editable list is a table of its own,
+  paged by `ui.per_page` (`?<collection>_page=`), so a long statement never renders thousands of rows. *Add a row*,
+  *Edit* and *Remove* are plain links to new pages (`GET/POST {prefix}/{id}/rows/{collection}/add`,
+  `/{index}/edit`, `/{index}/remove`; routes `nowo_document_extract_kit_row_add|row_edit|row_remove`) that open in one
+  deferred row dialog (UiKit remote form dialog, `X-Nowo-Dialog` fragment, `422` re-render, `204` + `X-Nowo-Redirect`).
+  Removing asks a confirm that names the row's values. Openers carry the version shown (`?version=`): a list that
+  changed since answers `409` `DOCX_003` instead of touching another row. Access `review`, tenant scoped (another
+  tenant's document, an unknown list or row answer `404`), CSRF `nowo_document_extract_kit`. New FormKit form
+  `RowType`, templates `row.html.twig`, `_row_fragment.html.twig`, `_row_summary.html.twig`; translations in the 10
+  locales. Demo: Playwright spec `rows.spec.ts`.
+
+### Changed
+
+- The review page's *Extracted fields* table no longer lists the rows of editable lists (they are in their own tables);
+  scalar corrections are unchanged.
+- `ReviewService::correct()` now dispatches `DocumentCorrected` after the commit.
+
 ## [0.1.1] - 2026-12-16
 
 ### Changed

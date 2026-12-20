@@ -43,6 +43,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/Receipt.php` | FR-TYPE-001 |
 | `Domain/Document/TaxLine.php` | FR-TYPE-001 |
 | `Domain/Event/DocumentApproved.php` | FR-EVT-001 |
+| `Domain/Event/DocumentCorrected.php` | FR-EVT-001, FR-REVIEW-001 |
 | `Domain/Event/DocumentErased.php` | FR-EVT-001 |
 | `Domain/Event/DocumentExtracted.php` | FR-EVT-001 |
 | `Domain/Event/DocumentRejected.php` | FR-EVT-001 |
@@ -176,6 +177,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Form/DecisionType.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Form/FormProfile.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Form/ReviewType.php` | FR-UI-001 |
+| `Infrastructure/Symfony/Form/RowType.php` | FR-UI-001, FR-REVIEW-001 |
 | `Infrastructure/Symfony/Form/UploadType.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Security/AllowAllAccessChecker.php` | FR-ACCESS-001 |
@@ -194,9 +196,12 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/translations/NowoDocumentExtractKitBundle.it.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.nl.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.pt.yaml` | FR-UI-001 |
+| `Resources/views/_row_fragment.html.twig` | FR-UI-001 |
+| `Resources/views/_row_summary.html.twig` | FR-UI-001 |
 | `Resources/views/_upload_fragment.html.twig` | FR-UI-001 |
 | `Resources/views/index.html.twig` | FR-UI-001 |
 | `Resources/views/message.html.twig` | FR-UI-001 |
+| `Resources/views/row.html.twig` | FR-UI-001 |
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 

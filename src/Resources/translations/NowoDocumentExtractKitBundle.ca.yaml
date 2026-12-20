@@ -176,6 +176,10 @@ document_extract:
       converter: No s'ha pogut convertir el fitxer.
       subject: Un registre vinculat no és vàlid o no es pot vincular.
       idempotency_key: La clau de reintent no és vàlida.
+  collection:
+    lines: 'Línies'
+    taxes: 'Impostos'
+    movements: 'Moviments'
   ui:
     index:
       title: Documents
@@ -241,6 +245,27 @@ document_extract:
       reject: Rebutjar
     export:
       json: Exportar %type% (JSON)
+    rows:
+      dialog: 'Fila'
+      add: 'Afegeix una fila'
+      add_title: 'Afegeix una fila a %collection%'
+      edit: 'Edita'
+      edit_title: 'Edita la fila %position% de %collection%'
+      remove: 'Treu'
+      remove_title: 'Treu la fila %position% de %collection%'
+      remove_intro: 'La fila es treu i el document es torna a comprovar. La podeu tornar a afegir abans d’aprovar.'
+      save: 'Desa la fila'
+      number: '#'
+      actions: 'Accions'
+      position: 'Posició'
+      position_help: 'Número de la fila a la llista. Deixeu-lo buit per mantenir la fila on és o per afegir-la al final.'
+      empty: 'No hi ha files.'
+      caption: '%collection% (pàgina %page% de %pages%)'
+      pager: 'Pàgines de %collection%'
+      page: 'Pàgina %page% de %pages%'
+      prev: 'Anterior'
+      next: 'Següent'
+      save_failed: 'No s’ha desat. Pot ser que el document hagi canviat des que vau obrir aquest formulari: torneu a carregar la pàgina i torneu-ho a provar.'
     message:
       title: No s'ha pogut completar l'acció
       what: Què ha passat

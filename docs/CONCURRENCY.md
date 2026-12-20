@@ -32,6 +32,7 @@
 | Claim (`queued` / due `deferred` → `processing`) | Conditional update on the version read, `attempts + 1`, `claimed_at = now` | Another worker claimed it: nothing happens (`process()` returns null) |
 | Outcome (`processing` → `pending_review` / `deferred` / `failed`) | Conditional update on the **claimed** version | The document was erased, or re-queued after its lease and claimed again: the late result is dropped |
 | Correct / approve / reject (`pending_review` only) | Conditional update on the version the reviewer saw | `DOCX_003` (409): reload and decide again |
+| Add / edit / remove a row (`pending_review` only, 0.2) | The row's position is checked at the version the reviewer saw (the opener's `?version=` and the posted version), then a conditional update on that version; the `line` / `movement` rows are rewritten in the same write unit | `DOCX_003` (409): reload; a shifted list never lets an edit land on another row |
 | Link / unlink a host record (any status until the data is purged) | Conditional update on the version the reviewer saw | `DOCX_003` (409): reload |
 | Maintenance: purge source / data, re-queue | Conditional update on the version just read | Skipped this round; the next run retries |
 | Erase actor / unlink subject | Conditional update on the version just read | Not counted; call again |

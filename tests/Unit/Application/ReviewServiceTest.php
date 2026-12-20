@@ -11,6 +11,7 @@ use Nowo\DocumentExtractKitBundle\Application\PartyMatcher;
 use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentCorrected;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\AccessDeniedException;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
@@ -109,7 +110,16 @@ final class ReviewServiceTest extends TestCase
         self::assertSame($next, $this->store->get(SequentialIdGenerator::id(1)));
         self::assertSame(['correct:allowed'], $this->audit->summary());
         self::assertSame(['fields' => ['total', 'vendor.name', 'lines.1.amount']], $this->audit->entries[0]->context);
-        self::assertSame([], $this->events->events);
+        self::assertCount(1, $this->events->events);
+        $event = $this->events->events[0];
+        self::assertInstanceOf(DocumentCorrected::class, $event);
+        self::assertMatchesRegularExpression(self::UUID_V7, $event->eventId);
+        self::assertSame(4, $event->extractionVersion);
+        self::assertSame('fake', $event->documentType);
+        self::assertSame('bob', $event->reviewer->value);
+        self::assertSame(3, $event->fieldsChanged);
+        self::assertNull($event->collection);
+        self::assertSame([0, 0, 0], [$event->rowsAdded, $event->rowsRemoved, $event->rowsChanged]);
     }
 
     public function testClearsAFieldWithNull(): void

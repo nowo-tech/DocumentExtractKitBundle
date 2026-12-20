@@ -129,6 +129,10 @@ document_extract:
       converter: The file could not be converted.
       subject: A linked record is not valid or may not be linked.
       idempotency_key: The retry key is not valid.
+  collection:
+    lines: 'Lines'
+    taxes: 'Taxes'
+    movements: 'Movements'
   ui:
     index:
       title: Documents
@@ -194,6 +198,27 @@ document_extract:
       reject: Reject
     export:
       json: 'Export %type% (JSON)'
+    rows:
+      dialog: 'Row'
+      add: 'Add a row'
+      add_title: 'Add a row to %collection%'
+      edit: 'Edit'
+      edit_title: 'Edit row %position% of %collection%'
+      remove: 'Remove'
+      remove_title: 'Remove row %position% of %collection%'
+      remove_intro: 'The row is removed and the document is checked again. You can add it back before approving.'
+      save: 'Save row'
+      number: '#'
+      actions: 'Actions'
+      position: 'Position'
+      position_help: 'Row number in the list. Leave it empty to keep the row where it is, or to add it at the end.'
+      empty: 'No rows.'
+      caption: '%collection% (page %page% of %pages%)'
+      pager: 'Pages of %collection%'
+      page: 'Page %page% of %pages%'
+      prev: 'Previous'
+      next: 'Next'
+      save_failed: 'Not saved. The document may have changed since you opened this form: reload the page and try again.'
     message:
       title: The action could not be completed
       what: What happened

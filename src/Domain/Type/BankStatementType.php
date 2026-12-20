@@ -217,6 +217,14 @@ final class BankStatementType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function editableCollections(): array
+    {
+        return ['movements' => BankStatement::MAX_MOVEMENTS];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): BankStatement
     {
         return BankStatement::fromArray($payload);

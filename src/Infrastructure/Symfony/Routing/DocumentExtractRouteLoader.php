@@ -26,23 +26,28 @@ final class DocumentExtractRouteLoader extends Loader
 
     /** name => [path suffix, controller method, HTTP methods]. */
     private const PAGES = [
-        'index'   => ['', 'index', ['GET']],
-        'upload'  => ['/upload', 'upload', ['GET', 'POST']],
-        'export'  => ['/export/{type}.{format}', 'export', ['GET']],
-        'show'    => ['/{id}', 'show', ['GET']],
-        'source'  => ['/{id}/source', 'source', ['GET']],
-        'correct' => ['/{id}/correct', 'correct', ['POST']],
-        'approve' => ['/{id}/approve', 'approve', ['POST']],
-        'reject'  => ['/{id}/reject', 'reject', ['POST']],
-        'link'    => ['/{id}/link', 'link', ['POST']],
-        'unlink'  => ['/{id}/unlink', 'unlink', ['POST']],
+        'index'      => ['', 'index', ['GET']],
+        'upload'     => ['/upload', 'upload', ['GET', 'POST']],
+        'export'     => ['/export/{type}.{format}', 'export', ['GET']],
+        'show'       => ['/{id}', 'show', ['GET']],
+        'source'     => ['/{id}/source', 'source', ['GET']],
+        'correct'    => ['/{id}/correct', 'correct', ['POST']],
+        'row_add'    => ['/{id}/rows/{collection}/add', 'addRow', ['GET', 'POST']],
+        'row_edit'   => ['/{id}/rows/{collection}/{index}/edit', 'editRow', ['GET', 'POST']],
+        'row_remove' => ['/{id}/rows/{collection}/{index}/remove', 'removeRow', ['GET', 'POST']],
+        'approve'    => ['/{id}/approve', 'approve', ['POST']],
+        'reject'     => ['/{id}/reject', 'reject', ['POST']],
+        'link'       => ['/{id}/link', 'link', ['POST']],
+        'unlink'     => ['/{id}/unlink', 'unlink', ['POST']],
     ];
 
     /** Placeholder patterns. */
     private const REQUIREMENTS = [
-        'id'     => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
-        'type'   => '[a-z][a-z0-9_]{0,31}',
-        'format' => '[a-z][a-z0-9_]{0,31}',
+        'id'         => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+        'type'       => '[a-z][a-z0-9_]{0,31}',
+        'format'     => '[a-z][a-z0-9_]{0,31}',
+        'collection' => '[a-z][a-z0-9_]{0,31}',
+        'index'      => '0|[1-9][0-9]{0,4}',
     ];
 
     /**

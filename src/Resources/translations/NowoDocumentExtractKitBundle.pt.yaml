@@ -176,6 +176,10 @@ document_extract:
       converter: Não foi possível converter o ficheiro.
       subject: Um registo associado não é válido ou não pode ser associado.
       idempotency_key: A chave de repetição não é válida.
+  collection:
+    lines: 'Linhas'
+    taxes: 'Impostos'
+    movements: 'Movimentos'
   ui:
     index:
       title: Documentos
@@ -241,6 +245,27 @@ document_extract:
       reject: Rejeitar
     export:
       json: Exportar %type% (JSON)
+    rows:
+      dialog: 'Linha'
+      add: 'Adicionar uma linha'
+      add_title: 'Adicionar uma linha a %collection%'
+      edit: 'Editar'
+      edit_title: 'Editar a linha %position% de %collection%'
+      remove: 'Remover'
+      remove_title: 'Remover a linha %position% de %collection%'
+      remove_intro: 'A linha é removida e o documento é verificado de novo. Pode voltar a adicioná-la antes de aprovar.'
+      save: 'Guardar linha'
+      number: '#'
+      actions: 'Ações'
+      position: 'Posição'
+      position_help: 'Número da linha na lista. Deixe vazio para manter a linha onde está ou para a adicionar no fim.'
+      empty: 'Sem linhas.'
+      caption: '%collection% (página %page% de %pages%)'
+      pager: 'Páginas de %collection%'
+      page: 'Página %page% de %pages%'
+      prev: 'Anterior'
+      next: 'Seguinte'
+      save_failed: 'Não guardado. O documento pode ter mudado desde que abriu este formulário: recarregue a página e tente de novo.'
     message:
       title: Não foi possível concluir a ação
       what: O que aconteceu

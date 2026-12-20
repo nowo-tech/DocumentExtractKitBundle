@@ -6,6 +6,7 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Domain\Event;
 
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentCorrected;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentExtracted;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\TestCase;
  * Domain events carry their payload unchanged.
  */
 #[CoversClass(DocumentApproved::class)]
+#[CoversClass(DocumentCorrected::class)]
 #[CoversClass(DocumentErased::class)]
 #[CoversClass(DocumentExtracted::class)]
 #[CoversClass(DocumentRejected::class)]
@@ -44,6 +46,20 @@ final class EventsTest extends TestCase
         self::assertSame('ev2', $r->eventId);
         self::assertSame(5, $r->extractionVersion);
         self::assertSame($at, $r->occurredAt);
+    }
+
+    public function testCorrected(): void
+    {
+        $at     = new DateTimeImmutable('2026-01-01');
+        $fields = new DocumentCorrected('ev3', $at, new DocumentId(self::ID), new TenantId('t'), 6, 'invoice', new ActorId('rev'), [], 2);
+        self::assertSame(2, $fields->fieldsChanged);
+        self::assertNull($fields->collection);
+        self::assertSame([0, 0, 0], [$fields->rowsAdded, $fields->rowsRemoved, $fields->rowsChanged]);
+        $rows = new DocumentCorrected('ev4', $at, new DocumentId(self::ID), new TenantId('t'), 7, 'bank_statement', new ActorId('rev'), [], 0, 'movements', 1, 2, 3);
+        self::assertSame('movements', $rows->collection);
+        self::assertSame([1, 2, 3], [$rows->rowsAdded, $rows->rowsRemoved, $rows->rowsChanged]);
+        self::assertSame(7, $rows->extractionVersion);
+        self::assertSame('rev', $rows->reviewer->value);
     }
 
     public function testErased(): void

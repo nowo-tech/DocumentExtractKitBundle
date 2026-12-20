@@ -96,6 +96,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Com
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\DecisionType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\ReviewType;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\RowType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\UploadType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\AllowAllAccessChecker;
@@ -612,7 +613,7 @@ final class ServiceDefinitions
             new Reference(RemoteDialogResponder::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
-        foreach ([UploadType::class, ReviewType::class, DecisionType::class] as $type) {
+        foreach ([UploadType::class, ReviewType::class, RowType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
         }
     }

@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtr
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use Nowo\DocumentExtractKitBundle\Tests\Integration\Ui\RowPagesTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\HttpFoundation\Request;
@@ -53,6 +54,24 @@ final class WorkerModeTest extends KernelTestCase
     }
 
     #[Test]
+    public function rowDialogsOnOneKernelKeepNeitherTenantNorDialogMode(): void
+    {
+        $this->boot(['ui' => ['enabled' => true], 'tenant' => ['resolver' => 'test.tenant_resolver']], ['ui' => true]);
+        $invoice = RowPagesTest::invoice();
+        $this->seed(1, type: 'invoice', payload: $invoice, tenant: 'acme', uploader: 'alice');
+        $this->seed(3, type: 'invoice', payload: $invoice, tenant: 'beta', uploader: 'bob');
+        $row = static fn (int $n): string => '/document-extract/' . self::docId($n)->value . '/rows/lines/1/edit';
+
+        $dialog = $this->request('alice', 'acme', $row(1), ['HTTP_X_NOWO_DIALOG' => '1']);
+        self::assertSame(200, $dialog->getStatusCode());
+        self::assertStringNotContainsString('<html', (string) $dialog->getContent());
+        self::assertSame(404, $this->request('bob', 'beta', $row(1))->getStatusCode(), 'another tenant never reaches the row');
+        $page = $this->request('bob', 'beta', $row(3));
+        self::assertSame(200, $page->getStatusCode());
+        self::assertStringContainsString('<html', (string) $page->getContent(), 'no dialog mode left over');
+    }
+
+    #[Test]
     public function memoryStaysFlatOverManyRequests(): void
     {
         // Production-like (no debug): the debug kernel keeps every request's logs and traces by design.
@@ -71,10 +90,12 @@ final class WorkerModeTest extends KernelTestCase
         self::assertLessThan(512 * 1024, memory_get_usage() - $before);
     }
 
-    private function request(?string $user, ?string $tenant, string $path): Response
+    /**
+     * @param array<string, string> $server extra server variables
+     */
+    private function request(?string $user, ?string $tenant, string $path, array $server = []): Response
     {
         self::assertNotNull($this->kernel);
-        $server = [];
         if ($user !== null) {
             $server += ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x'];
         }

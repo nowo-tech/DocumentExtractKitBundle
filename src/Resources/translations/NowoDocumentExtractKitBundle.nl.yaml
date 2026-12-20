@@ -176,6 +176,10 @@ document_extract:
       converter: Het bestand kon niet worden geconverteerd.
       subject: Een gekoppeld record is ongeldig of mag niet worden gekoppeld.
       idempotency_key: De herhaalsleutel is ongeldig.
+  collection:
+    lines: 'Regels'
+    taxes: 'Belastingen'
+    movements: 'Mutaties'
   ui:
     index:
       title: Documenten
@@ -241,6 +245,27 @@ document_extract:
       reject: Afwijzen
     export:
       json: '%type% exporteren (JSON)'
+    rows:
+      dialog: 'Regel'
+      add: 'Regel toevoegen'
+      add_title: 'Regel toevoegen aan %collection%'
+      edit: 'Bewerken'
+      edit_title: 'Regel %position% van %collection% bewerken'
+      remove: 'Verwijderen'
+      remove_title: 'Regel %position% van %collection% verwijderen'
+      remove_intro: 'De regel wordt verwijderd en het document wordt opnieuw gecontroleerd. U kunt hem vóór goedkeuring weer toevoegen.'
+      save: 'Regel opslaan'
+      number: '#'
+      actions: 'Acties'
+      position: 'Positie'
+      position_help: 'Nummer van de regel in de lijst. Laat leeg om de regel op zijn plaats te houden of om hem achteraan toe te voegen.'
+      empty: 'Geen regels.'
+      caption: '%collection% (pagina %page% van %pages%)'
+      pager: 'Pagina''s van %collection%'
+      page: 'Pagina %page% van %pages%'
+      prev: 'Vorige'
+      next: 'Volgende'
+      save_failed: 'Niet opgeslagen. Het document is mogelijk gewijzigd sinds u dit formulier opende: laad de pagina opnieuw en probeer het nog eens.'
     message:
       title: De actie kon niet worden voltooid
       what: Wat er gebeurde

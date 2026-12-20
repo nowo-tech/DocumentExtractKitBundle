@@ -176,6 +176,10 @@ document_extract:
       converter: Le fichier n'a pas pu être converti.
       subject: Un enregistrement lié n'est pas valide ou ne peut pas être lié.
       idempotency_key: La clé de nouvelle tentative n'est pas valide.
+  collection:
+    lines: 'Lignes'
+    taxes: 'Taxes'
+    movements: 'Mouvements'
   ui:
     index:
       title: Documents
@@ -241,6 +245,27 @@ document_extract:
       reject: Rejeter
     export:
       json: Exporter %type% (JSON)
+    rows:
+      dialog: 'Ligne'
+      add: 'Ajouter une ligne'
+      add_title: 'Ajouter une ligne à %collection%'
+      edit: 'Modifier'
+      edit_title: 'Modifier la ligne %position% de %collection%'
+      remove: 'Supprimer'
+      remove_title: 'Supprimer la ligne %position% de %collection%'
+      remove_intro: 'La ligne est supprimée et le document est vérifié à nouveau. Vous pouvez la rajouter avant d’approuver.'
+      save: 'Enregistrer la ligne'
+      number: '#'
+      actions: 'Actions'
+      position: 'Position'
+      position_help: 'Numéro de la ligne dans la liste. Laissez-le vide pour garder la ligne à sa place ou pour l’ajouter à la fin.'
+      empty: 'Aucune ligne.'
+      caption: '%collection% (page %page% sur %pages%)'
+      pager: 'Pages de %collection%'
+      page: 'Page %page% sur %pages%'
+      prev: 'Précédente'
+      next: 'Suivante'
+      save_failed: 'Non enregistré. Le document a peut-être changé depuis l’ouverture de ce formulaire : rechargez la page et réessayez.'
     message:
       title: L'action n'a pas pu être menée à bien
       what: Ce qui s'est passé

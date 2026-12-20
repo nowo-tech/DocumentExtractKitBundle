@@ -176,6 +176,10 @@ document_extract:
       converter: Non se puido converter o ficheiro.
       subject: Un rexistro vinculado non é válido ou non se pode vincular.
       idempotency_key: A chave de reintento non é válida.
+  collection:
+    lines: 'Liñas'
+    taxes: 'Impostos'
+    movements: 'Movementos'
   ui:
     index:
       title: Documentos
@@ -241,6 +245,27 @@ document_extract:
       reject: Rexeitar
     export:
       json: Exportar %type% (JSON)
+    rows:
+      dialog: 'Fila'
+      add: 'Engadir unha fila'
+      add_title: 'Engadir unha fila a %collection%'
+      edit: 'Editar'
+      edit_title: 'Editar a fila %position% de %collection%'
+      remove: 'Quitar'
+      remove_title: 'Quitar a fila %position% de %collection%'
+      remove_intro: 'A fila quítase e o documento compróbase de novo. Pode volver engadila antes de aprobar.'
+      save: 'Gardar fila'
+      number: '#'
+      actions: 'Accións'
+      position: 'Posición'
+      position_help: 'Número da fila na lista. Déixeo baleiro para manter a fila onde está ou para engadila ao final.'
+      empty: 'Non hai filas.'
+      caption: '%collection% (páxina %page% de %pages%)'
+      pager: 'Páxinas de %collection%'
+      page: 'Páxina %page% de %pages%'
+      prev: 'Anterior'
+      next: 'Seguinte'
+      save_failed: 'Non se gardou. Pode que o documento cambiase desde que abriu este formulario: recargue a páxina e ténteo de novo.'
     message:
       title: Non se puido completar a acción
       what: Que aconteceu

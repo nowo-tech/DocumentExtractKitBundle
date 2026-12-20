@@ -31,7 +31,7 @@ final class RouteLoaderTest extends TestCase
     {
         $routes = (new DocumentExtractRouteLoader('/docs/', 'test'))->load('.', 'nowo_document_extract_kit');
 
-        self::assertCount(10, $routes);
+        self::assertCount(13, $routes);
         $index = $routes->get('nowo_document_extract_kit_index');
         self::assertSame('/docs', $index?->getPath());
         self::assertSame(['GET'], $index->getMethods());
@@ -43,6 +43,13 @@ final class RouteLoaderTest extends TestCase
         self::assertSame(['type' => '[a-z][a-z0-9_]{0,31}', 'format' => '[a-z][a-z0-9_]{0,31}'], $export->getRequirements());
         self::assertSame(['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'], $routes->get('nowo_document_extract_kit_approve')?->getRequirements());
         self::assertSame(['POST'], $routes->get('nowo_document_extract_kit_unlink')?->getMethods());
+        $edit = $routes->get('nowo_document_extract_kit_row_edit');
+        self::assertSame('/docs/{id}/rows/{collection}/{index}/edit', $edit?->getPath());
+        self::assertSame(['GET', 'POST'], $edit->getMethods());
+        self::assertSame(DocumentExtractController::class . '::editRow', $edit->getDefault('_controller'));
+        self::assertSame(['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'collection' => '[a-z][a-z0-9_]{0,31}', 'index' => '0|[1-9][0-9]{0,4}'], $edit->getRequirements());
+        self::assertSame('/docs/{id}/rows/{collection}/add', $routes->get('nowo_document_extract_kit_row_add')?->getPath());
+        self::assertSame('/docs/{id}/rows/{collection}/{index}/remove', $routes->get('nowo_document_extract_kit_row_remove')?->getPath());
     }
 
     #[Test]

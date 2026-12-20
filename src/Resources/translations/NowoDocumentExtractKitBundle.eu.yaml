@@ -176,6 +176,10 @@ document_extract:
       converter: Ezin izan da fitxategia bihurtu.
       subject: Lotutako erregistro bat ez da baliozkoa edo ezin da lotu.
       idempotency_key: Berriro saiatzeko gakoa ez da baliozkoa.
+  collection:
+    lines: 'Lerroak'
+    taxes: 'Zergak'
+    movements: 'Mugimenduak'
   ui:
     index:
       title: Dokumentuak
@@ -241,6 +245,27 @@ document_extract:
       reject: Baztertu
     export:
       json: Esportatu %type% (JSON)
+    rows:
+      dialog: 'Errenkada'
+      add: 'Gehitu errenkada bat'
+      add_title: 'Gehitu errenkada bat hemen: %collection%'
+      edit: 'Editatu'
+      edit_title: 'Editatu %position%. errenkada (%collection%)'
+      remove: 'Kendu'
+      remove_title: 'Kendu %position%. errenkada (%collection%)'
+      remove_intro: 'Errenkada kendu eta dokumentua berriro egiaztatzen da. Onartu aurretik berriro gehi dezakezu.'
+      save: 'Gorde errenkada'
+      number: '#'
+      actions: 'Ekintzak'
+      position: 'Posizioa'
+      position_help: 'Errenkadaren zenbakia zerrendan. Utzi hutsik errenkada dagoen tokian uzteko edo amaieran gehitzeko.'
+      empty: 'Ez dago errenkadarik.'
+      caption: '%collection% (%page%/%pages% orria)'
+      pager: '%collection%: orriak'
+      page: '%page%/%pages% orria'
+      prev: 'Aurrekoa'
+      next: 'Hurrengoa'
+      save_failed: 'Ez da gorde. Baliteke dokumentua aldatu izana formulario hau ireki zenuenetik: kargatu berriro orria eta saiatu berriro.'
     message:
       title: Ekintza ezin izan da burutu
       what: Zer gertatu da

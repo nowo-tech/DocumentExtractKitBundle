@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 0.2.0](#to-020)
 - [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
@@ -11,6 +12,26 @@
   - [Scheduling and Messenger](#scheduling-and-messenger)
   - [Enabling remote engines safely](#enabling-remote-engines-safely)
   - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.2.0
+
+No configuration key and no schema change for the row corrections (the `line` and `movement` tables are rewritten with
+every version, as in 0.1). Check, if you extend the bundle or override its pages:
+
+- **Host document types** that extend `AbstractDocumentType` keep working: `editableCollections()` returns `[]`, so no
+  row list is editable. To open one, return `collection => max rows` and list the row fields as `<collection>.*.<field>`
+  in `editableFields()` (for example `['items' => 200]` and `items.*.amount`). Types that implement
+  `DocumentTypeInterface` directly have no row lists (the interface is unchanged).
+- **New event** `DocumentCorrected` after every correction (also header-only corrections through `correct()`). A
+  listener that treats unknown events as errors must accept it.
+- **Template overrides** of `@NowoDocumentExtractKitBundle/show.html.twig` must print the `row_tables` and the
+  `remote_form_dialog` shell for `row_dialog` (see the bundle's template), or rows are no longer shown: the
+  *Extracted fields* table now leaves out the rows of editable lists.
+- **Routes**: three new routes under the prefix (`/{id}/rows/{collection}/add`, `/{id}/rows/{collection}/{index}/edit`,
+  `/{id}/rows/{collection}/{index}/remove`, `GET` and `POST`); a firewall or `access_control` rule on the prefix covers
+  them. They vary on `X-Nowo-Dialog` like the upload page.
+- **Audit**: row corrections are `correct` entries with the context `collection`, `rows_added`, `rows_removed`,
+  `rows_changed` (header corrections keep `fields`).
 
 ## To 0.1.1
 

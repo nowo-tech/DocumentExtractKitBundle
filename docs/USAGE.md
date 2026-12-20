@@ -10,6 +10,7 @@
 - [Processing](#processing)
   - [Messenger retries, failure transport and idempotency](#messenger-retries-failure-transport-and-idempotency)
 - [Reviewing from PHP](#reviewing-from-php)
+  - [Rows of lines, taxes and movements (0.2)](#rows-of-lines-taxes-and-movements-02)
 - [Reading approved documents](#reading-approved-documents)
 - [Events](#events)
   - [Usage events and deduplication](#usage-events-and-deduplication)
@@ -28,6 +29,7 @@
 - [Validation issues](#validation-issues)
 - [Errors](#errors)
 - [Review pages](#review-pages)
+  - [Rows in a deferred modal (0.2)](#rows-in-a-deferred-modal-02)
   - [Upload in a deferred modal (0.1.1)](#upload-in-a-deferred-modal-011)
 
 ## Concepts
@@ -229,9 +231,37 @@ $doc = $review->linkSubject($tenant, $id, $doc->version, $actor, new SubjectRef(
 $doc = $review->approve($tenant, $id, $doc->version, $actor);      // or reject()
 ```
 
-Corrections are `field path => string|null` over the type's `editableFields()` (scalar fields; lines and movements are
-changed by re-extraction). Corrected fields get confidence 1, the payload is normalised and validated again and the
-parties are matched again. Approving or rejecting fixes the retention dates of the source file and the data.
+Corrections are `field path => string|null` over the type's `editableFields()` (`lines.3.amount` changes a field of an
+existing row). Corrected fields get confidence 1, the payload is normalised and validated again and the parties are
+matched again. Approving or rejecting fixes the retention dates of the source file and the data.
+
+### Rows of lines, taxes and movements (0.2)
+
+The lists a type opens to editing (`AbstractDocumentType::editableCollections()`: invoice and receipt `lines` and
+`taxes`, bank statement `movements`) take rows added, changed, moved and removed. A row is addressed by its 0-based
+position, which only means something at the version the reviewer saw:
+
+```php
+$lists = $review->collections($type); // ['lines' => ['max' => 500, 'fields' => ['description', 'quantity', …]], …]
+
+$doc = $review->addRow($tenant, $id, $version, $actor, 'lines', ['description' => 'Delivery', 'amount' => '5.00']);        // at the end
+$doc = $review->addRow($tenant, $id, $doc->version, $actor, 'taxes', ['rate' => '21', 'base' => '10.00', 'amount' => '2.10'], 0); // first
+$doc = $review->editRow($tenant, $id, $doc->version, $actor, 'lines', 1, ['amount' => '5.50'], 0);   // change and move to the top
+$doc = $review->removeRow($tenant, $id, $doc->version, $actor, 'movements', 41);
+```
+
+- Values are `row field => string|null` over the row fields (the `<collection>.*.<field>` paths of `editableFields()`),
+  at most 500 bytes each; fields left out of `editRow()` keep their value. Anything else throws
+  `InvalidReviewDataException` (`DOCX_004`) naming the list or the refused `<collection>.*.<field>` paths: an unknown or
+  closed list, a missing row, a position outside the list, an empty new row, a full list (`Invoice::MAX_LINES`,
+  `Invoice::MAX_TAXES`, `BankStatement::MAX_MOVEMENTS`).
+- A newer version throws `StaleExtractionException` (`DOCX_003`), so two reviewers never overwrite each other's rows;
+  only extractions pending review change.
+- The whole payload is normalised and validated again (sums, balances, continuity…); the field confidence follows its
+  row when rows shift, and changed or added fields get confidence 1. The `line` / `movement` query rows are rewritten in
+  the same write unit. An `editRow()` that changes nothing writes nothing.
+- Each change is audited as `correct` with `collection`, `rows_added`, `rows_removed`, `rows_changed` (never values)
+  and dispatches `DocumentCorrected` after the commit.
 
 ## Reading approved documents
 
@@ -262,6 +292,7 @@ never document content or names.
 | `DocumentExtracted` | After each processing run | `status` (`pending_review`, `deferred`, `failed`), `engine`, `confidence`, `errorCount`, `reason`, `retryAfter`, `subjects`, `extractionVersion` |
 | `DocumentApproved` | A reviewer approved | `reviewer`, `subjects`, `extractionVersion` |
 | `DocumentRejected` | A reviewer rejected | `reviewer`, `subjects`, `extractionVersion` |
+| `DocumentCorrected` | A reviewer corrected fields or rows (0.2) | `reviewer`, `fieldsChanged`, `collection`, `rowsAdded`, `rowsRemoved`, `rowsChanged`, `extractionVersion` |
 | `DocumentErased` | An extraction was deleted | `reason` (`document`, `subject`, `tenant`), `subjects` |
 | `ExtractionUsageRecorded` | After **every** engine call | see below |
 
@@ -820,9 +851,33 @@ The pages live under `ui.path_prefix` (default `/document-extract`); see
 | Review | `GET {prefix}/{id}` | `view` |
 | Source preview / download | `GET {prefix}/{id}/source` | `view` |
 | Correct | `POST {prefix}/{id}/correct` | `review` |
+| Add / edit / remove a row (a full page, or the fragment of the row dialog; `?version=` the version shown) | `GET/POST {prefix}/{id}/rows/{collection}/add`, `/{index}/edit`, `/{index}/remove` | `review` |
 | Approve / reject | `POST {prefix}/{id}/approve`, `/reject` | `approve` |
 | Link / unlink a record | `POST {prefix}/{id}/link`, `/unlink` | `link` |
 | Export | `GET {prefix}/export/{type}.{format}` (`?table=`) | `export` |
+
+### Rows in a deferred modal (0.2)
+
+On the review page each editable list (`lines`, `taxes`, `movements`) is a table of its own, below the extracted fields,
+paged by `ui.per_page` (`?lines_page=`, `?movements_page=`…), so a statement with thousands of movements renders one
+page. For a reviewer of a document pending review:
+
+- **Add a row**, **Edit** and **Remove** are plain links to `{prefix}/{id}/rows/{collection}/add`,
+  `/{index}/edit` and `/{index}/remove` (the no-JavaScript path and the deep link) that open the small form in one
+  deferred row dialog (`#document-extract-row-dialog`, `data-testid="document-extract-row-dialog"`), like the upload
+  dialog: `X-Nowo-Dialog: 1` answers the fragment (`_row_fragment.html.twig`), anything else the full page
+  (`row.html.twig`); both vary on the header.
+- The row form (`RowType`, `document_extract_row[field_<name>]`) has one field per row field and an optional
+  **Position** (1-based; empty keeps the row in place, or adds it at the end). Remove asks a confirm that shows the row's
+  values (`document_extract_row_remove`, the version only).
+- Every opener carries the version shown (`?version=`) and the form posts it back: when the document changed since (a
+  row added or removed by someone else shifts the positions), the page answers `409` `DOCX_003` and nothing is written;
+  inside the dialog the save-failed message tells the reviewer to reload.
+- A refused row (validation, a value over 500 characters, a position outside the list, an empty new row, a full list,
+  CSRF) answers `422` with the form again; a saved row answers `204` + `X-Nowo-Redirect` back to the review page, on the
+  table page of the row (`303` on the full page).
+- Access `review` as for corrections; another tenant's document, a list the type does not open or a row that does not
+  exist answer `404`. Viewers without `review` see the tables without openers and no dialog.
 
 ### Upload in a deferred modal (0.1.1)
 

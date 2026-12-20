@@ -21,6 +21,9 @@ final readonly class Invoice
     /** Most lines kept. */
     public const MAX_LINES = 500;
 
+    /** Most tax rows kept. */
+    public const MAX_TAXES = 20;
+
     /** @var list<InvoiceLine> */
     public array $lines;
 
@@ -67,7 +70,7 @@ final readonly class Invoice
     public static function fromArray(array $data): self
     {
         $lines = is_array($data['lines'] ?? null) ? array_slice(array_values($data['lines']), 0, self::MAX_LINES) : [];
-        $taxes = is_array($data['taxes'] ?? null) ? array_slice(array_values($data['taxes']), 0, 20) : [];
+        $taxes = is_array($data['taxes'] ?? null) ? array_slice(array_values($data['taxes']), 0, self::MAX_TAXES) : [];
 
         return new self(
             ($data['kind'] ?? null) === 'credit_note' ? 'credit_note' : 'invoice',

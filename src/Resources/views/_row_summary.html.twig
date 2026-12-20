@@ -1,0 +1,9 @@
+{#- The values of the row a reviewer is about to remove (so the confirm names the row, not only its number). Variables:
+    summary (list of label / value), bundle. -#}
+{% if summary is not empty %}
+    <dl class="{{ nowo_ui_class('detail_list', bundle) }}" data-testid="document-extract-row-summary">
+        {% for item in summary %}
+            <div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+        {% endfor %}
+    </dl>
+{% endif %}

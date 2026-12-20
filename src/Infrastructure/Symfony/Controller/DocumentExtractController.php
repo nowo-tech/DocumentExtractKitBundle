@@ -35,6 +35,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Validation\Severity;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\DecisionType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\FormProfile;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\ReviewType;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\RowType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\UploadType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
@@ -66,18 +67,26 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Environment;
 
 use function array_key_exists;
+use function array_keys;
 use function array_map;
+use function array_slice;
 use function ceil;
+use function count;
 use function fclose;
 use function fopen;
 use function fpassthru;
 use function implode;
 use function in_array;
+use function intdiv;
 use function is_array;
 use function is_numeric;
 use function is_scalar;
 use function is_string;
+use function max;
+use function min;
 use function number_format;
+use function preg_match;
+use function preg_quote;
 use function str_replace;
 use function str_starts_with;
 use function trim;
@@ -98,10 +107,13 @@ use function trim;
  */
 final readonly class DocumentExtractController
 {
-    /** Media types previewed inline; anything else is a download. */
     /** Id of the deferred upload dialog of the list page. */
     public const UPLOAD_DIALOG = 'document-extract-upload-dialog';
 
+    /** Id of the deferred row dialog of the review page (add, edit and remove a line, tax or movement). */
+    public const ROW_DIALOG = 'document-extract-row-dialog';
+
+    /** Media types previewed inline; anything else is a download. */
     public const INLINE = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
     /**
@@ -243,12 +255,12 @@ final readonly class DocumentExtractController
      */
     public function show(Request $request, string $id): Response
     {
-        return $this->handle(function () use ($id): Response {
+        return $this->handle(function () use ($request, $id): Response {
             [$actor, $tenant] = $this->guard->enter(DocumentAction::View);
             $extraction       = $this->queries->get($tenant, self::id($id));
             $this->guard->document($actor, $tenant, DocumentAction::View, $extraction);
 
-            return $this->showPage($extraction, $actor, $tenant);
+            return $this->showPage($extraction, $actor, $tenant, request: $request);
         });
     }
 
@@ -321,6 +333,30 @@ final readonly class DocumentExtractController
     }
 
     /**
+     * `GET|POST <prefix>/{id}/rows/{collection}/add`: add a row to a list (a full page, or the fragment of the row dialog).
+     */
+    public function addRow(Request $request, string $id, string $collection): Response
+    {
+        return $this->row($request, $id, $collection, null, false);
+    }
+
+    /**
+     * `GET|POST <prefix>/{id}/rows/{collection}/{index}/edit`: change (and move) a row (page or dialog fragment).
+     */
+    public function editRow(Request $request, string $id, string $collection, string $index): Response
+    {
+        return $this->row($request, $id, $collection, $index, false);
+    }
+
+    /**
+     * `GET|POST <prefix>/{id}/rows/{collection}/{index}/remove`: confirm and remove a row (page or dialog fragment).
+     */
+    public function removeRow(Request $request, string $id, string $collection, string $index): Response
+    {
+        return $this->row($request, $id, $collection, $index, true);
+    }
+
+    /**
      * `POST <prefix>/{id}/approve`.
      */
     public function approve(Request $request, string $id): Response
@@ -387,6 +423,89 @@ final readonly class DocumentExtractController
     }
 
     /**
+     * Add, edit or remove a row. The row is addressed by its position at the version the reviewer saw: the opener link
+     * carries that version (`?version=`) and the form posts it back, so a list that changed since answers 409
+     * `DOCX_003` instead of touching another row. A list or row the document does not have answers 404.
+     */
+    private function row(Request $request, string $id, string $collection, ?string $index, bool $remove): Response
+    {
+        return $this->handle(function () use ($request, $id, $collection, $index, $remove): Response {
+            [$actor, $tenant] = $this->guard->enter(DocumentAction::Review);
+            $extraction       = $this->queries->get($tenant, self::id($id));
+            $this->guard->document($actor, $tenant, DocumentAction::Review, $extraction);
+            // The version first: on a list that changed since, a position may name another row or none.
+            $seen = $request->query->get('version');
+            if (!$extraction->status->isReviewable() || ($seen !== null && $seen !== (string) $extraction->version)) {
+                throw new StaleExtractionException();
+            }
+            $spec = $this->collections($extraction)[$collection] ?? throw new ExtractionNotFoundException();
+            $rows = self::rowsOf($extraction, $collection);
+            $at   = $index === null ? null : (int) $index;
+            if ($at !== null && !array_key_exists($at, $rows)) {
+                throw new ExtractionNotFoundException();
+            }
+            $params  = ['id' => $extraction->id->value, 'collection' => $collection] + ($at === null ? [] : ['index' => (string) $at]);
+            $route   = $remove ? 'row_remove' : ($at === null ? 'row_add' : 'row_edit');
+            $options = ['action' => $this->url($route, $params, ['version' => (string) $extraction->version])];
+            $initial = ['version' => (string) $extraction->version];
+            $row     = $at === null ? [] : (is_array($rows[$at]) ? $rows[$at] : []);
+            foreach ($spec['fields'] as $field) {
+                $initial[RowType::fieldName($field)] = self::cellOf($row, $field);
+            }
+            $form = $remove
+                ? $this->forms->createNamed('document_extract_row_remove', DecisionType::class, ['version' => (string) $extraction->version], $options)
+                : $this->forms->create(RowType::class, $initial, $options + ['fields' => $spec['fields'], 'label_prefix' => self::rowLabelPrefix($extraction, $collection), 'positions' => count($rows) + ($at === null ? 1 : 0)]);
+            $form->handleRequest($request);
+            if ($form->isSubmitted() && $form->isValid()) {
+                /** @var array<string, mixed> $data */
+                $data   = $form->getData();
+                $values = [];
+                foreach ($spec['fields'] as $field) {
+                    $values[$field] = self::nullableString($data[RowType::fieldName($field)] ?? null);
+                }
+                $position = is_numeric($data['position'] ?? null) ? (int) $data['position'] - 1 : null;
+                try {
+                    if ($remove) {
+                        // @igor-ignore - ReviewService::removeRow() writes the next version through the stateless store; nothing is kept in memory.
+                        $this->review->removeRow($tenant, $extraction->id, self::version($data), $actor, $collection, (int) $at);
+                    } elseif ($at === null) {
+                        // @igor-ignore - ReviewService::addRow() writes the next version through the stateless store; nothing is kept in memory.
+                        $this->review->addRow($tenant, $extraction->id, self::version($data), $actor, $collection, $values, $position);
+                    } else {
+                        $this->review->editRow($tenant, $extraction->id, self::version($data), $actor, $collection, $at, $values, $position);
+                    }
+                    $landing = $position ?? $at ?? count($rows);
+
+                    // 303 for the full page, 204 + X-Nowo-Redirect inside the dialog (back to the review page, on the row's page).
+                    return $this->dialog->redirect($this->url('show', ['id' => $extraction->id->value], [$collection . '_page' => intdiv(max(0, $landing), $this->options->perPage) + 1]), request: $request);
+                } catch (InvalidReviewDataException $e) {
+                    $form->addError(new FormError($this->trans($e->messageKey())));
+                }
+            }
+            $what    = $this->trans('document_extract.collection.' . $collection);
+            $title   = $remove ? 'document_extract.ui.rows.remove_title' : ($at === null ? 'document_extract.ui.rows.add_title' : 'document_extract.ui.rows.edit_title');
+            $summary = [];
+            if ($remove) {
+                foreach ($spec['fields'] as $field) {
+                    $summary[] = ['label' => $this->trans(self::rowLabelPrefix($extraction, $collection) . $field), 'value' => self::cellOf($row, $field) ?? '—'];
+                }
+            }
+            $page = new FormPage(
+                $this->header($this->label($title, ['%collection%' => $what, '%position%' => (string) ((int) $at + 1)]), $remove ? 'document_extract.ui.rows.remove_intro' : null, [], [new Crumb($this->label('document_extract.ui.index.title'), $this->url('index')), new Crumb($this->label('document_extract.ui.show.crumb'), $this->url('show', ['id' => $extraction->id->value])), new Crumb($this->label($title, ['%collection%' => $what, '%position%' => (string) ((int) $at + 1)]))]),
+                $form->createView(),
+                $this->label($remove ? 'document_extract.ui.rows.remove' : 'document_extract.ui.rows.save'),
+                $this->url('show', ['id' => $extraction->id->value]),
+                bundle: FormProfile::DOMAIN,
+                layout: $this->options->layout,
+                attributes: ['data-testid' => 'document-extract-row-form', 'data-collection' => $collection, 'data-mode' => $remove ? 'remove' : ($at === null ? 'add' : 'edit')],
+            );
+            $template = $this->dialog->template('@NowoDocumentExtractKitBundle/row.html.twig', '@NowoDocumentExtractKitBundle/_row_fragment.html.twig', $request);
+
+            return $this->dialog->fragment($this->render($template, ['page' => $page, 'summary' => $summary, 'danger' => $remove], $form->isSubmitted() ? Response::HTTP_UNPROCESSABLE_ENTITY : Response::HTTP_OK));
+        });
+    }
+
+    /**
      * Link or unlink.
      */
     private function relink(Request $request, string $id, bool $link): Response
@@ -450,8 +569,9 @@ final readonly class DocumentExtractController
      * The review page of an extraction.
      *
      * @param FormInterface<mixed>|null $reviewForm a submitted form with errors, or null for a fresh one
+     * @param Request|null $request the page request (`?<collection>_page=` of the row tables), null for page 1
      */
-    private function showPage(Extraction $extraction, ActorId $actor, TenantId $tenant, ?FormInterface $reviewForm = null, int $status = Response::HTTP_OK): Response
+    private function showPage(Extraction $extraction, ActorId $actor, TenantId $tenant, ?FormInterface $reviewForm = null, int $status = Response::HTTP_OK, ?Request $request = null): Response
     {
         $canReview = $extraction->status->isReviewable() && $this->guard->may($actor, $tenant, DocumentAction::Review, $extraction);
         $canDecide = $extraction->status->isReviewable() && $this->guard->may($actor, $tenant, DocumentAction::Approve, $extraction);
@@ -528,9 +648,18 @@ final readonly class DocumentExtractController
             }
         }
 
-        $rows = [];
+        $collections = $this->collections($extraction);
+        $inRows      = $collections === [] ? null : '/\A(?:' . implode('|', array_map(static fn (string $c): string => preg_quote($c, '/'), array_keys($collections))) . ')\.\d+(?:\.|\z)/';
+        $rows        = [];
         foreach ($values as $path => $value) {
+            if ($inRows !== null && preg_match($inRows, $path) === 1) {
+                continue;
+            }
             $rows[] = ['path' => $path, 'label' => $this->trans('document_extract.field.' . $extraction->documentType . '.' . self::generic($path)), 'value' => $value, 'confidence' => $extraction->fieldConfidence[$path] ?? null];
+        }
+        $tables = [];
+        foreach ($collections as $collection => $spec) {
+            $tables[] = $this->rowTable($extraction, $collection, $spec, $canReview, $request);
         }
         $page = new ShowPage(
             $this->header(
@@ -553,6 +682,8 @@ final readonly class DocumentExtractController
             'preview'      => $extraction->isSourcePurged() ? null : $this->url('source', ['id' => $extraction->id->value]),
             'preview_kind' => str_starts_with($extraction->source->mediaType, 'image/') ? 'image' : ($extraction->source->mediaType === 'application/pdf' ? 'pdf' : 'download'),
             'review_form'  => $review,
+            'row_tables'   => $tables,
+            'row_dialog'   => $canReview && $tables !== [] ? self::ROW_DIALOG : null,
             'decisions'    => $decisions,
             'subjects'     => $subjects,
             'link_form'    => $linkForm,
@@ -623,6 +754,112 @@ final readonly class DocumentExtractController
         }
 
         return $out;
+    }
+
+    /**
+     * One page of the rows of a list for the review page: the columns, the visible rows with their cells and, for a
+     * reviewer, the add / edit / remove openers of the row dialog (plain links carrying the version shown).
+     *
+     * @param array{max: int, fields: list<string>} $spec
+     *
+     * @return array<string, mixed>
+     */
+    private function rowTable(Extraction $extraction, string $collection, array $spec, bool $canReview, ?Request $request): array
+    {
+        $all     = self::rowsOf($extraction, $collection);
+        $perPage = $this->options->perPage;
+        $pages   = max(1, (int) ceil(count($all) / $perPage));
+        $page    = min($pages, max(1, $request?->query->getInt($collection . '_page', 1) ?? 1));
+        $prefix  = self::rowLabelPrefix($extraction, $collection);
+        $what    = $this->trans('document_extract.collection.' . $collection);
+        $version = ['version' => (string) $extraction->version];
+        $base    = ['id' => $extraction->id->value, 'collection' => $collection];
+        $rows    = [];
+        foreach (array_slice($all, ($page - 1) * $perPage, $perPage, true) as $index => $row) {
+            $row   = is_array($row) ? $row : [];
+            $cells = [];
+            foreach ($spec['fields'] as $field) {
+                $path    = $collection . '.' . $index . '.' . $field;
+                $cells[] = ['path' => $path, 'value' => self::cellOf($row, $field), 'confidence' => $extraction->fieldConfidence[$path] ?? null];
+            }
+            $params = ['%collection%' => $what, '%position%' => (string) ($index + 1)];
+            $rows[] = [
+                'index'  => $index,
+                'cells'  => $cells,
+                'edit'   => $canReview ? $this->rowOpener($this->url('row_edit', $base + ['index' => (string) $index], $version), $this->trans('document_extract.ui.rows.edit_title', $params)) : null,
+                'remove' => $canReview ? $this->rowOpener($this->url('row_remove', $base + ['index' => (string) $index], $version), $this->trans('document_extract.ui.rows.remove_title', $params)) : null,
+            ];
+        }
+        $add     = $canReview && count($all) < $spec['max'] ? $this->rowOpener($this->url('row_add', $base, $version), $this->trans('document_extract.ui.rows.add_title', ['%collection%' => $what])) : null;
+        $pageUrl = fn (int $n): string => $this->url('show', ['id' => $extraction->id->value], [$collection . '_page' => $n]) . '#document-extract-rows-' . $collection;
+
+        return [
+            'name'      => $collection,
+            'title'     => $what,
+            'columns'   => array_map(fn (string $field): string => $this->trans($prefix . $field), $spec['fields']),
+            'rows'      => $rows,
+            'total'     => count($all),
+            'add'       => $add,
+            'page'      => $page,
+            'pages'     => $pages,
+            'prev_href' => $page > 1 ? $pageUrl($page - 1) : null,
+            'next_href' => $page < $pages ? $pageUrl($page + 1) : null,
+        ];
+    }
+
+    /**
+     * A row dialog opener (REQ-UI-001 modals rule 8): a plain link (the no-JavaScript path and deep link) with the
+     * attributes that open it in the deferred row dialog.
+     *
+     * @return array{href: string, attrs: array<string, bool|string>}
+     */
+    private function rowOpener(string $href, string $title): array
+    {
+        return ['href' => $href, 'attrs' => ThemeExtension::remoteFormOpener(self::ROW_DIALOG, $title, false, $href)];
+    }
+
+    /**
+     * The editable row lists of the extraction's type (see {@see ReviewService::collections()}).
+     *
+     * @return array<string, array{max: int, fields: list<string>}>
+     */
+    private function collections(Extraction $extraction): array
+    {
+        $type = $this->queries->type($extraction->documentType);
+
+        return $type instanceof DocumentTypeInterface ? $this->review->collections($type) : [];
+    }
+
+    /**
+     * The rows of a list of the payload (or none).
+     *
+     * @return list<mixed>
+     */
+    private static function rowsOf(Extraction $extraction, string $collection): array
+    {
+        $rows = $extraction->payload[$collection] ?? null;
+
+        return is_array($rows) ? array_values($rows) : [];
+    }
+
+    /**
+     * A row value as a string, or null.
+     *
+     * @param array<array-key, mixed> $row
+     */
+    private static function cellOf(array $row, string $field): ?string
+    {
+        $value = $row[$field] ?? null;
+
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    /**
+     * Translation key prefix of the fields of a row (`document_extract.field.invoice.lines.*.`).
+     */
+    private static function rowLabelPrefix(Extraction $extraction, string $collection): string
+    {
+        return 'document_extract.field.' . $extraction->documentType . '.' . $collection . '.*.';
     }
 
     /**

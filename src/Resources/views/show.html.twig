@@ -3,7 +3,12 @@
   the field confidence, the lines / movements, the corrections form and the approve / reject buttons.
   Variables: page (View\ShowPage), extraction, issues, fields, preview (URL or null), preview_kind (pdf|image|download),
   review_form (FormView or null), decisions (approve / reject FormViews), subjects (label + unlink FormView or null),
-  link_form (FormView or null).
+  link_form (FormView or null), row_tables (one page of each editable row list: name, title, columns, rows with cells
+  and the edit / remove openers, add opener, pager), row_dialog (id of the deferred row dialog, null when the viewer
+  may not review).
+  REQ-UI-001 modals rule 8: adding, editing and removing a row opens a small form in the deferred row dialog (UiKit
+  remote form dialog); every opener is a plain link to the full page (the no-JavaScript path and deep link) carrying
+  the version shown, so a list that changed since answers 409 instead of touching another row.
 -#}
 {% extends '@NowoUiKit/page/show.html.twig' %}
 
@@ -75,6 +80,62 @@
             </div>
         </section>
     </div>
+
+    {% for table in row_tables %}
+        <section class="{{ nowo_ui_class('card', _b) }}" id="document-extract-rows-{{ table.name }}" aria-labelledby="document-extract-rows-{{ table.name }}-title" data-testid="document-extract-rows" data-collection="{{ table.name }}" data-total="{{ table.total }}">
+            <header class="{{ nowo_ui_class('card_header', _b) }}">
+                <h2 id="document-extract-rows-{{ table.name }}-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ table.title }} <span class="{{ nowo_ui_class('badge_neutral', _b) }}">{{ table.total }}</span></h2>
+                {% if table.add %}
+                    <a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ table.add.href }}" data-testid="document-extract-row-add"{{ nowo_ui_html_attrs(table.add.attrs) }}>{{ 'document_extract.ui.rows.add'|trans({}, _d) }}</a>
+                {% endif %}
+            </header>
+            <div class="{{ nowo_ui_class('card_body', _b) }}">
+                {% if table.rows is empty %}
+                    <p class="{{ nowo_ui_class('table_cell_muted', _b) }}" data-testid="document-extract-rows-empty">{{ 'document_extract.ui.rows.empty'|trans({}, _d) }}</p>
+                {% else %}
+                    <div class="{{ nowo_ui_class('table_wrap', _b) }}" tabindex="0">
+                        <table class="{{ nowo_ui_class('table', _b) }}">
+                            <caption class="visually-hidden">{{ 'document_extract.ui.rows.caption'|trans({'%collection%': table.title, '%page%': table.page, '%pages%': table.pages}, _d) }}</caption>
+                            <thead><tr>
+                                <th scope="col" class="nowo-ui-cell--end">{{ 'document_extract.ui.rows.number'|trans({}, _d) }}</th>
+                                {% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}
+                                {% if row_dialog %}<th scope="col" class="nowo-ui-cell--end">{{ 'document_extract.ui.rows.actions'|trans({}, _d) }}</th>{% endif %}
+                            </tr></thead>
+                            <tbody>
+                                {% for row in table.rows %}
+                                    <tr data-testid="document-extract-row" data-index="{{ row.index }}">
+                                        <th scope="row" class="nowo-ui-cell--end">{{ row.index + 1 }}</th>
+                                        {% for cell in row.cells %}
+                                            <td data-testid="document-extract-row-cell" data-path="{{ cell.path }}"{% if cell.confidence is not null and cell.confidence < 0.6 and cell.value is not null %} class="{{ nowo_ui_class('table_cell_muted', _b) }}"{% endif %}>
+                                                {{- cell.value ?? '—' -}}
+                                                {%- if cell.confidence is not null and cell.confidence < 0.6 and cell.value is not null %} <span class="{{ nowo_ui_class('badge_danger', _b) }}" title="{{ 'document_extract.ui.show.confidence'|trans({}, _d) }}">{{ (cell.confidence * 100)|round }} %</span>{% endif -%}
+                                            </td>
+                                        {% endfor %}
+                                        {% if row_dialog %}
+                                            <td class="nowo-ui-cell--end">
+                                                {% if row.edit %}<a class="{{ nowo_ui_class('btn_secondary', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ row.edit.href }}" data-testid="document-extract-row-edit"{{ nowo_ui_html_attrs(row.edit.attrs) }}>{{ 'document_extract.ui.rows.edit'|trans({}, _d) }}</a>{% endif %}
+                                                {% if row.remove %}<a class="{{ nowo_ui_class('btn_danger', _b) }} {{ nowo_ui_class('btn_sm', _b) }}" href="{{ row.remove.href }}" data-testid="document-extract-row-remove"{{ nowo_ui_html_attrs(row.remove.attrs) }}>{{ 'document_extract.ui.rows.remove'|trans({}, _d) }}</a>{% endif %}
+                                            </td>
+                                        {% endif %}
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% endif %}
+                {% if table.prev_href or table.next_href %}
+                    <nav class="{{ nowo_ui_class('toolbar', _b) }}" aria-label="{{ 'document_extract.ui.rows.pager'|trans({'%collection%': table.title}, _d) }}" data-testid="document-extract-rows-pager">
+                        {% if table.prev_href %}<a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ table.prev_href }}" rel="prev">{{ 'document_extract.ui.rows.prev'|trans({}, _d) }}</a>{% endif %}
+                        <span>{{ 'document_extract.ui.rows.page'|trans({'%page%': table.page, '%pages%': table.pages}, _d) }}</span>
+                        {% if table.next_href %}<a class="{{ nowo_ui_class('btn_secondary', _b) }}" href="{{ table.next_href }}" rel="next" data-testid="document-extract-rows-next">{{ 'document_extract.ui.rows.next'|trans({}, _d) }}</a>{% endif %}
+                    </nav>
+                {% endif %}
+            </div>
+        </section>
+    {% endfor %}
+    {% if row_dialog %}
+        {{ include(nowo_ui_partial('remote_form_dialog', _b), {id: row_dialog, title: 'document_extract.ui.rows.dialog'|trans({}, _d), size: 'md', bundle: _b, labels: {error: 'document_extract.ui.rows.save_failed'|trans({}, _d)}, attr: {'data-testid': 'document-extract-row-dialog'}}) }}
+    {% endif %}
 
     <section class="{{ nowo_ui_class('card', _b) }}" aria-labelledby="document-extract-subjects-title" data-testid="document-extract-subjects">
         <header class="{{ nowo_ui_class('card_header', _b) }}"><h2 id="document-extract-subjects-title" class="{{ nowo_ui_class('card_title', _b) }}">{{ 'document_extract.ui.show.subjects'|trans({}, _d) }}</h2></header>

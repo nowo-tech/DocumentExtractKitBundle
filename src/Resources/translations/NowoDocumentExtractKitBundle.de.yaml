@@ -176,6 +176,10 @@ document_extract:
       converter: Die Datei konnte nicht konvertiert werden.
       subject: Ein verknüpfter Datensatz ist ungültig oder darf nicht verknüpft werden.
       idempotency_key: Der Wiederholungsschlüssel ist ungültig.
+  collection:
+    lines: 'Positionen'
+    taxes: 'Steuern'
+    movements: 'Umsätze'
   ui:
     index:
       title: Dokumente
@@ -241,6 +245,27 @@ document_extract:
       reject: Ablehnen
     export:
       json: '%type% exportieren (JSON)'
+    rows:
+      dialog: 'Zeile'
+      add: 'Zeile hinzufügen'
+      add_title: 'Zeile zu %collection% hinzufügen'
+      edit: 'Bearbeiten'
+      edit_title: 'Zeile %position% von %collection% bearbeiten'
+      remove: 'Entfernen'
+      remove_title: 'Zeile %position% von %collection% entfernen'
+      remove_intro: 'Die Zeile wird entfernt und das Dokument erneut geprüft. Sie können sie vor der Freigabe wieder hinzufügen.'
+      save: 'Zeile speichern'
+      number: '#'
+      actions: 'Aktionen'
+      position: 'Position'
+      position_help: 'Nummer der Zeile in der Liste. Leer lassen, um die Zeile an ihrer Stelle zu lassen oder am Ende hinzuzufügen.'
+      empty: 'Keine Zeilen.'
+      caption: '%collection% (Seite %page% von %pages%)'
+      pager: 'Seiten von %collection%'
+      page: 'Seite %page% von %pages%'
+      prev: 'Zurück'
+      next: 'Weiter'
+      save_failed: 'Nicht gespeichert. Das Dokument hat sich möglicherweise geändert, seit Sie dieses Formular geöffnet haben: Laden Sie die Seite neu und versuchen Sie es erneut.'
     message:
       title: Die Aktion konnte nicht abgeschlossen werden
       what: Was passiert ist

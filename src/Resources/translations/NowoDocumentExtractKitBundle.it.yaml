@@ -176,6 +176,10 @@ document_extract:
       converter: Non è stato possibile convertire il file.
       subject: Un record collegato non è valido o non può essere collegato.
       idempotency_key: La chiave di ripetizione non è valida.
+  collection:
+    lines: 'Righe'
+    taxes: 'Imposte'
+    movements: 'Movimenti'
   ui:
     index:
       title: Documenti
@@ -241,6 +245,27 @@ document_extract:
       reject: Rifiuta
     export:
       json: Esporta %type% (JSON)
+    rows:
+      dialog: 'Riga'
+      add: 'Aggiungi una riga'
+      add_title: 'Aggiungi una riga a %collection%'
+      edit: 'Modifica'
+      edit_title: 'Modifica la riga %position% di %collection%'
+      remove: 'Rimuovi'
+      remove_title: 'Rimuovi la riga %position% di %collection%'
+      remove_intro: 'La riga viene rimossa e il documento viene controllato di nuovo. Puoi aggiungerla di nuovo prima di approvare.'
+      save: 'Salva riga'
+      number: '#'
+      actions: 'Azioni'
+      position: 'Posizione'
+      position_help: 'Numero della riga nell''elenco. Lascialo vuoto per mantenere la riga dov''è o per aggiungerla alla fine.'
+      empty: 'Nessuna riga.'
+      caption: '%collection% (pagina %page% di %pages%)'
+      pager: 'Pagine di %collection%'
+      page: 'Pagina %page% di %pages%'
+      prev: 'Precedente'
+      next: 'Successiva'
+      save_failed: 'Non salvato. Il documento potrebbe essere cambiato da quando hai aperto questo modulo: ricarica la pagina e riprova.'
     message:
       title: Non è stato possibile completare l'azione
       what: Cosa è successo
