@@ -11,6 +11,7 @@ use Nowo\DocumentExtractKitBundle\Application\ExtractionQueries;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\ExtractionNotFoundException;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
@@ -72,6 +73,24 @@ final class ExtractionQueriesTest extends TestCase
         self::assertSame(1, $total);
     }
 
+    public function testPagesByKeysetWithDateBounds(): void
+    {
+        for ($n = 1; $n <= 4; ++$n) {
+            $this->store->put(Extractions::make($n, status: $n === 2 ? ExtractionStatus::Approved : ExtractionStatus::Queued, createdAt: sprintf('2026-01-0%d 10:00:00', $n)));
+        }
+        $this->store->put(Extractions::make(5, createdAt: '2026-01-04 10:00:00'));
+        $this->store->put(Extractions::make(6, tenant: 'other'));
+        $queries = $this->queries();
+        $tenant  = new TenantId('acme');
+
+        $page = $queries->after($tenant, [], null, null, null, 2, null);
+        self::assertSame([SequentialIdGenerator::id(5)->value, SequentialIdGenerator::id(4)->value], self::ids($page));
+        $page = $queries->after($tenant, [], null, null, null, 2, ListCursor::after($page[1]));
+        self::assertSame([SequentialIdGenerator::id(3)->value, SequentialIdGenerator::id(2)->value], self::ids($page));
+        $page = $queries->after($tenant, [ExtractionStatus::Queued], 'fake', new DateTimeImmutable('2026-01-02 00:00:00'), new DateTimeImmutable('2026-01-03 23:59:59'), 10, null);
+        self::assertSame([SequentialIdGenerator::id(3)->value], self::ids($page));
+    }
+
     public function testGetsOneExtractionOfTheTenant(): void
     {
         $doc = $this->store->put(Extractions::make(1));
@@ -81,6 +100,17 @@ final class ExtractionQueriesTest extends TestCase
         self::assertNull($this->queries()->find(new TenantId('other'), $doc->id));
         $this->expectException(ExtractionNotFoundException::class);
         $this->queries()->get(new TenantId('other'), $doc->id);
+    }
+
+    public function testListsTheOtherDocumentsOfASplitFile(): void
+    {
+        $first = $this->store->put(Extractions::make(1, splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(2, splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(3, splitGroup: 1, splitPart: 3));
+        $alone = $this->store->put(Extractions::make(4));
+
+        self::assertSame([2, 3], array_map(static fn (Extraction $e): ?int => $e->splitPart, $this->queries()->siblings($first)));
+        self::assertSame([], $this->queries()->siblings($alone));
     }
 
     public function testStreamsTheSource(): void

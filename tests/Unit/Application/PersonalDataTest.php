@@ -359,6 +359,47 @@ final class PersonalDataTest extends TestCase
         self::assertSame([DocumentErased::REASON_TENANT, DocumentErased::REASON_TENANT], array_column($this->events->ofClass(DocumentErased::class), 'reason'));
     }
 
+    public function testErasingOnePartOfASplitFileErasesEverySibling(): void
+    {
+        $doc = $this->store->put(Extractions::make(2, reference: 'acme/file', splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(1, reference: 'acme/file', splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(3, reference: 'acme/file', splitGroup: 1, splitPart: 3));
+        $this->store->put(Extractions::make(4, tenant: 'other', reference: 'other/file', splitGroup: 1, splitPart: 4));
+        $this->store->put(Extractions::make(5));
+        $this->sources->seed('acme/file', 'x');
+
+        $this->service()->eraseDocument($this->tenant, $doc->id, $this->admin);
+
+        self::assertSame([SequentialIdGenerator::id(4)->value, SequentialIdGenerator::id(5)->value], array_map(static fn (Extraction $e): string => $e->id->value, $this->store->all()));
+        self::assertFalse($this->sources->has('acme/file'));
+        self::assertSame(['erase:allowed', 'erase:allowed', 'erase:allowed'], $this->audit->summary());
+        self::assertSame([SequentialIdGenerator::id(2)->value, SequentialIdGenerator::id(1)->value, SequentialIdGenerator::id(3)->value], array_map(static fn (DocumentErased $e): string => $e->documentId->value, $this->events->ofClass(DocumentErased::class)));
+    }
+
+    public function testErasingATenantErasesASplitFileOnce(): void
+    {
+        $this->store->put(Extractions::make(1, splitGroup: 1, splitPart: 1));
+        $this->store->put(Extractions::make(2, splitGroup: 1, splitPart: 2));
+
+        self::assertSame(2, $this->service()->eraseTenant($this->tenant, $this->admin)->done);
+        self::assertSame([], $this->store->all());
+        self::assertCount(2, $this->events->ofClass(DocumentErased::class));
+    }
+
+    public function testTheExportOfASubjectCoversTheSiblingsOfItsFiles(): void
+    {
+        $client = new SubjectRef('client', '7');
+        $this->store->put(Extractions::make(1, subjects: [$client], payload: ['total' => '1'], splitGroup: 1, splitPart: 1));
+        // Unlinked from the record later, still read from the same file.
+        $this->store->put(Extractions::make(2, payload: ['total' => '2'], splitGroup: 1, splitPart: 2));
+        $this->store->put(Extractions::make(3, subjects: [$client], payload: ['total' => '3'], splitGroup: 1, splitPart: 3));
+
+        $rows = $this->service()->exportSubject($this->tenant, $client);
+
+        self::assertEqualsCanonicalizing([['total' => '1'], ['total' => '2'], ['total' => '3']], array_column($rows, 'data'));
+        self::assertCount(3, $rows);
+    }
+
     private function get(int $n): Extraction
     {
         return $this->store->get(SequentialIdGenerator::id($n)) ?? throw new RuntimeException('missing');

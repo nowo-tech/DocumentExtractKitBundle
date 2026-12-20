@@ -1,0 +1,540 @@
+openapi: 3.1.0
+info:
+  title: Document Extract Kit REST API
+  version: '1'
+  description: |
+    REST API of nowo-tech/document-extract-kit-bundle (0.2.0), mounted by the host application under
+    `<api.path_prefix>/document-extract/v1` (default `/api/document-extract/v1`). Authentication is the host
+    firewall's (a stateless token); a request without an `Authorization` header answers 401. Every answer carries
+    `Cache-Control: no-store, private`. Writes need `If-Match` with the `ETag` of the version read. Errors are
+    `application/problem+json` with static texts. Guide: docs/API.md.
+  license:
+    name: MIT
+servers:
+  - url: /api/document-extract/v1
+security:
+  - hostAuth: []
+paths:
+  /documents:
+    get:
+      operationId: listDocuments
+      summary: Ids and statuses of the tenant's extractions, newest first (keyset paged).
+      parameters:
+        - name: status
+          in: query
+          description: One status or several, comma separated.
+          schema: { type: string, examples: ['pending_review,approved'] }
+        - name: type
+          in: query
+          schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
+        - name: from
+          in: query
+          description: '`YYYY-MM-DD` (start of the day, UTC) or an RFC 3339 time; inclusive.'
+          schema: { type: string }
+        - name: to
+          in: query
+          description: '`YYYY-MM-DD` (end of the day, UTC) or an RFC 3339 time; inclusive.'
+          schema: { type: string }
+        - name: limit
+          in: query
+          description: 1 to `api.per_page` (default `api.per_page`).
+          schema: { type: integer, minimum: 1, maximum: 200 }
+        - name: cursor
+          in: query
+          description: '`next_cursor` of the previous page.'
+          schema: { type: string }
+      responses:
+        '200':
+          description: A page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: uploadDocument
+      summary: Upload a document; 202 for a new extraction, 200 when an idempotent retry returns the first one.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: '`[A-Za-z0-9._:-]{1,64}`, scoped to the tenant and uploader for 24 hours.'
+          schema: { type: string, pattern: '^[A-Za-z0-9._:-]{1,64}$' }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, type]
+              properties:
+                file: { type: string, format: binary }
+                type: { type: string, description: 'A registered document type: receipt, invoice, bank_statement, transfer_receipt, card_statement, utility_bill, or a host type.' }
+                subjects:
+                  type: array
+                  description: Host records as `type:id`.
+                  items: { type: string, examples: ['customer:7'] }
+      responses:
+        '200':
+          description: An idempotent retry (or a reused duplicate) returned the first extraction.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Created' }
+        '202':
+          description: Taken in and queued.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Created' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getDocument
+      summary: Status of one extraction.
+      responses:
+        '200':
+          description: The status.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: correctDocument
+      summary: One correction (fields, or add / edit / remove a row) of an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/Correction' }
+          application/json:
+            schema: { $ref: '#/components/schemas/Correction' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/result:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: getResult
+      summary: The typed result of an extraction pending review or approved (JSON, or a CSV table).
+      parameters:
+        - name: table
+          in: query
+          description: CSV table (`header`, `lines`, `taxes`, `movements`… per type); CSV only.
+          schema: { type: string, default: header }
+      responses:
+        '200':
+          description: The result.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Result' }
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: approveDocument
+      summary: Approve an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/reject:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: rejectDocument
+      summary: Reject an extraction pending review.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: reopenDocument
+      summary: Reopen an automatic approval for review.
+      description: >-
+        Only a document approved by the auto-approval (`decided_automatically: true`) while `reopen_until` has not
+        passed; it goes back to `pending_review`. A manual decision, a closed window or another status answers 422
+        `DOCX_004`. Access `approve`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/subjects:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: linkSubject
+      summary: Link a host record.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Subject' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: unlinkSubject
+      summary: Unlink a host record.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Subject' }
+      responses:
+        '200': { $ref: '#/components/responses/Document' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    hostAuth:
+      type: http
+      scheme: bearer
+      description: The host application's stateless authentication (any scheme its firewall accepts).
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The ETag of the version read, `"v<version>"`. Missing or malformed ⇒ 428; stale ⇒ 409 `DOCX_003`.
+      schema: { type: string, pattern: '^"v[1-9][0-9]{0,8}"$' }
+  headers:
+    ETag:
+      description: '`"v<version>"` of the extraction.'
+      schema: { type: string }
+    Location:
+      description: Path of the extraction.
+      schema: { type: string }
+  responses:
+    Document:
+      description: The status after the change.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Document' }
+    Problem:
+      description: An RFC 9457 problem with a static detail.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Status:
+      type: string
+      enum: [queued, deferred, processing, pending_review, approved, rejected, failed]
+    Created:
+      type: object
+      required: [id, status, version]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer, minimum: 1 }
+    DocumentList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, status]
+            properties:
+              id: { type: string, format: uuid }
+              status: { $ref: '#/components/schemas/Status' }
+        next_cursor: { type: [string, 'null'] }
+    Document:
+      type: object
+      required: [id, document_type, status, version, confidence, engine, failure, issues, subjects, duplicate_of, split_group, split_part, decided_automatically, reopen_until, data_purged, created_at, updated_at, reviewed_at]
+      properties:
+        id: { type: string, format: uuid }
+        document_type: { type: string }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer, minimum: 1 }
+        confidence: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        engine: { type: [string, 'null'] }
+        failure: { type: [string, 'null'], description: 'Static failure or deferral reason code.' }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [code, field, severity]
+            properties:
+              code: { type: string }
+              field: { type: string }
+              severity: { type: string, enum: [error, warning] }
+        subjects:
+          type: array
+          description: Linked host records the caller may see, labelled by the host.
+          items:
+            type: object
+            required: [type, id, label]
+            properties:
+              type: { type: string }
+              id: { type: string }
+              label: { type: string }
+        duplicate_of: { type: [string, 'null'], description: 'An earlier extraction of the same file, only when the caller may see it.' }
+        split_group:
+          type: [string, 'null']
+          format: uuid
+          description: >-
+            A file that held several documents (a Norma 43 file with several accounts) is stored as one extraction per
+            document; every one carries the id of the first. Null for a file read as one document.
+        split_part: { type: [integer, 'null'], minimum: 1, description: 'Position of this document in its file (1 for the first); null when not split.' }
+        decided_automatically: { type: boolean, description: 'Whether the auto-approval decided (no person reviewed it).' }
+        reopen_until: { type: [string, 'null'], format: date-time, description: 'Until when an automatic approval may be reopened; null for manual decisions and when reopening is off.' }
+        data_purged: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+    Result:
+      type: object
+      required: [id, document_type, schema_version, status, version, data, field_confidence]
+      properties:
+        id: { type: string, format: uuid }
+        document_type: { type: string }
+        schema_version: { type: integer }
+        status: { $ref: '#/components/schemas/Status' }
+        version: { type: integer }
+        data:
+          description: >-
+            The canonical payload of the document type (`document_type`, versioned by `schema_version`); the shapes of
+            the 0.2.0 types are listed, other types (receipt, invoice, bank_statement, host types) are objects too.
+            Card numbers are masked to their last four digits in every type.
+          anyOf:
+            - $ref: '#/components/schemas/TransferReceiptData'
+            - $ref: '#/components/schemas/CardStatementData'
+            - $ref: '#/components/schemas/UtilityBillData'
+            - { type: object }
+        field_confidence: { type: object, additionalProperties: { type: number } }
+    Correction:
+      type: object
+      description: Exactly one member.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        fields:
+          type: object
+          description: >-
+            JSON Merge Patch of editable paths: nested objects join their keys with dots; a row is addressed by its
+            index as an object key (`{"lines": {"0": {"amount": "10.00"}}}`). Values are strings, integers or null
+            (clear). JSON lists are refused.
+        add:
+          type: object
+          required: [collection, values]
+          properties:
+            collection: { type: string }
+            values: { $ref: '#/components/schemas/RowValues' }
+            position: { type: integer, minimum: 0 }
+        edit:
+          type: object
+          required: [collection, index, values]
+          properties:
+            collection: { type: string }
+            index: { type: integer, minimum: 0 }
+            values: { $ref: '#/components/schemas/RowValues' }
+            position: { type: integer, minimum: 0 }
+        remove:
+          type: object
+          required: [collection, index]
+          properties:
+            collection: { type: string }
+            index: { type: integer, minimum: 0 }
+    RowValues:
+      type: object
+      additionalProperties: { type: [string, integer, 'null'] }
+    Subject:
+      type: object
+      required: [type, id]
+      properties:
+        type: { type: string, pattern: '^[a-z][a-z0-9_.]{0,63}$' }
+        id: { type: string, maxLength: 128 }
+    # Canonical payloads of the 0.2.0 built-in types: the JSON schema each type gives its engines
+    # (DocumentTypeInterface::jsonSchema(), checked by the contract test). Card numbers are always masked (last four).
+    TransferReceiptData:
+      type: object
+      properties:
+        ordering_party: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who orders the transfer (payer): name, tax id and the debited IBAN.' }
+        beneficiary: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN of the credited account as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' }, bic: { anyOf: [{ type: string }, { type: 'null' }], description: 'BIC / SWIFT code of the beneficiary bank as printed (8 or 11 characters).' } }, required: [name, tax_id, iban, email, country, bic], additionalProperties: false, description: 'Who receives the transfer (payee).' }
+        amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount transferred. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code.' }
+        execution_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Execution date of the transfer.' }
+        remittance_info: { anyOf: [{ type: string }, { type: 'null' }], description: 'Remittance information (concept) as printed.' }
+        end_to_end_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'End-to-end identification as printed.' }
+        scheme: { anyOf: [{ type: string, enum: [sepa_ct, sepa_inst, other] }, { type: 'null' }], description: 'sepa_inst for a SEPA instant transfer, sepa_ct for a regular SEPA credit transfer, other for anything else.' }
+      required:
+        - ordering_party
+        - beneficiary
+        - amount
+        - currency
+        - execution_date
+        - remittance_info
+        - end_to_end_id
+        - scheme
+      additionalProperties: false
+    CardStatementData:
+      type: object
+      properties:
+        issuer: { anyOf: [{ type: string }, { type: 'null' }], description: 'Card issuer or bank name.' }
+        card_last_four: { anyOf: [{ type: string }, { type: 'null' }], description: 'Only the last four digits of the card number, never the full number.' }
+        holder_name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Card holder name as printed.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code of the statement.' }
+        period_start: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'First day of the statement period.' }
+        period_end: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Last day of the statement period.' }
+        previous_balance: { anyOf: [{ type: string }, { type: 'null' }], description: 'Balance of the previous statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        new_balance: { anyOf: [{ type: string }, { type: 'null' }], description: 'Balance at the end of this statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        amount_due: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount to pay for this statement. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        payment_due_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Date the payment is due or charged.' }
+        movements: { type: array, items: { type: object, properties: { date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Transaction date.' }, merchant: { anyOf: [{ type: string }, { type: 'null' }], description: 'Merchant or description as printed.' }, amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount in the statement currency: charges positive, payments and refunds negative. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 code of the original amount, for a purchase in another currency.' }, original_amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount in the original currency, when printed. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' } }, required: [date, merchant, amount, currency, original_amount], additionalProperties: false }, description: 'Movements in statement order.' }
+      required:
+        - issuer
+        - card_last_four
+        - holder_name
+        - currency
+        - period_start
+        - period_end
+        - previous_balance
+        - new_balance
+        - amount_due
+        - payment_due_date
+        - movements
+      additionalProperties: false
+    UtilityBillData:
+      type: object
+      properties:
+        supplier: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'The utility company that issued the bill.' }
+        customer: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'The account holder; the IBAN is the direct-debit account.' }
+        number: { anyOf: [{ type: string }, { type: 'null' }], description: 'Bill number as printed.' }
+        issue_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Issue date.' }
+        due_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Payment due or direct-debit date.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code.' }
+        supply_address: { anyOf: [{ type: string }, { type: 'null' }], description: 'Address of the supply point as printed.' }
+        supply_point_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Supply point id as printed: CUPS, meter or contract number.' }
+        period_start: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'First day of the billing period.' }
+        period_end: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Last day of the billing period.' }
+        consumption: { type: object, properties: { value: { anyOf: [{ type: string }, { type: 'null' }], description: 'Consumption billed. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, unit: { anyOf: [{ type: string }, { type: 'null' }], description: 'Unit of the consumption as printed (kWh, m3…).' } }, required: [value, unit], additionalProperties: false, description: 'Consumption of the billing period.' }
+        subtotal: { anyOf: [{ type: string }, { type: 'null' }], description: 'Amount before tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        taxes: { type: array, items: { type: object, properties: { rate: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax rate in percent (21 for 21 %). Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, base: { anyOf: [{ type: string }, { type: 'null' }], description: 'Taxable base of this rate. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax amount of this rate. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' } }, required: [rate, base, amount], additionalProperties: false }, description: 'One entry per tax rate.' }
+        tax_total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Total tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Total to pay. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+      required:
+        - supplier
+        - customer
+        - number
+        - issue_date
+        - due_date
+        - currency
+        - supply_address
+        - supply_point_id
+        - period_start
+        - period_end
+        - consumption
+        - subtotal
+        - taxes
+        - tax_total
+        - total
+      additionalProperties: false
+    Problem:
+      type: object
+      required: [type, title, status, code, detail]
+      properties:
+        type: { type: string, const: 'about:blank' }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum: [unauthorized, invalid_request, unsupported_media_type, too_large, precondition_required, rate_limited, DOCX_001, DOCX_002, DOCX_003, DOCX_004, DOCX_007, DOCX_008, CONFLICT_001, CONFLICT_002]
+        reason:
+          type: string
+          description: Intake refusal reason (DOCX_001).
+          enum: [type, size, pages, pdf_unreadable, pdf_inspector_missing, empty, infected, scan_failed, document_type, storage, converter, subject, idempotency_key, idempotency_conflict]
+        detail: { type: string, description: 'A static sentence; never a value of the request or the document.' }

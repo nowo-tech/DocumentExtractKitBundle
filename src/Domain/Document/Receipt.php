@@ -52,7 +52,7 @@ final readonly class Receipt
     public static function fromArray(array $data): self
     {
         $lines   = is_array($data['lines'] ?? null) ? array_slice(array_values($data['lines']), 0, Invoice::MAX_LINES) : [];
-        $taxes   = is_array($data['taxes'] ?? null) ? array_slice(array_values($data['taxes']), 0, 20) : [];
+        $taxes   = is_array($data['taxes'] ?? null) ? array_slice(array_values($data['taxes']), 0, Invoice::MAX_TAXES) : [];
         $payment = $data['payment_method'] ?? null;
 
         return new self(

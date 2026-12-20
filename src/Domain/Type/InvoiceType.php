@@ -256,6 +256,14 @@ final class InvoiceType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function editableCollections(): array
+    {
+        return ['lines' => Invoice::MAX_LINES, 'taxes' => Invoice::MAX_TAXES];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): Invoice
     {
         return Invoice::fromArray($payload);

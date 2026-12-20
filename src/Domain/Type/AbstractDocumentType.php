@@ -38,6 +38,18 @@ abstract class AbstractDocumentType implements DocumentTypeInterface
     protected const CENT = '0.01';
 
     /**
+     * The row lists a reviewer may add rows to and remove rows from (`lines`, `taxes`, `movements`…), each with the
+     * most rows it may hold. The fields of a row are the `<collection>.*.<field>` paths of {@see editableFields()}.
+     * Empty by default: a host type opts in (additive, 0.2).
+     *
+     * @return array<string, int>
+     */
+    public function editableCollections(): array
+    {
+        return [];
+    }
+
+    /**
      * The engine confidence of every scalar leaf of the payload (missing values 0).
      *
      * @param array<array-key, mixed> $payload

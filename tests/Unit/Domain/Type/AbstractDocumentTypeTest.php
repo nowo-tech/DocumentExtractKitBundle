@@ -25,6 +25,11 @@ final class AbstractDocumentTypeTest extends TestCase
         $this->h = new TypeHarness();
     }
 
+    public function testNoRowListIsEditableByDefault(): void
+    {
+        self::assertSame([], $this->h->editableCollections());
+    }
+
     public function testBaseConfidenceFlattensAndClamps(): void
     {
         $out = $this->h->xBase(['a' => 'x', 'n' => null, 'p' => ['q' => 'y', 'r' => ['s' => 'z']], 'hi' => 'v', 'lo' => 'w'], ['a' => 0.8, 'p.q' => 0.4, 'hi' => 7.0, 'lo' => -3.0], 0.5);

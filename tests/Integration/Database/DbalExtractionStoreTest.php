@@ -9,6 +9,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
@@ -65,29 +66,32 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
     public function anExtractionRoundTripsWithEveryField(): void
     {
         $extraction = self::extraction(1, ExtractionStatus::PendingReview, extra: [
-            'subjects'         => [new SubjectRef('customer', '7'), new SubjectRef('account', 'A-1')],
-            'engine'           => 'anthropic',
-            'model'            => 'claude-x',
-            'confidence'       => 0.87654,
-            'payload'          => self::payload(),
-            'issues'           => [new Issue('FIELD_MISSING', 'total', Severity::Warning)],
-            'fieldConfidence'  => ['total' => 0.5, 'number' => 1.0],
-            'partyMatches'     => ['merchant' => [new PartyMatch(new SubjectRef('supplier', '3'), 0.9, PartyMatch::TAX_ID_EXACT)]],
-            'reviewedBy'       => new ActorId('bob'),
-            'reviewedAt'       => self::at('2026-11-24 09:30:00'),
-            'failure'          => 'budget',
-            'attempts'         => 2,
-            'duplicateOf'      => self::id(9),
-            'idempotencyKey'   => 'key-1',
-            'claimedAt'        => self::at('2026-11-24 09:10:00'),
-            'retryAfter'       => self::at('2026-11-25 00:00:00'),
-            'sourcePurgeAfter' => self::at('2026-12-24 00:00:00'),
-            'dataPurgeAfter'   => self::at('2027-01-24 00:00:00'),
-            'region'           => 'eu',
-            'retention'        => '30d',
+            'subjects'           => [new SubjectRef('customer', '7'), new SubjectRef('account', 'A-1')],
+            'engine'             => 'anthropic',
+            'model'              => 'claude-x',
+            'confidence'         => 0.87654,
+            'payload'            => self::payload(),
+            'issues'             => [new Issue('FIELD_MISSING', 'total', Severity::Warning)],
+            'fieldConfidence'    => ['total' => 0.5, 'number' => 1.0],
+            'partyMatches'       => ['merchant' => [new PartyMatch(new SubjectRef('supplier', '3'), 0.9, PartyMatch::TAX_ID_EXACT)]],
+            'reviewedBy'         => new ActorId('bob'),
+            'reviewedAt'         => self::at('2026-11-24 09:30:00'),
+            'failure'            => 'budget',
+            'attempts'           => 2,
+            'duplicateOf'        => self::id(9),
+            'idempotencyKey'     => 'key-1',
+            'requestFingerprint' => str_repeat('f', 64),
+            'claimedAt'          => self::at('2026-11-24 09:10:00'),
+            'retryAfter'         => self::at('2026-11-25 00:00:00'),
+            'sourcePurgeAfter'   => self::at('2026-12-24 00:00:00'),
+            'dataPurgeAfter'     => self::at('2027-01-24 00:00:00'),
+            'region'             => 'eu',
+            'retention'          => '30d',
             // ZLA-v-I-3: the longest host guard code fits (strict MySQL / PostgreSQL refuse an overflow).
-            'remoteSkipped'    => str_repeat('q', 64),
-            'remoteRetryAfter' => self::at('2026-11-25 06:00:00'),
+            'remoteSkipped'        => str_repeat('q', 64),
+            'remoteRetryAfter'     => self::at('2026-11-25 06:00:00'),
+            'decidedAutomatically' => true,
+            'reopenUntil'          => self::at('2026-11-27 09:30:00'),
         ]);
 
         self::assertSame($extraction, $this->store->insert($extraction));
@@ -104,6 +108,8 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertEquals(self::at('2026-11-24 09:30:00'), $found->reviewedAt);
         self::assertSame(['budget', 2, 'key-1', 'eu', '30d'], [$found->failure, $found->attempts, $found->idempotencyKey, $found->region, $found->retention]);
         self::assertSame(self::id(9)->value, $found->duplicateOf?->value);
+        self::assertSame(str_repeat('f', 64), $found->requestFingerprint);
+        self::assertSame(str_repeat('f', 64), $this->store->metadataOf(self::id(1))?->requestFingerprint);
         self::assertSame(str_repeat('q', 64), $found->remoteSkipped);
         self::assertEquals($extraction->remoteRetryAfter, $found->remoteRetryAfter);
         self::assertEquals($extraction->createdAt, $found->createdAt);
@@ -111,6 +117,16 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
         self::assertEquals($extraction->dataPurgeAfter, $found->dataPurgeAfter);
         self::assertNull($found->dataPurgedAt);
         self::assertEquals($extraction->source, $found->source);
+        self::assertTrue($found->decidedAutomatically);
+        self::assertEquals($extraction->reopenUntil, $found->reopenUntil);
+        self::assertTrue($this->store->metadataOf(self::id(1))?->decidedAutomatically);
+
+        // A person's decision: false and no window, written over the automatic one.
+        self::assertTrue($this->store->update(ExtractionChanges::apply($found, ['decidedAutomatically' => false, 'reopenUntil' => null], $this->clock->now()), $found->version));
+        $manual = $this->store->find(self::id(1));
+        self::assertNotNull($manual);
+        self::assertFalse($manual->decidedAutomatically);
+        self::assertNull($manual->reopenUntil);
 
         self::assertSame($found->id->value, $this->store->findForTenant(new TenantId('default'), self::id(1))?->id->value);
         self::assertNull($this->store->findForTenant(new TenantId('other'), self::id(1)));
@@ -204,6 +220,25 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
     }
 
     #[Test]
+    public function searchAfterPagesByKeysetWithFiltersAndDates(): void
+    {
+        $this->store->insert(self::extraction(1, ExtractionStatus::PendingReview));
+        $this->store->insert(self::extraction(2, ExtractionStatus::Approved));
+        // Same creation time as 2: the id breaks the tie.
+        $this->store->insert(self::extraction(3, ExtractionStatus::Approved, extra: ['createdAt' => self::at('2026-11-24 09:02:00'), 'documentType' => 'invoice']));
+        $this->store->insert(self::extraction(4, ExtractionStatus::Approved, 'acme'));
+        $default = new TenantId('default');
+
+        $page = $this->store->searchAfter($default, [], null, null, null, 2);
+        self::assertSame(['3', '2'], self::lastDigits($page));
+        self::assertSame(['1'], self::lastDigits($this->store->searchAfter($default, [], null, null, null, 2, ListCursor::after($page[1]))));
+        self::assertSame(['2', '1'], self::lastDigits($this->store->searchAfter($default, [], null, null, null, 5, ListCursor::after($page[0]))));
+        self::assertSame(['2'], self::lastDigits($this->store->searchAfter($default, [ExtractionStatus::Approved], 'receipt', null, null, 0)));
+        self::assertSame(['3', '2'], self::lastDigits($this->store->searchAfter($default, [], null, self::at('2026-11-24 09:02:00'), self::at('2026-11-24 09:02:00'), 10)));
+        self::assertSame([], $this->store->searchAfter($default, [], null, self::at('2026-11-25 00:00:00'), null, 10));
+    }
+
+    #[Test]
     public function purgesFindTheDueDocuments(): void
     {
         $now = $this->clock->now();
@@ -244,12 +279,13 @@ final class DbalExtractionStoreTest extends DatabaseTestCase
     #[Test]
     public function oldRetryKeysAreForgotten(): void
     {
-        $this->store->insert(self::extraction(1, extra: ['idempotencyKey' => 'a']));
+        $this->store->insert(self::extraction(1, extra: ['idempotencyKey' => 'a', 'requestFingerprint' => str_repeat('e', 64)]));
         $this->store->insert(self::extraction(2, extra: ['idempotencyKey' => 'b', 'createdAt' => $this->clock->now()->modify('+1 day')]));
         $this->store->insert(self::extraction(3));
 
         self::assertSame(1, $this->store->clearIdempotencyKeys($this->clock->now(), 10));
         self::assertNull($this->store->find(self::id(1))?->idempotencyKey);
+        self::assertNull($this->store->find(self::id(1))?->requestFingerprint);
         self::assertSame('b', $this->store->find(self::id(2))?->idempotencyKey);
         self::assertSame(0, $this->store->clearIdempotencyKeys($this->clock->now(), 10));
     }

@@ -7,6 +7,8 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Application;
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
+use Nowo\DocumentExtractKitBundle\Application\ExtractionChanges;
+use Nowo\DocumentExtractKitBundle\Application\IntakeOutcome;
 use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
 use Nowo\DocumentExtractKitBundle\Application\IntakeService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
@@ -47,6 +49,7 @@ use function str_repeat;
  * Intake: limits, sniffing, scan (fail closed), subject access, idempotency, duplicates, write order and audits.
  */
 #[CoversClass(IntakeService::class)]
+#[CoversClass(IntakeOutcome::class)]
 #[CoversClass(IntakeRequest::class)]
 final class IntakeServiceTest extends TestCase
 {
@@ -201,6 +204,15 @@ final class IntakeServiceTest extends TestCase
         $this->assertRefused(IntakeRefusedException::CONVERTER, $this->request($this->files->heic()));
     }
 
+    public function testTakesHeicInWhenTheConverterIsOn(): void
+    {
+        $extraction = $this->service(convertsImages: true)->intake($this->request($this->files->heic()));
+
+        self::assertSame('image/heic', $extraction->source->mediaType, 'stored as uploaded; converted by the pipeline');
+        self::assertCount(1, $this->scanner->scanned, 'the original file is scanned');
+        self::assertSame(['upload:allowed'], $this->audit->summary());
+    }
+
     public function testRefusesTooManyPages(): void
     {
         $this->assertRefused(IntakeRefusedException::PAGES, $this->request($this->files->pdf(4)));
@@ -324,12 +336,50 @@ final class IntakeServiceTest extends TestCase
         $first   = $service->intake($this->request($this->files->pdf(), key: 'k-1'));
         $this->clock->modify('+23 hours');
 
-        $again = $service->intake($this->request($this->files->pdf(1, 'other bytes'), key: 'k-1'));
+        $again = $service->intake($this->request($this->files->pdf(), key: 'k-1'));
 
         self::assertSame($first, $again);
+        self::assertFalse($service->submit($this->request($this->files->pdf(), key: 'k-1'))->created);
         self::assertCount(1, $this->store->all());
         self::assertCount(1, $this->scanner->scanned);
         self::assertCount(1, $this->queue->queued);
+        self::assertSame(IntakeService::fingerprint((string) hash_file('sha256', $this->files->pdf()), 'fake', []), $first->requestFingerprint);
+    }
+
+    public function testTheSameKeyWithAnotherFileTypeOrRecordsIsRefused(): void
+    {
+        $service = $this->service();
+        $service->intake($this->request($this->files->pdf(), key: 'k-1'));
+
+        try {
+            $service->intake($this->request($this->files->pdf(1, 'other bytes'), key: 'k-1'));
+            self::fail('Expected the conflict.');
+        } catch (IntakeRefusedException $e) {
+            self::assertSame(IntakeRefusedException::IDEMPOTENCY_CONFLICT, $e->reason);
+        }
+        self::assertCount(1, $this->store->all());
+        self::assertSame('idempotency_conflict', $this->audit->entries[1]->reason ?? null);
+    }
+
+    public function testARowWithoutAFingerprintComparesByKeyOnly(): void
+    {
+        $service = $this->service();
+        $first   = $service->intake($this->request($this->files->pdf(), key: 'k-1'));
+        $this->store->put(ExtractionChanges::apply($first, ['requestFingerprint' => null], $first->updatedAt));
+
+        $again = $service->intake($this->request($this->files->pdf(1, 'other bytes'), key: 'k-1'));
+
+        self::assertSame($first->id->value, $again->id->value);
+    }
+
+    public function testTheFingerprintIgnoresTheOrderOfTheRecords(): void
+    {
+        $a = new SubjectRef('customer', '1');
+        $b = new SubjectRef('order', '2');
+
+        self::assertSame(IntakeService::fingerprint('x', 'receipt', [$a, $b]), IntakeService::fingerprint('x', 'receipt', [$b, $a]));
+        self::assertNotSame(IntakeService::fingerprint('x', 'receipt', [$a]), IntakeService::fingerprint('x', 'invoice', [$a]));
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', IntakeService::fingerprint('x', 'receipt', []));
     }
 
     public function testAKeyIsNeverSharedWithAnotherUploader(): void
@@ -366,6 +416,23 @@ final class IntakeServiceTest extends TestCase
         $result = $this->service()->intake($this->request($this->files->pdf(), key: 'k-1'));
 
         self::assertSame($old, $result);
+        self::assertSame(['put', 'delete:acme/' . SequentialIdGenerator::id(1)->value], $this->sources->calls);
+        self::assertSame([], $this->queue->queued);
+    }
+
+    public function testAConcurrentWinnerForAnotherRequestIsAConflict(): void
+    {
+        // The insert meets the key held by a row of another request: the copy is dropped and the upload refused.
+        $old = Extractions::make(99, createdAt: '2025-12-31 09:00:00', idempotencyKey: 'k-1', content: 'old');
+        $this->store->put(ExtractionChanges::apply($old, ['requestFingerprint' => str_repeat('f', 64)], $old->updatedAt));
+        $this->store->updateOutcomes = [false];
+
+        try {
+            $this->service()->intake($this->request($this->files->pdf(), key: 'k-1'));
+            self::fail('Expected the conflict.');
+        } catch (IntakeRefusedException $e) {
+            self::assertSame(IntakeRefusedException::IDEMPOTENCY_CONFLICT, $e->reason);
+        }
         self::assertSame(['put', 'delete:acme/' . SequentialIdGenerator::id(1)->value], $this->sources->calls);
         self::assertSame([], $this->queue->queued);
     }
@@ -456,7 +523,7 @@ final class IntakeServiceTest extends TestCase
         return new IntakeRequest(new TenantId('acme'), new ActorId('alice'), 'fake', $path, $subjects, $key);
     }
 
-    private function service(?Settings $settings = null): IntakeService
+    private function service(?Settings $settings = null, bool $convertsImages = false): IntakeService
     {
         return new IntakeService(
             $this->store,
@@ -472,6 +539,7 @@ final class IntakeServiceTest extends TestCase
             $this->clock,
             $this->pdfs,
             $this->logger,
+            $convertsImages,
         );
     }
 }

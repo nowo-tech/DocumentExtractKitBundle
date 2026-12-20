@@ -15,11 +15,13 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Coerce;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use UnexpectedValueException;
 
 use function array_map;
@@ -79,6 +81,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     public function latestOfFile(TenantId $tenant, string $sha256, string $documentType): ?Extraction
     {
         return $this->one($this->select()->where('tenant = :tenant')->andWhere('sha256 = :sha')->andWhere('document_type = :type')
+            ->andWhere('(split_part IS NULL OR split_part = 1)')
             ->setParameter('tenant', $tenant->value)->setParameter('sha', $sha256)->setParameter('type', $documentType)
             ->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC')->setMaxResults(1));
     }
@@ -192,6 +195,26 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     /**
      * {@inheritDoc}
      */
+    public function searchAfter(TenantId $tenant, array $statuses, ?string $documentType, ?DateTimeImmutable $from, ?DateTimeImmutable $to, int $limit, ?ListCursor $after = null): array
+    {
+        $qb = $this->filtered($this->select(), $tenant, $statuses, $documentType, null);
+        if ($from instanceof DateTimeImmutable) {
+            $qb->andWhere('created_at >= :from')->setParameter('from', ExtractionRowMapper::date($from));
+        }
+        if ($to instanceof DateTimeImmutable) {
+            $qb->andWhere('created_at <= :to')->setParameter('to', ExtractionRowMapper::date($to));
+        }
+        if ($after instanceof ListCursor) {
+            $qb->andWhere('(created_at < :after_at OR (created_at = :after_at AND id < :after_id))')
+                ->setParameter('after_at', ExtractionRowMapper::date($after->createdAt))->setParameter('after_id', $after->id->value);
+        }
+
+        return $this->many($qb->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC')->setMaxResults(max(1, min(500, $limit))));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function count(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject): int
     {
         $qb = $this->filtered($this->connection->createQueryBuilder()->select('COUNT(*)')->from($this->tables->extraction()), $tenant, $statuses, $documentType, $subject);
@@ -261,6 +284,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
 
         return (int) $this->connection->createQueryBuilder()->update($this->tables->extraction())
             ->set('idempotency_key', 'NULL')
+            ->set('request_fingerprint', 'NULL')
             ->where('id IN (:ids)')->setParameter('ids', array_map(self::scalar(...), $ids), ArrayParameterType::STRING)
             ->executeStatement();
     }
@@ -307,6 +331,16 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
         $ids = $qb->orderBy('id', 'ASC')->setMaxResults(max(1, $limit))->executeQuery()->fetchFirstColumn();
 
         return array_map(static fn (mixed $id): DocumentId => new DocumentId(self::scalar($id)), $ids);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function splitGroup(TenantId $tenant, DocumentId $group): array
+    {
+        return $this->many($this->select(true)->where('tenant = :tenant')->andWhere('split_group = :group')
+            ->setParameter('tenant', $tenant->value)->setParameter('group', $group->value)
+            ->orderBy('split_part', 'ASC')->setMaxResults(500), true);
     }
 
     /**
@@ -398,16 +432,17 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
      */
     private function writeChildren(Extraction $extraction): void
     {
-        $id     = $extraction->id->value;
-        $tenant = $extraction->tenant->value;
+        $id      = $extraction->id->value;
+        $tenant  = $extraction->tenant->value;
+        $payload = PanMasker::payload($extraction->payload);
         $this->writeSubjects($extraction);
-        foreach ($this->partyKeys($extraction->tenant, $extraction->payload) as $key) {
+        foreach ($this->partyKeys($extraction->tenant, $payload) as $key) {
             $this->connection->insert($this->tables->partyKey(), ['extraction_id' => $id, 'party_key' => $key, 'key_id' => $this->partyKeys->keyId(), 'tenant' => $tenant]);
         }
         if ($this->mapper->encrypts()) {
             return;
         }
-        $lines = is_array($extraction->payload['lines'] ?? null) ? array_values($extraction->payload['lines']) : [];
+        $lines = is_array($payload['lines'] ?? null) ? array_values($payload['lines']) : [];
         foreach ($lines as $i => $line) {
             $line = is_array($line) ? $line : [];
             $this->connection->insert($this->tables->line(), [
@@ -421,7 +456,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
                 'amount'        => self::decimal($line['amount'] ?? null),
             ], ['line_no' => ParameterType::INTEGER]);
         }
-        $movements = is_array($extraction->payload['movements'] ?? null) ? array_values($extraction->payload['movements']) : [];
+        $movements = is_array($payload['movements'] ?? null) ? array_values($payload['movements']) : [];
         foreach ($movements as $i => $movement) {
             $movement = is_array($movement) ? $movement : [];
             $this->connection->insert($this->tables->movement(), [
@@ -431,9 +466,10 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
                 'booking_date'  => Coerce::date($movement['date'] ?? null),
                 'value_date'    => Coerce::date($movement['value_date'] ?? null),
                 'amount'        => self::decimal($movement['amount'] ?? null),
-                'description'   => self::text($movement['description'] ?? null, 500),
-                'reference'     => self::text($movement['reference'] ?? null, 64),
-                'balance'       => self::decimal($movement['balance'] ?? null),
+                // A card statement movement names the merchant instead of a description.
+                'description' => self::text($movement['description'] ?? $movement['merchant'] ?? null, 500),
+                'reference'   => self::text($movement['reference'] ?? null, 64),
+                'balance'     => self::decimal($movement['balance'] ?? null),
             ], ['line_no' => ParameterType::INTEGER]);
         }
     }

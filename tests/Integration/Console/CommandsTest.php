@@ -204,6 +204,47 @@ final class CommandsTest extends KernelTestCase
     }
 
     #[Test]
+    public function enginesListsTheLibheifProgramsAndGatesOnTheMinimumVersion(): void
+    {
+        // ZNT-L1: fixture scripts with a known output stand in for prlimit and heif-convert; the runner's own
+        // programs (and whatever versions they print) play no part.
+        $bin     = dirname(__DIR__, 2) . '/Fixtures/bin';
+        $prlimit = $bin . '/fake-prlimit';
+        $base    = ['memory_limit' => 0, 'prlimit' => $prlimit, 'pdf_info' => ['binary' => '/bin/sh'], 'pdf_text' => ['binary' => '/bin/sh'], 'tesseract' => ['binary' => '/bin/sh', 'pdftoppm' => '/bin/sh']];
+        $heic    = static fn (string $convert, array $extra = []): array => ['engines' => $base + ['heic' => ['enabled' => true, 'heif_info' => '/bin/sh', 'heif_convert' => $bin . '/' . $convert] + $extra]];
+
+        // No version next to "libheif" (the other number it prints is ignored): unknown, below the default minimum.
+        $this->boot($heic('fake-heif-convert-silent'));
+        $below   = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        $display = $below->getDisplay();
+        self::assertSame(1, $below->getStatusCode());
+        self::assertMatchesRegularExpression('#heif-info\s+\|\s+/bin/sh\s+\|\s+yes\s+\|\s+reads the size of HEIC#', $display);
+        self::assertMatchesRegularExpression('#heif-convert\s+\|\s+\S+/fake-heif-convert-silent\s+\|\s+yes\s+\|#', $display);
+        self::assertMatchesRegularExpression('#prlimit\s+\|\s+\S+/fake-prlimit\s+\|\s+yes\s+\|#', $display);
+        self::assertStringContainsString('libheif: unknown (below engines.heic.min_libheif: HEIC conversion is off)', $display);
+
+        $this->boot($heic('fake-heif-convert-1.21.2'));
+        $old = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(1, $old->getStatusCode(), 'below the default minimum (1.22.0)');
+        self::assertStringContainsString('libheif: 1.21.2 (below engines.heic.min_libheif: HEIC conversion is off)', $old->getDisplay());
+
+        $this->boot($heic('fake-heif-convert-1.22.1'));
+        $current = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(0, $current->getStatusCode());
+        self::assertStringContainsString('libheif: 1.22.1 (allowed)', $current->getDisplay());
+
+        $this->boot($heic('fake-heif-convert-silent', ['min_libheif' => null]));
+        $allowed = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(0, $allowed->getStatusCode());
+        self::assertStringContainsString('libheif: unknown (allowed)', $allowed->getDisplay());
+
+        $this->boot(['engines' => ['prlimit' => '/nonexistent/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/nonexistent/heif-info', 'heif_convert' => '/nonexistent/heif-convert', 'min_libheif' => null]] + $base]);
+        $missing = $this->command('nowo:document-extract:engines', ['--check' => true]);
+        self::assertSame(1, $missing->getStatusCode());
+        self::assertStringContainsString('External programs missing: prlimit, heif-info, heif-convert.', $missing->getDisplay());
+    }
+
+    #[Test]
     public function exportWritesApprovedDocumentsToAFile(): void
     {
         $this->boot();

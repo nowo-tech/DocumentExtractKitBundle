@@ -1,0 +1,11 @@
+JUSTIFICANTE DE TRANSFERENCIA SEPA
+Ordenante: Empresa Ejemplo SL
+NIF ordenante: B12345674
+Cuenta ordenante: ES91 2100 0418 4502 0005 1332
+Beneficiario: Proveedor Demo GmbH
+IBAN beneficiario: DE89 3704 0044 0532 0130 00
+BIC: DEMODEFFXXX
+Importe: 1.250,00 EUR
+Fecha de ejecución: 15/01/2026
+Concepto: Factura F-2026-001
+Referencia E2E: E2E-2026-0001

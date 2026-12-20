@@ -37,6 +37,22 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame('env', self::at($config, 'runtime', 'max_pages', 'source'));
         self::assertSame('document_extract.anthropic_api_key', self::at($config, 'runtime', 'anthropic_api_key', 'key'));
         self::assertSame([], self::at($config, 'engines', 'csv', 'mappings'));
+        self::assertSame(['enabled' => false, 'path_prefix' => '/api', 'require_authorization_header' => true, 'allowed_auth_schemes' => ['Bearer'], 'rate_limiter' => null, 'per_page' => 50], $config['api']);
+        self::assertSame(['enabled' => false, 'tenants' => [], 'document_types' => [], 'engines' => ['norma43', 'camt053', 'ofx', 'csv_mapping'], 'min_confidence' => 0.98, 'max_total' => null, 'actor' => 'system:auto-approval', 'reopen_hours' => 72], $config['auto_approval']);
+        self::assertFalse(self::at($config, 'engines', 'heic', 'enabled'));
+        self::assertSame(['1.22.0', 30.0, 30, 1073741824, 52428800, null], [self::at($config, 'engines', 'heic', 'min_libheif'), self::at($config, 'engines', 'heic', 'timeout'), self::at($config, 'engines', 'heic', 'cpu_seconds'), self::at($config, 'engines', 'heic', 'memory_limit'), self::at($config, 'engines', 'heic', 'max_bytes'), self::at($config, 'engines', 'heic', 'converter')]);
+    }
+
+    #[Test]
+    public function autoApprovalAndHeicValuesAreKept(): void
+    {
+        $config = self::process([
+            'engines'       => ['heic' => ['enabled' => true, 'min_libheif' => null]],
+            'auto_approval' => ['enabled' => true, 'tenants' => ['acme'], 'document_types' => ['bank_statement'], 'min_confidence' => 0.9, 'max_total' => '5000.1234', 'actor' => 'bot:books', 'reopen_hours' => 0],
+        ]);
+
+        self::assertNull(self::at($config, 'engines', 'heic', 'min_libheif'));
+        self::assertSame(['5000.1234', 'bot:books', 0, 0.9], [self::at($config, 'auto_approval', 'max_total'), self::at($config, 'auto_approval', 'actor'), self::at($config, 'auto_approval', 'reopen_hours'), self::at($config, 'auto_approval', 'min_confidence')]);
     }
 
     #[Test]
@@ -84,6 +100,23 @@ final class ConfigurationTreeTest extends TestCase
      */
     public static function invalid(): iterable
     {
+        yield 'auto-approval threshold below the floor' => [['auto_approval' => ['min_confidence' => 0.89]], 'min_confidence'];
+        yield 'auto-approval threshold above 1' => [['auto_approval' => ['min_confidence' => 1.01]], 'min_confidence'];
+        yield 'auto-approval ceiling with a comma' => [['auto_approval' => ['max_total' => '5,000']], 'max_total must be a decimal string'];
+        yield 'auto-approval ceiling as a number' => [['auto_approval' => ['max_total' => 5000]], 'max_total must be a decimal string'];
+        yield 'auto-approval negative ceiling' => [['auto_approval' => ['max_total' => '-1']], 'max_total must be a decimal string'];
+        yield 'auto-approval actor' => [['auto_approval' => ['actor' => 'System Bot']], 'actor must be a short id'];
+        yield 'auto-approval actor type' => [['auto_approval' => ['actor' => 1]], 'actor must be a short id'];
+        yield 'auto-approval reopen window' => [['auto_approval' => ['reopen_hours' => 721]], 'reopen_hours'];
+        yield 'api auth scheme with a space' => [['api' => ['allowed_auth_schemes' => ['Bearer token']]], 'allowed_auth_schemes must list'];
+        yield 'api auth scheme not a string' => [['api' => ['allowed_auth_schemes' => [['Bearer']]]], 'allowed_auth_schemes'];
+        yield 'api auth schemes empty' => [['api' => ['allowed_auth_schemes' => []]], 'allowed_auth_schemes'];
+        yield 'heic minimum version' => [['engines' => ['heic' => ['min_libheif' => 'latest']]], 'min_libheif must be a version'];
+        yield 'heic timeout' => [['engines' => ['heic' => ['timeout' => 0]]], 'timeout'];
+        yield 'heic memory' => [['engines' => ['heic' => ['memory_limit' => 1024]]], 'memory_limit'];
+        yield 'heic size' => [['engines' => ['heic' => ['max_bytes' => 104857601]]], 'max_bytes'];
+        yield 'norma43 max accounts low' => [['engines' => ['norma43' => ['max_accounts' => 0]]], 'max_accounts'];
+        yield 'norma43 max accounts high' => [['engines' => ['norma43' => ['max_accounts' => 201]]], 'max_accounts'];
         yield 'prefix' => [['doctrine' => ['table_prefix' => 'Bad-Prefix']], 'table_prefix must match'];
         yield 'prefix type' => [['doctrine' => ['table_prefix' => 5]], 'table_prefix must match'];
         yield 'mapping' => [['doctrine' => ['mapping' => 'yaml']], 'mapping'];
@@ -97,10 +130,25 @@ final class ConfigurationTreeTest extends TestCase
         yield 'megapixels' => [['engines' => ['tesseract' => ['max_megapixels' => 0]]], 'max_megapixels'];
         yield 'base url' => [['engines' => ['anthropic' => ['base_url' => 'http://api.example.com']]], 'base_url must be an https URL'];
         yield 'base url type' => [['engines' => ['anthropic' => ['base_url' => 1]]], 'base_url must be an https URL'];
+        yield 'local base url' => [['engines' => ['openai_compatible' => ['base_url' => 'ftp://models.example.net']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url user info' => [['engines' => ['openai_compatible' => ['base_url' => 'https://user:pass@models.example.net/v1']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url query' => [['engines' => ['openai_compatible' => ['base_url' => 'https://models.example.net/v1?key=x']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url type' => [['engines' => ['openai_compatible' => ['base_url' => 1]]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local plain http' => [['engines' => ['openai_compatible' => ['base_url' => 'http://192.168.1.20:8080/v1']]], 'base_url is plain http'];
+        yield 'local allow http alone' => [['engines' => ['openai_compatible' => ['allow_http' => true]]], 'allow_http needs allow_private'];
+        yield 'local enabled without url' => [['engines' => ['openai_compatible' => ['enabled' => true]]], 'openai_compatible.enabled needs base_url'];
+        yield 'local literal key' => [['engines' => ['openai_compatible' => ['api_key' => 'local-test-key']]], 'api_key must be an %env()% placeholder'];
+        yield 'local key type' => [['engines' => ['openai_compatible' => ['api_key' => 5]]], 'api_key must be an %env()% placeholder'];
+        yield 'local structured output' => [['engines' => ['openai_compatible' => ['structured_output' => 'text']]], 'structured_output'];
+        yield 'local pages' => [['engines' => ['openai_compatible' => ['max_pages' => 51]]], 'max_pages'];
+        yield 'local response cap' => [['engines' => ['openai_compatible' => ['max_response_bytes' => 1024]]], 'max_response_bytes'];
         yield 'path prefix' => [['ui' => ['path_prefix' => 'relative']], 'path_prefix must be an absolute path'];
         yield 'path prefix slashes' => [['ui' => ['path_prefix' => '/a//b']], 'path_prefix must be an absolute path'];
         yield 'path prefix placeholder' => [['ui' => ['path_prefix' => '/{tenant}/docs']], 'path_prefix must be an absolute path'];
         yield 'path prefix type' => [['ui' => ['path_prefix' => 1]], 'path_prefix must be an absolute path'];
+        yield 'api path prefix' => [['api' => ['path_prefix' => 'api']], 'api.path_prefix must be an absolute path'];
+        yield 'api path prefix placeholder' => [['api' => ['path_prefix' => '/{tenant}']], 'api.path_prefix must be an absolute path'];
+        yield 'api page size' => [['api' => ['per_page' => 201]], 'per_page'];
         yield 'allow all' => [['security' => ['access_checker' => 'allow_all']], 'allow_all needs allow_unauthenticated'];
         yield 'unknown key' => [['unknown' => true], 'Unrecognized option'];
         yield 'lease' => [['routing' => ['processing_lease' => 10]], 'processing_lease'];
@@ -111,6 +159,31 @@ final class ConfigurationTreeTest extends TestCase
         yield 'party key id reused' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'key_id' => 'k2', 'previous' => ['k2' => str_repeat('p', 32)]]], 'must not reuse the current party_keys.key_id'];
         yield 'party key previous type' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 5]]], 'must be at least 32 bytes'];
         yield 'csv header' => [['engines' => ['csv' => ['mappings' => ['bank' => ['columns' => []]]]]], 'header'];
+    }
+
+    #[Test]
+    public function theNorma43AndExportDefaults(): void
+    {
+        $defaults = self::process([]);
+        self::assertSame(['split_accounts' => true, 'max_accounts' => 20], self::at($defaults, 'engines', 'norma43'));
+        self::assertFalse(self::at($defaults, 'export', 'include_address'));
+        $set = self::process(['engines' => ['norma43' => ['split_accounts' => false, 'max_accounts' => 200]], 'export' => ['include_address' => true]]);
+        self::assertSame(['split_accounts' => false, 'max_accounts' => 200], self::at($set, 'engines', 'norma43'));
+        self::assertTrue(self::at($set, 'export', 'include_address'));
+    }
+
+    #[Test]
+    public function theLocalModelEngineDefaultsAndAcceptedForms(): void
+    {
+        $defaults = self::process([]);
+        self::assertSame(['enabled' => false, 'base_url' => null, 'allow_private' => false, 'allow_http' => false, 'api_key' => null, 'model' => null, 'structured_output' => 'json_schema', 'count_in_budget' => true, 'max_pages' => 10, 'max_tokens' => 8000, 'timeout' => 180.0, 'max_response_bytes' => 4194304, 'region' => null, 'retention' => null], self::at($defaults, 'engines', 'openai_compatible'));
+        self::assertSame('document_extract.openai_compatible_api_key', self::at($defaults, 'runtime', 'openai_compatible_api_key', 'key'));
+        self::assertSame('document_extract.openai_compatible_model', self::at($defaults, 'runtime', 'openai_compatible_model', 'key'));
+
+        $lan = self::process(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'http://192.168.1.20:8080/v1', 'allow_private' => true, 'allow_http' => true, 'api_key' => '%env(LOCAL_MODEL_KEY)%', 'model' => 'local-vision']]]);
+        self::assertSame('http://192.168.1.20:8080/v1', self::at($lan, 'engines', 'openai_compatible', 'base_url'));
+        self::assertSame('https://[fd00::20]:8443', self::at(self::process(['engines' => ['openai_compatible' => ['base_url' => 'https://[fd00::20]:8443']]]), 'engines', 'openai_compatible', 'base_url'));
+        self::assertSame('%env(LOCAL_MODEL_URL)%', self::at(self::process(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => '%env(LOCAL_MODEL_URL)%']]]), 'engines', 'openai_compatible', 'base_url'));
     }
 
     /**

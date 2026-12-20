@@ -130,13 +130,26 @@ final readonly class PersonalData
     }
 
     /**
-     * The documents linked to a host record, with their extracted data (the record's access request).
+     * The documents linked to a host record, with their extracted data (the record's access request), plus every
+     * sibling of a split file one of them belongs to (the same source file).
      *
      * @return list<array<string, mixed>>
      */
     public function exportSubject(TenantId $tenant, SubjectRef $subject): array
     {
-        return array_map(self::describe(...), $this->store->search($tenant, [], null, $subject, 0, self::BATCH * 20));
+        $found = [];
+        foreach ($this->store->search($tenant, [], null, $subject, 0, self::BATCH * 20) as $extraction) {
+            $found[$extraction->id->value] = $extraction;
+        }
+        foreach ($found as $extraction) {
+            foreach ($extraction->splitGroup instanceof DocumentId ? $this->store->splitGroup($tenant, $extraction->splitGroup) : [] as $part) {
+                if (!isset($found[$part->id->value]) && ($sibling = $this->store->findForTenant($tenant, $part->id)) instanceof Extraction) {
+                    $found[$part->id->value] = $sibling;
+                }
+            }
+        }
+
+        return array_map(self::describe(...), array_values($found));
     }
 
     /**
@@ -294,21 +307,36 @@ final readonly class PersonalData
     }
 
     /**
-     * Deletes an extraction and its file; dispatches the event and audits.
+     * Deletes an extraction and its file; dispatches the event and audits. The siblings of a split file share that
+     * file: they are erased with it, in the same write unit, each audited and announced.
      */
     private function erase(Extraction $extraction, ActorId $actor, string $reason): bool
     {
+        $parts = [$extraction->id->value => $extraction];
+        if ($extraction->splitGroup instanceof DocumentId) {
+            if (!$this->store->metadataOf($extraction->id) instanceof Extraction) {
+                // Already erased with its group earlier in the same batch.
+                return true;
+            }
+            foreach ($this->store->splitGroup($extraction->tenant, $extraction->splitGroup) as $part) {
+                $parts[$part->id->value] ??= $part;
+            }
+        }
         // @igor-ignore - WriteRunnerInterface::write() runs the closure once inside a transaction and never keeps it.
-        $this->writer->write(function () use ($extraction): void {
-            $this->store->delete($extraction->id);
+        $this->writer->write(function () use ($parts): void {
+            foreach ($parts as $part) {
+                $this->store->delete($part->id);
+            }
         });
         try {
             $this->sources->delete($extraction->tenant, $extraction->source->reference);
         } catch (Throwable $e) {
             $this->logger->warning('Document extract: an erased document file could not be deleted.', ['document_id' => $extraction->id->value, 'exception_class' => $e::class]);
         }
-        $this->audit->record(AuditEntry::ERASE, AuditEntry::OUTCOME_ALLOWED, $extraction->tenant, $actor, $extraction->id, $reason);
-        $this->events->dispatch(new DocumentErased($this->ids->uuid(), $this->clock->now(), $extraction->id, $extraction->tenant, $extraction->documentType, $extraction->subjects, $reason));
+        foreach ($parts as $part) {
+            $this->audit->record(AuditEntry::ERASE, AuditEntry::OUTCOME_ALLOWED, $part->tenant, $actor, $part->id, $reason);
+            $this->events->dispatch(new DocumentErased($this->ids->uuid(), $this->clock->now(), $part->id, $part->tenant, $part->documentType, $part->subjects, $reason));
+        }
 
         return true;
     }

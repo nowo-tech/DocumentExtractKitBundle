@@ -11,9 +11,13 @@
   - [Source storage and preview](#source-storage-and-preview)
   - [Access checks](#access-checks)
   - [CSRF and the review UI](#csrf-and-the-review-ui)
+  - [REST API](#rest-api)
   - [Remote engines](#remote-engines)
+  - [Local vision model endpoint](#local-vision-model-endpoint)
   - [Prompt injection](#prompt-injection)
   - [Local engines and external programs](#local-engines-and-external-programs)
+  - [HEIC / HEIF conversion](#heic--heif-conversion)
+  - [Auto-approval](#auto-approval)
   - [Exports](#exports)
   - [Secrets](#secrets)
   - [Logging and audit](#logging-and-audit)
@@ -25,7 +29,7 @@
 ## Scope
 
 This document covers DocumentExtractKitBundle 0.1.x: intake, the engine cascade (bank-file parsers, PDF text,
-Tesseract OCR, the Claude engine, host engines), validation, the review UI, exports, the console commands, the
+Tesseract OCR, the Claude engine, the local vision model engine (0.2, opt-in), host engines), validation, the review UI, exports, the console commands, the
 Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit sinks. Privacy (GDPR) is in
 [PRIVACY.md](PRIVACY.md), concurrency in [CONCURRENCY.md](CONCURRENCY.md), worker mode in
 [FRANKENPHP-WORKER-AUDIT.md](FRANKENPHP-WORKER-AUDIT.md). How to report a vulnerability:
@@ -38,7 +42,9 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
 | Upload (UI, console, host code through `IntakeService`) | Any file, a document type, host record references, an idempotency key | Untrusted bytes; the uploader is authenticated |
 | Document content | Text, images, XML, CSV, bank formats read by the engines | Untrusted: written by a third party (supplier, bank, anyone who sent the file) |
 | Remote engine answer | JSON from the provider | Untrusted until normalised and validated |
+| Local vision model endpoint (0.2, opt-in) | Env-only base URL; the endpoint's HTTP answer | The URL is configuration; the answer is untrusted (strict shape check, then normalised and validated) |
 | Review forms | Corrections, decisions, links, the version seen | Authenticated, CSRF-checked, access-checked per document |
+| REST API (0.2, opt-in) | Multipart uploads, JSON corrections / links, `If-Match`, `Idempotency-Key`, list filters and cursors | Authenticated by the host firewall, `Authorization` header required, access-checked per action and document, optionally rate limited |
 | Source preview / download | Document id | Access-checked per document |
 | Exports | Type, format, table, optional subject | Access-checked per action and per row |
 | Messenger message | Document id only | Trusted transport; the id is validated and the document re-read |
@@ -66,7 +72,8 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
 ### Uploads
 
 - The media type is sniffed from the content (`finfo`), never taken from the file name or the client. Allow-list:
-  PDF, JPEG, PNG, WebP, GIF, TIFF, plain text, CSV, XML. HEIC / HEIF are recognised and refused (`converter`).
+  PDF, JPEG, PNG, WebP, GIF, TIFF, plain text, CSV, XML. HEIC / HEIF are recognised and refused (`converter`) unless
+  `engines.heic.enabled` is on (see *HEIC / HEIF conversion* below).
 - Caps per tenant: `intake.max_bytes` (default 20 MiB, 1 KiB..100 MiB) and `intake.max_pages` (default 20, 1..500).
   Empty files are refused.
 - Up to `intake.max_subjects` host records per document; each one is checked with
@@ -122,6 +129,29 @@ Messenger bridge, the budget guard, maintenance, the GDPR hooks and the audit si
   values are rendered as text.
 - Corrections are normalised and validated again (`DOCX_004` on invalid data, at most 500 characters per value).
 
+### REST API
+
+- Opt-in (`api.enabled`), versioned path `<api.path_prefix>/document-extract/v1`, stateless routes; no source
+  download (Q-DX2-1).
+- The bundle never accepts a token itself: the host firewall authenticates. A request without an `Authorization`
+  header answers 401 before the guard (`api.require_authorization_header`, default on, Q-DX2-2), so a cross-site
+  form cannot ride a session cookie (a browser never sends that header cross-site without CORS). Hosts must not allow
+  credentialed CORS on the prefix.
+- The fence assumes Bearer-style credentials. Browsers attach cached HTTP Basic and Digest credentials and
+  Negotiate / NTLM (integrated Windows authentication) to cross-site form posts on their own, so a header of a scheme
+  outside `api.allowed_auth_schemes` (default `[Bearer]`) answers 401 even when the firewall accepted it (ZNT-L3).
+  Such firewalls must not serve the API prefix to browsers.
+- The same guard, access checker, tenant resolver, subject access, Application services and audit as the pages; a
+  document of another tenant or one the caller may not view answers 404. Ids are UUIDv7 but never an authorisation.
+- Writes need `If-Match: "v<version>"` (428 without, 409 `DOCX_003` when stale); the idempotency key is scoped to
+  tenant + uploader and bound to the request fingerprint (409 `idempotency_conflict` for another file, Q-DX2-3).
+- Bodies are capped: uploads by `intake.max_bytes` (the `Content-Length` is checked before the file), JSON by 64 KiB,
+  a field patch by 200 paths and 6 levels; JSON is decoded to depth 32. Row operations keep the `editableCollections()`
+  maxima of the review service.
+- Problem answers (`application/problem+json`) carry a static `detail` per code; no request value, file name, key,
+  exception message or class is echoed. Answers are `no-store, private` and `nosniff`.
+- Optional host rate limiter (`api.rate_limiter`), key = SHA-256 of tenant + actor, 429 with `Retry-After`, audited.
+
 ### Remote engines
 
 A document reaches a remote engine only when **all** of these allow it:
@@ -134,8 +164,39 @@ A document reaches a remote engine only when **all** of these allow it:
 
 Each decision, allowed or denied with its reason, is audited (`remote_call`). `routing.prefer` defaults to `local`:
 a remote engine runs only when the parsers and local OCR stay below `accept_confidence`. The Claude engine's base URL
-is env-only and must be `https`. No URL from a document or a user is ever fetched (there is no URL input at all).
+is env-only and must be `https`; so is the local vision model's (below). No URL from a document or a user is ever
+fetched (there is no URL input at all).
 Provider region and retention, as stated in the configuration, are stored on the extraction.
+
+### Local vision model endpoint
+
+The `openai_compatible` engine (off by default) calls `POST {base_url}/chat/completions` on a server the host runs. It
+is a **remote** engine for the four gates above (the bundle cannot prove the endpoint is self-hosted); a free model
+can skip the budget only (`count_in_budget: false`). Protections, all tested on a fake transport and a fake resolver:
+
+- **SSRF**: `base_url` is env-only (never from the database, a document or a user), gets a fixed path suffix and may
+  not carry user info, a query or a fragment. A dedicated outbound URL guard instance (not a shared one) checks it on
+  every call: private and loopback addresses only with its own env-only `allow_private`, cloud metadata (literal, by
+  name or by DNS answer) never. `https` is required; plain `http` only with `allow_http` **and** `allow_private`, and only
+  when the address the guard checked and pinned (or the literal host) is private or loopback and not a metadata
+  address, classified with the guard's `PrivateNetworkTarget` (IPv4-mapped `::ffff:8.8.8.8` / `::ffff:808:808`, NAT64
+  and 6to4 forms count as the embedded IPv4): a public host over plain http is refused with `unsafe_url` even with
+  both switches on, before anything is sent.
+- **No redirects**: `max_redirects: 0`; a 3xx answer fails the call (`redirect`), so neither the document nor the key
+  reaches another host.
+- **DNS rebinding**: the guard resolves the host once per call and the connection is pinned to the address it checked
+  (`resolve`); environment proxies are ignored (`no_proxy: *`), since a proxy would connect to a name of its own
+  choosing. A changed DNS answer is checked again on the next call.
+- **Size and time**: one total limit for the whole call (`timeout`, default 180 s); a declared `Content-Length` above
+  `max_response_bytes` (default 4 MiB) is refused before reading, and the streamed answer is cut as soon as it grows
+  past it. Images are checked from their header (`max_megapixels`), PDFs are rendered out of process under the OCR
+  limits, and a PDF longer than `max_pages` is not sent to this engine.
+- **Strict answer**: `finish_reason` must be `stop`; a refusal, tool calls, content parts instead of a string, fenced
+  or non-JSON text, a JSON depth above 32, or any key, missing key or type that is not in the document type's schema
+  refuse the whole answer (`invalid_output`) before normalisation and validation.
+- **Key**: optional, from an `%env(…)%` placeholder or the encrypted runtime setting `openai_compatible_api_key` (a
+  literal key in the configuration fails the build), sent only as a bearer token to the configured URL; never logged,
+  never in an exception message (the HTTP client's exceptions are not chained), `#[SensitiveParameter]`.
 
 ### Prompt injection
 
@@ -146,7 +207,10 @@ achieve:
 - the model has no tools and chooses no action: the request carries one structured-output format, the document type's
   JSON schema, so the answer is JSON of that shape or nothing;
 - the stop reason is checked before any content is read; a refusal, a truncation or any stop other than `end_turn`
-  fails the call;
+  (`stop` for the local vision model) fails the call;
+- the local vision model's answer must have exactly the schema's shape: a key the schema does not have (a `status`,
+  an `action`, a tenant) refuses the whole answer; the document reaches it only as page images, never as instructions
+  (text read by an earlier engine is not sent);
 - the answer is normalised by the document type (unknown keys dropped, types coerced) and validated
   deterministically (sums, tax, check digits, dates, balances); self-reported confidence is clamped to 0..1, a field
   with a validation error is capped at 0.3 and each error lowers the document confidence by 0.2;
@@ -200,10 +264,53 @@ resolution lowered to that pixel budget (and `pdftoppm` is told the pixel box), 
 memory cap. Bank-file parsers are deterministic; CAMT.053 XML with a `DOCTYPE` or an
 `ENTITY` declaration is refused and the rest is parsed with `LIBXML_NONET` (no network access, no entity expansion).
 
+### HEIC / HEIF conversion
+
+HEIC decoders (libheif and its HEVC decoder) have had memory-safety flaws, so nothing is decoded in PHP (a crash would
+take a long-running worker down) and the conversion is opt-in (`engines.heic.enabled`, Q-DX2-10):
+
+- The programs run from an argument list (never a shell), always under `prlimit` (address space, CPU seconds, largest
+  written file) with a wall-clock timeout; without `prlimit` the converter is unavailable.
+- Before any decoding: at most `engines.heic.max_bytes`, a HEIF `ftyp` brand, and every image size the container
+  declares (`ispe`, read in PHP from the headers; a crop box cannot hide the coded size) and the primary image size
+  from `heif-info` within `engines.tesseract.max_megapixels` and 32768 pixels a side.
+- The output must start with the PNG signature and an `IHDR` within the same caps; a link or a missing output is a
+  failure.
+- Input and output live in a fresh 0700 directory with a random name, removed whatever happens; the PNG copy goes to
+  the scratch store and is removed after the engines ran.
+- libheif older than `engines.heic.min_libheif` (default 1.22.0: CVE-2026-32740 and CVE-2026-32741, after
+  CVE-2025-68431 and CVE-2025-65586 in 1.21.0) is refused at run time and by `nowo:document-extract:engines --check`.
+  The version is read only from the `libheif` line of `heif-convert --version`. Distributions backport fixes without
+  changing the version: `min_libheif: null` on such a package is the host's own decision and risk. The gate does not
+  cover the HEVC decoder (libde265, for example CVE-2025-29482); keep it updated. `prlimit` is a resource cap, not a
+  sandbox.
+- Any refusal fails the document with a code (`converter`, `image_too_large`, `image_unreadable`,
+  `converter_failed`); there is no fallback decoder.
+
+### Auto-approval
+
+Auto-approval removes the human check for the documents it approves, so it is off on three levels (configuration
+switch, tenant, type) and fenced (Q-DX2-7): only listed engines (the deterministic bank-file parsers by default), no
+issue of any severity (a masked card number is a warning), no duplicate, no ambiguous party match, a clean split file,
+an optional amount ceiling, and a read-confidence threshold that cannot go below 0.90. A failing tenant policy or
+settings provider means no auto-approval. The decision is a conditional write on the `pending_review` version inside
+the same write unit, so a reviewer acting at the same time either wins (the approval is dropped) or gets `DOCX_003`.
+Each automatic approval is audited as `approve` / `automatic` with the engine and the confidence, flagged on
+`DocumentApproved`, stored with `decided_automatically`, and may be reopened within `reopen_hours` by a reviewer with
+`approve` access (audited, allowed or denied). Risk left to the host: a well-formed file with wrong content (for
+example a forged bank file) passes every check; keep `max_total` and the tenant list narrow.
+
 ### Exports
 
 Only approved data is exported, at most `export.max_documents` per export, streamed page by page. CSV cells starting
 with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are audited with their count and format.
+
+Card numbers are masked (Q-DX2-11; the patterns deliberately left as they are are listed in
+[PRIVACY.md](PRIVACY.md#what-is-stored)): every Luhn-valid run of 13 to 19 digits keeps its last four
+digits in every document type before the payload, the query rows, exports, logs and the text chained to the next engine
+see it; corrections are masked the same way and rows of 0.1 are masked when read. The uploaded file itself is kept as
+uploaded until the source purge. The utility bill supply address is left out of CSV exports unless
+`export.include_address` is on (Q-DX2-12).
 
 ### Secrets
 
@@ -211,10 +318,11 @@ with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are a
   `anthropic_api_key`. It is never logged, never part of an exception message and passed with `#[SensitiveParameter]`.
 - The SDK client is built per call with the key and base URL given explicitly (it reads neither `ANTHROPIC_API_KEY`
   nor `ANTHROPIC_BASE_URL`), with OpenTelemetry off, so no document content ends in traces.
-- Env-only (never from the database): the remote kill switch, the Anthropic base URL, the storage directory, the
-  clamd DSN and the binary paths. `nowo:document-extract:settings` lists them; secret values are never printed.
+- The local vision model key follows the same rules (`openai_compatible_api_key`, see above).
+- Env-only (never from the database): the remote kill switch, the Anthropic base URL, the local vision model base URL
+  and its `allow_private` / `allow_http` switches, the storage directory, the clamd DSN and the binary paths. `nowo:document-extract:settings` lists them; secret values are never printed.
 - Never commit anything that looks like a credential, not even in tests or demos; the Claude engine is tested with a
-  recorded HTTP fake.
+  recorded HTTP fake, the local vision model engine with a fake HTTP transport and a fake resolver.
 
 ### Logging and audit
 
@@ -241,6 +349,7 @@ with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are a
 | `pdftotext` | 30 s total / 15 s idle | `engines.pdf_text.*` |
 | `tesseract` per page | 60 s total / 30 s idle | `engines.tesseract.*` |
 | Claude request | 120 s total, 10 s connect, 2 retries, 16 000 output tokens | `engines.anthropic.*` |
+| Local vision model request | 180 s total, no retry, no redirect, 4 MiB answer, 8 000 output tokens, 10 pages | `engines.openai_compatible.*` |
 | clamd | 5 s connect, 60 s read | `scanner.clamd.*` |
 | Processing lease | 1 800 s (checked against the engine timeouts) | `routing.processing_lease` |
 | Attempts | 3 | `routing.max_attempts` |
@@ -266,6 +375,9 @@ Without Messenger, engines run in the upload request: enable `messenger.enabled`
   for money caps. The Claude SDK does not retry inside a call (`maxRetries` 0), so one reservation is one request.
 - Without Messenger (`messenger.enabled: false`, the default) extraction runs synchronously in the upload request
   (OCR and remote calls can take minutes). Enable Messenger with an async transport in production.
+- A self-hosted model on another machine is still a transfer of the document to that machine and its operator; the
+  bundle cannot verify where the endpoint runs or what it keeps (`region` / `retention` are the host's statements).
+  A compromised endpoint can return plausible values of the right shape: they still go through validation and review.
 - A worker that dies during a paid call is re-queued after the lease; the call may then run again (it is reported by
   its own usage event, and the budget guard counts it).
 
@@ -278,7 +390,7 @@ the house checklist (REQ-SEC-002).
 | --- | --- |
 | Policy | [ ] `.github/SECURITY.md` and this document are current for the release; supported versions table updated |
 | Dependencies | [ ] `composer audit --locked` clean for the package and for each demo (CI runs it); no abandoned or known-vulnerable requirement; dependency-floor job green |
-| Secrets | [ ] No secret in the diff, tests, fixtures or demos (the Claude engine is tested only with the recorded fake); `.env` and `.env.local` are in `.gitignore`; only placeholders are committed |
+| Secrets | [ ] No secret in the diff, tests, fixtures or demos (the Claude engine is tested only with the recorded fake, the local vision model engine only with the fake transport); `.env` and `.env.local` are in `.gitignore`; only placeholders are committed |
 | Recipe and config | [ ] `.symfony/recipe` and the sample configuration contain no credential and keep the safe defaults: remote engines off, `remote.enabled` env-only, caps 0, UI off, `allow_unauthenticated: false` |
 | Input | [ ] Every new input is validated (media type sniffed, size and page caps, id format, idempotency key pattern, subject checks) before use, and refusals do not echo the input |
 | Output | [ ] Twig autoescaping on, extracted values rendered as text, CSV cells guarded against formula injection, source preview served with `nosniff` and the sandboxing CSP, no new raw HTML |

@@ -20,11 +20,19 @@ document_extract:
     invoice: Faktura
     receipt: Ordainagiria
     bank_statement: Banku-extraktua
+    transfer_receipt: "Transferentzia-ziurtagiria"
+    card_statement: "Txartelaren extraktua"
+    utility_bill: "Hornidura-faktura"
   role:
     issuer: Igortzailea
     recipient: Hartzailea
     merchant: Merkataria
     account: Kontuaren titularra
+    ordering_party: "Agintzailea"
+    beneficiary: "Onuraduna"
+    holder: "Txartelaren titularra"
+    supplier: "Hornitzailea"
+    customer: "Bezeroa"
   reason:
     tax_id_exact: IFZ bera
     iban_exact: IBAN bera
@@ -46,6 +54,11 @@ document_extract:
     unsupported: Motorrak ez du fitxategi mota hau onartzen.
     attempts: 'Saiakera guztiak erabili dira; dokumentua ez da berriro prozesatuko.'
     review_expired: 'Inork ez zuen garaiz berrikusi; fitxategia eta datuak garbitu dira.'
+    too_many_accounts: 'Fitxategiak baimendutakoak baino kontu gehiago ditu; zatitu ezazu edo eskatu administratzaileari muga handitzeko.'
+    converter: 'Irudi-formatu hau (HEIC / HEIF) ezin da zerbitzari honetan bihurtu.'
+    image_too_large: 'Irudia handiegia da bihurtzeko.'
+    image_unreadable: 'Ezin izan da irudia irakurri.'
+    converter_failed: 'Irudiaren bihurketak huts egin du.'
   issue:
     FIELD_MISSING: Derrigorrezko eremu bat falta da.
     TAX_ID_INVALID: IFZ ez da baliozkoa.
@@ -67,6 +80,13 @@ document_extract:
     PERIOD_INVALID: Aldia hasi baino lehen amaitzen da.
     MOVEMENT_OUT_OF_PERIOD: Mugimendu bat extraktuaren aldiaren kanpoan dago.
     NO_MOVEMENTS: Extraktuak ez du mugimendurik.
+    ACCOUNTS_IGNORED: 'Fitxategiak irakurri ez diren beste kontu batzuk ditu (zatiketa desaktibatuta dago).'
+    AMOUNT_NOT_POSITIVE: "Zenbatekoak zero baino handiagoa izan behar du."
+    DATE_IN_FUTURE: "Data etorkizunekoa da."
+    BIC_INVALID: "BIC kodea ez da baliozkoa."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "Ordaintzeko zenbatekoa saldo berria baino handiagoa da."
+    CUPS_INVALID: "Hornidura-puntuaren kodea (CUPS) ez da baliozkoa."
+    CARD_NUMBER_MASKED: 'Txartel-zenbaki bat ezkutatu da; azken lau zifrak bakarrik gordetzen dira.'
   field:
     invoice:
       kind: Mota
@@ -149,6 +169,76 @@ document_extract:
           description: Mugimenduaren deskribapena
           reference: Mugimenduaren erreferentzia
           balance: Mugimenduaren osteko saldoa
+    transfer_receipt:
+      ordering_party:
+        name: "Agintzailearen izena"
+        tax_id: "Agintzailearen IFZ"
+        iban: "Agintzailearen IBAN"
+        email: "Agintzailearen helbide elektronikoa"
+        country: "Agintzailearen herrialdea"
+      beneficiary:
+        name: "Onuradunaren izena"
+        tax_id: "Onuradunaren IFZ"
+        iban: "Onuradunaren IBAN"
+        email: "Onuradunaren helbide elektronikoa"
+        country: "Onuradunaren herrialdea"
+        bic: "Onuradunaren BIC"
+      amount: "Zenbatekoa"
+      currency: "Moneta"
+      execution_date: "Gauzatze-data"
+      remittance_info: "Kontzeptua"
+      end_to_end_id: "Muturretik muturrerako erreferentzia"
+      scheme: "Eskema"
+    card_statement:
+      issuer: "Txartelaren jaulkitzailea"
+      card_last_four: "Txartelaren azken lau digituak"
+      holder_name: "Txartelaren titularra"
+      currency: "Moneta"
+      period_start: "Aldiaren hasiera"
+      period_end: "Aldiaren amaiera"
+      previous_balance: "Aurreko saldoa"
+      new_balance: "Saldo berria"
+      amount_due: "Ordaintzeko zenbatekoa"
+      payment_due_date: "Kargu-data"
+      movements:
+        '*':
+          date: "Mugimenduaren data"
+          merchant: "Merkataritza-gunea"
+          amount: "Mugimenduaren zenbatekoa"
+          currency: "Jatorrizko moneta"
+          original_amount: "Jatorrizko zenbatekoa"
+    utility_bill:
+      supplier:
+        name: "Hornitzailearen izena"
+        tax_id: "Hornitzailearen IFZ"
+        iban: "Hornitzailearen IBAN"
+        email: "Hornitzailearen helbide elektronikoa"
+        country: "Hornitzailearen herrialdea"
+      customer:
+        name: "Bezeroaren izena"
+        tax_id: "Bezeroaren IFZ"
+        iban: "Bezeroaren IBAN"
+        email: "Bezeroaren helbide elektronikoa"
+        country: "Bezeroaren herrialdea"
+      number: "Zenbakia"
+      issue_date: "Jaulkipen-data"
+      due_date: "Epemuga"
+      currency: "Moneta"
+      supply_address: "Hornidura-helbidea"
+      supply_point_id: "Hornidura-puntuaren identifikatzailea"
+      period_start: "Aldiaren hasiera"
+      period_end: "Aldiaren amaiera"
+      consumption:
+        value: "Kontsumoa"
+        unit: "Kontsumo-unitatea"
+      subtotal: "Zerga-oinarria"
+      tax_total: "Zergak guztira"
+      total: "Guztira"
+      taxes:
+        '*':
+          rate: "Zerga-tasa"
+          base: "Zergaren oinarria"
+          amount: "Zergaren kuota"
   error:
     subject: Lotutako erregistroa ez da baliozkoa.
     DOCX_001: Igoera baztertu da.
@@ -176,6 +266,11 @@ document_extract:
       converter: Ezin izan da fitxategia bihurtu.
       subject: Lotutako erregistro bat ez da baliozkoa edo ezin da lotu.
       idempotency_key: Berriro saiatzeko gakoa ez da baliozkoa.
+      idempotency_conflict: "Berriro saiatzeko gakoa beste fitxategi baterako erabili da jada."
+  collection:
+    lines: 'Lerroak'
+    taxes: 'Zergak'
+    movements: 'Mugimenduak'
   ui:
     index:
       title: Dokumentuak
@@ -213,6 +308,8 @@ document_extract:
       uploaded: Igota
       duplicate: Bikoiztua
       duplicate_of: Fitxategi bera lehenago igo zen; ireki aurreko dokumentua.
+      split: '%part%. kontua'
+      split_open: 'Fitxategi bereko beste kontu bat: ireki ezazu.'
       remote: 'Urruneko motorra'
       remote_skipped: 'Urruneko motor bat saltatu da (%reason%); emaitza hau tokiko motor batena da.'
       remote_skipped_until: 'Urruneko motorra saltatuta (%reason%) %date% arte; emaitza hau tokiko motor batena da.'
@@ -239,8 +336,33 @@ document_extract:
       save: Gorde zuzenketak
       approve: Onartu
       reject: Baztertu
+      automatic: 'Onarpen automatikoa'
+      automatic_until: 'Automatikoki onartua; berrikusteko berriro ireki daiteke %date% arte.'
+      automatic_final: 'Automatikoki onartua.'
+      reopen: 'Berriro ireki berrikusteko'
     export:
       json: Esportatu %type% (JSON)
+    rows:
+      dialog: 'Errenkada'
+      add: 'Gehitu errenkada bat'
+      add_title: 'Gehitu errenkada bat hemen: %collection%'
+      edit: 'Editatu'
+      edit_title: 'Editatu %position%. errenkada (%collection%)'
+      remove: 'Kendu'
+      remove_title: 'Kendu %position%. errenkada (%collection%)'
+      remove_intro: 'Errenkada kendu eta dokumentua berriro egiaztatzen da. Onartu aurretik berriro gehi dezakezu.'
+      save: 'Gorde errenkada'
+      number: '#'
+      actions: 'Ekintzak'
+      position: 'Posizioa'
+      position_help: 'Errenkadaren zenbakia zerrendan. Utzi hutsik errenkada dagoen tokian uzteko edo amaieran gehitzeko.'
+      empty: 'Ez dago errenkadarik.'
+      caption: '%collection% (%page%/%pages% orria)'
+      pager: '%collection%: orriak'
+      page: '%page%/%pages% orria'
+      prev: 'Aurrekoa'
+      next: 'Hurrengoa'
+      save_failed: 'Ez da gorde. Baliteke dokumentua aldatu izana formulario hau ireki zenuenetik: kargatu berriro orria eta saiatu berriro.'
     message:
       title: Ekintza ezin izan da burutu
       what: Zer gertatu da

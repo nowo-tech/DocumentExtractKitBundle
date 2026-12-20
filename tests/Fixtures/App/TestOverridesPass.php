@@ -15,7 +15,7 @@ use function str_starts_with;
 
 /**
  * Test overrides applied after every extension: the MockClock as `clock`, a {@see ConflictingWriteRunner} around the
- * bundle's write runner, and every service of the bundle (and a few
+ * bundle's write runner, the synthetic `test.llm_http` as the local model engine's HTTP client (feature `fake_llm`), and every service of the bundle (and a few
  * framework ones the tests read) public, so they survive the removal of unused private services.
  */
 final class TestOverridesPass implements CompilerPassInterface
@@ -29,6 +29,9 @@ final class TestOverridesPass implements CompilerPassInterface
         // The bundle's writes go through a runner a test can make give up on a lock conflict.
         $container->register('test.write_runner', ConflictingWriteRunner::class)->setArguments([new Reference(DbalWriteRunner::class)])->setPublic(true);
         $container->setAlias(WriteRunnerInterface::class, 'test.write_runner')->setPublic(true);
+        if ($container->hasDefinition('test.llm_http') && $container->hasDefinition('nowo_document_extract_kit.openai_compatible.http_client')) {
+            $container->setAlias('nowo_document_extract_kit.openai_compatible.http_client', 'test.llm_http');
+        }
         foreach ($container->getDefinitions() as $id => $definition) {
             if ($this->exposed($id)) {
                 $definition->setPublic(true);

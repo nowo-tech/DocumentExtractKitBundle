@@ -19,13 +19,17 @@
 
 ```
 src/Domain/Model/           value objects: TenantId, ActorId, DocumentId, SubjectRef, Extraction, ExtractionStatus,
-                            SourceFile, PartyMatch, ApprovedDocument, ExactText (identifier rules)
-src/Domain/Document/        typed documents: Invoice, InvoiceLine, TaxLine, Receipt, BankStatement, Movement, Party
+                            SourceFile, PartyMatch, ApprovedDocument, ExactText (identifier rules), ListCursor
+                            (keyset position of the API list)
+src/Domain/Document/        typed documents: Invoice, InvoiceLine, TaxLine, Receipt, BankStatement, Movement, Party,
+                            TransferReceipt, CardStatement, CardMovement, UtilityBill
 src/Domain/Type/            DocumentTypeInterface, AbstractDocumentType, ReceiptType, InvoiceType, BankStatementType,
+                            TransferReceiptType, CardStatementType, UtilityBillType,
                             Schema (JSON schema helpers)
 src/Domain/Extraction/      engine SPI values: ExtractionInput, EngineCandidate, EngineUsage, ExtractionResult,
                             AbstractDocumentExtractor (optional base for engines)
-src/Domain/Validation/      ValidationReport, Issue, Severity, TaxIdValidator, IbanValidator
+src/Domain/Validation/      ValidationReport, Issue, Severity, TaxIdValidator, IbanValidator, BicValidator,
+                            CupsValidator
 src/Domain/Port/            ports (below) and their value types: BudgetRequest, BudgetDecision, DocumentAction,
                             EngineKind, ExportOptions, ScanVerdict, PdfFacts
 src/Domain/Event/           after-commit events (ids, codes and figures only)
@@ -34,7 +38,8 @@ src/Domain/Audit/           AuditEntry
 src/Domain/Support/         Decimal (exact amounts), Coerce (untrusted values)
 src/Application/            IntakeService, ExtractionPipeline, ReviewService, ExtractionQueries, ExtractionReader,
                             ExportService, Maintenance, PersonalData, EngineRegistry, DocumentTypeRegistry,
-                            PartyMatcher, Settings, SettingsCatalog, Auditor, MediaTypes, IntakeRequest
+                            PartyMatcher, Settings, SettingsCatalog, Auditor, MediaTypes, IntakeRequest,
+                            IntakeOutcome, ApiDocumentPresenter (UI-free array shapes of the REST API)
 src/Infrastructure/Engine/  Norma43Parser, Camt053Parser, OfxParser, CsvStatementParser (+ CsvMapping),
                             PdfTextEngine (pdftotext), TesseractEngine (pdftoppm + tesseract),
                             PdfInfoInspector (pdfinfo: page count and sizes)
@@ -48,10 +53,13 @@ src/Infrastructure/Process/ SymfonyCommandRunner (timed subprocesses)
 src/Infrastructure/Config/  ConfiguredConfigProvider
 src/Infrastructure/Support/ defaults: SynchronousQueue, ConfiguredTenantPolicy, NullPartyResolver, OpenSubjectAccess,
                             PsrLogAuditSink, UuidV7IdGenerator, TempFiles
-src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (review pages), Security (guard, access
+src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (review pages; REST API:
+                            DocumentExtractApiController, ApiProblem, ApiOptions), Security (guard, access
                             checkers, actor and tenant resolvers), DependencyInjection (configuration tree, service
                             definitions, compiler passes)
 src/Bridge/Anthropic/       AnthropicExtractor, AnthropicClientFactory (anthropic-ai/sdk)
+src/Bridge/OpenAiCompatible/ OpenAiCompatibleExtractor, OpenAiCompatibleClient (symfony/http-client contracts,
+                            nowo-tech/outbound-url-guard-bundle)
 src/Bridge/Messenger/       ProcessExtraction, ProcessExtractionHandler, MessengerExtractionQueue
 src/Bridge/AuditKit/        AuditKitAuditSink
 src/Bridge/RuntimeSetting/  RuntimeSettingConfigProvider (nowo-tech/runtime-setting-contract)
@@ -65,7 +73,9 @@ on who is asking takes the `TenantId` (and the `ActorId` where it matters).
 
 | Port | Role | Default adapter |
 | --- | --- | --- |
-| `DocumentExtractorInterface` | An engine of the cascade | Parsers, `PdfTextEngine`, `TesseractEngine`, `AnthropicExtractor` |
+| `DocumentExtractorInterface` | An engine of the cascade | Parsers, `PdfTextEngine`, `TesseractEngine`, `AnthropicExtractor`, `OpenAiCompatibleExtractor` |
+| `PdfPageRendererInterface` | PDF pages as PNG images for an image-only engine (0.2) | `PopplerPageRenderer` |
+| `OpenAiCompatibleSettingsInterface` | Model id and API key of the local vision model engine, per tenant (0.2; optional on a `settings_provider`) | `ConfiguredConfigProvider`, `RuntimeSettingConfigProvider` |
 | `ExtractionStoreInterface` | Extractions, subject links, party keys, line / movement rows; optimistic versioning | `DbalExtractionStore` |
 | `ExtractionReaderInterface` | Approved documents for consumers | `ExtractionReader` |
 | `ExtractionQueueInterface` | Hand a stored document to the pipeline | `SynchronousQueue`, `MessengerExtractionQueue` |
@@ -119,7 +129,7 @@ unlisted vendor namespace, or a class under `src/` that belongs to no layer fail
 | `Application` | `Application` | `Domain`, `psr/*` contracts, `nowo-tech/transaction-contract` |
 | `Infrastructure` | `Infrastructure` except the UI edge and DI | `Domain`, `Application`, PSR, transaction-contract, Symfony, Doctrine, transaction-doctrine |
 | `UI` | `Infrastructure\Symfony\{Command, Controller, Form, Routing, Security}` | `Domain`, `Application`, `Infrastructure`, Symfony, UiKit, FormKit, Twig |
-| `Bridge` | `Bridge` | `Domain`, `Application`, PSR (incl. HTTP), runtime-setting-contract, the Anthropic SDK, AuditKit, Symfony (Messenger); never `Infrastructure` |
+| `Bridge` | `Bridge` | `Domain`, `Application`, PSR (incl. HTTP), runtime-setting-contract, the Anthropic SDK, AuditKit, Symfony (Messenger), Symfony contracts (HttpClient) and the outbound URL guard (local vision model engine); never `Infrastructure` |
 | `DependencyInjection` | `Infrastructure\Symfony\DependencyInjection`, `NowoDocumentExtractKitBundle` | every layer (composition root) |
 
 `skip_violations` stays empty: transaction-contract's `ConcurrencyConflict` is a framework-free contract type, allowed
@@ -132,7 +142,7 @@ in Application by REQ-ARCH-002. The list may only shrink.
 ```
 page / command / host handler ─▶ IntakeService::intake(IntakeRequest)
     document type known · idempotency key format · subjects ≤ max_subjects and SubjectAccess::canLink()
-    ─▶ size ≤ max_bytes · media type sniffed (HEIC refused) · pages ≤ max_pages · SHA-256
+    ─▶ size ≤ max_bytes · media type sniffed (HEIC refused unless engines.heic) · pages ≤ max_pages · SHA-256
     ─▶ same idempotency key within 24 h? return it · reusable duplicate? return it
     ─▶ MalwareScanner::scan()  (not Clean ⇒ refused)
     ─▶ SourceFileStore::put() ─▶ write unit { store->insert() } ─▶ audit ─▶ queue->enqueue(id)

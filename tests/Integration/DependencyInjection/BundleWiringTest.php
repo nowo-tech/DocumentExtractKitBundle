@@ -9,6 +9,8 @@ use InvalidArgumentException;
 use LogicException;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
+use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
 use Nowo\DocumentExtractKitBundle\Application\ExtractionPipeline;
@@ -20,10 +22,13 @@ use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleClient;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ActorResolverInterface;
@@ -33,8 +38,10 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionBudgetGuardInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageRendererInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
@@ -43,10 +50,14 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageRenderer;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\PsrLogAuditSink;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\SynchronousQueue;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\ApiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
@@ -60,6 +71,9 @@ use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\CleanScanner;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HeaderTenantResolver;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HostSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use Nowo\DocumentExtractKitBundle\Tests\Support\Extractions;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakeImageConverter;
+use Nowo\OutboundUrlGuardBundle\Guard\RuntimeOutboundUrlGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
@@ -109,6 +123,13 @@ final class BundleWiringTest extends KernelTestCase
         self::assertFalse($settings->remoteEnabled);
         self::assertSame(20, $settings->maxPages(new TenantId('default')));
         self::assertSame(1800, $settings->processingLease);
+        self::assertTrue($settings->splitAccounts);
+        self::assertSame(20, $settings->maxAccounts);
+        $types = $this->service(DocumentTypeRegistry::class, DocumentTypeRegistry::class);
+        foreach (['invoice', 'receipt', 'bank_statement', 'transfer_receipt', 'card_statement', 'utility_bill'] as $type) {
+            self::assertNotNull($types->get($type), $type);
+        }
+        self::assertNotContains('supply_address', $types->get('utility_bill')?->csvTables()['header'] ?? []);
 
         // The routes import stays valid while the UI is off: no route.
         $router = $this->service('router', RouterInterface::class);
@@ -130,6 +151,7 @@ final class BundleWiringTest extends KernelTestCase
             'remote'            => ['enabled' => true, 'tenants' => ['acme'], 'daily_calls' => 5, 'max_pages' => 4],
             'engines'           => ['disabled' => ['tesseract'], 'csv' => ['mappings' => ['bank' => ['header' => 'Date,Amount', 'columns' => ['date' => 0, 'amount' => 1]]]]],
             'routing'           => ['prefer' => 'remote'],
+            'export'            => ['include_address' => true],
         ]);
 
         self::assertInstanceOf(HeaderTenantResolver::class, $container->get(TenantResolverInterface::class));
@@ -143,6 +165,7 @@ final class BundleWiringTest extends KernelTestCase
         self::assertSame(3, $settings->maxSubjects);
         self::assertTrue($settings->reuseDuplicates);
         self::assertSame(4, $settings->remoteMaxPages);
+        self::assertContains('supply_address', $this->service(DocumentTypeRegistry::class, DocumentTypeRegistry::class)->get('utility_bill')?->csvTables()['header'] ?? []);
         $policy = $this->service(TenantPolicyInterface::class, TenantPolicyInterface::class);
         self::assertTrue($policy->allowsRemote(new TenantId('acme'), 'anthropic'));
         self::assertFalse($policy->allowsRemote(new TenantId('other'), 'anthropic'));
@@ -228,6 +251,86 @@ final class BundleWiringTest extends KernelTestCase
     }
 
     #[Test]
+    public function theLocalModelEngineIsRegisteredWithItsOwnGuardWhenEnabled(): void
+    {
+        $container = $this->boot(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'https://models.example.net/v1', 'model' => 'local-vision', 'count_in_budget' => false]]]);
+
+        $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
+        self::assertContains(OpenAiCompatibleExtractor::NAME, $names);
+        self::assertTrue($this->service(OpenAiCompatibleExtractor::class, OpenAiCompatibleExtractor::class)->meteredByHost());
+        self::assertSame('https://models.example.net/v1/chat/completions', $this->service(OpenAiCompatibleClient::class, OpenAiCompatibleClient::class)->endpoint());
+        self::assertInstanceOf(RuntimeOutboundUrlGuard::class, $container->get('nowo_document_extract_kit.openai_compatible.url_guard'));
+        self::assertInstanceOf(PopplerPageRenderer::class, $container->get(PdfPageRendererInterface::class));
+        self::assertSame('local-vision', $this->service(Settings::class, Settings::class)->openAiCompatibleModel(new TenantId('default')), 'the bundle source answers when the provider does not');
+    }
+
+    #[Test]
+    public function heicConversionAndAutoApprovalAreOffByDefault(): void
+    {
+        $container = $this->boot();
+
+        self::assertFalse($container->has(HeifConverter::class));
+        self::assertFalse($container->has(ImageConverterInterface::class));
+        $auto = $this->service(AutoApproval::class, AutoApproval::class);
+        self::assertSame('disabled', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, engine: 'norma43', confidence: 1.0)));
+        self::assertSame(0.98, $this->service(Settings::class, Settings::class)->autoApprovalMinConfidence(new TenantId('default')));
+    }
+
+    #[Test]
+    public function heicConversionUsesTheBundleConverterOrTheHostOne(): void
+    {
+        $container = $this->boot(['engines' => ['prlimit' => '/usr/bin/prlimit', 'heic' => ['enabled' => true, 'heif_info' => '/bin/sh', 'heif_convert' => '/bin/sh']]]);
+        self::assertInstanceOf(HeifConverter::class, $container->get(ImageConverterInterface::class));
+        self::assertInstanceOf(ExtractionPipeline::class, $container->get(ExtractionPipeline::class));
+
+        $container = $this->boot(['engines' => ['heic' => ['enabled' => true, 'converter' => 'test.image_converter']]]);
+        self::assertInstanceOf(FakeImageConverter::class, $container->get(ImageConverterInterface::class));
+    }
+
+    #[Test]
+    public function autoApprovalIsWiredFromItsSection(): void
+    {
+        $this->boot(['auto_approval' => ['enabled' => true, 'tenants' => ['default'], 'document_types' => ['bank_statement'], 'min_confidence' => 0.95, 'max_total' => '5000.00', 'actor' => 'bot:books', 'reopen_hours' => 0]]);
+
+        $auto = $this->service(AutoApproval::class, AutoApproval::class);
+        $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '10.00'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95);
+        self::assertNull($auto->refusal($doc));
+        self::assertSame('amount', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '5000.01'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95)));
+        self::assertSame('tenant', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'other', documentType: 'bank_statement', engine: 'norma43', confidence: 0.95)));
+        self::assertSame('engine', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', engine: 'tesseract', confidence: 0.95)));
+        self::assertTrue($this->service(TenantPolicyInterface::class, TenantPolicyInterface::class)->autoApproval(new TenantId('default'), 'bank_statement'));
+    }
+
+    #[Test]
+    public function aNonParserAutoApprovalEngineIsWarnedAboutInTheCompilerLog(): void
+    {
+        $warned = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement'], 'engines' => ['norma43', 'tesseract']]])->getParameter('test.compiler_log');
+        self::assertIsString($warned);
+        self::assertStringContainsString('AutoApprovalEnginesPass: [WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract)', $warned);
+        $quiet = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement']]])->getParameter('test.compiler_log');
+        self::assertIsString($quiet);
+        self::assertStringNotContainsString('AutoApprovalEnginesPass', $quiet, 'the default parsers');
+    }
+
+    #[Test]
+    public function theLocalModelEngineIsAbsentByDefault(): void
+    {
+        $container = $this->boot();
+
+        self::assertFalse($container->has(OpenAiCompatibleExtractor::class));
+        self::assertFalse($container->has('nowo_document_extract_kit.openai_compatible.url_guard'));
+    }
+
+    #[Test]
+    public function theLocalModelTimeoutCountsInTheLease(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('processing_lease (900 s) must cover the engine timeouts (1000 s)');
+
+        $this->boot(['routing' => ['processing_lease' => 900], 'engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'https://models.example.net/v1', 'model' => 'm']]], [], 'standard', false);
+    }
+
+    #[Test]
     public function aLeaseShorterThanTheEngineTimeoutsFailsTheBuild(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -293,6 +396,39 @@ final class BundleWiringTest extends KernelTestCase
         $routes = $this->service('router', RouterInterface::class)->getRouteCollection();
         self::assertSame('/admin/docs', $routes->get(DocumentExtractRouteLoader::PREFIX . 'index')?->getPath());
         self::assertSame('/admin/docs/{id}/source', $routes->get(DocumentExtractRouteLoader::PREFIX . 'source')?->getPath());
+    }
+
+    #[Test]
+    public function theApiIsRegisteredWithoutThePagesAndItsPrefixIsAParameter(): void
+    {
+        $container = $this->boot(['api' => ['enabled' => true, 'path_prefix' => '/v/', 'per_page' => 20, 'require_authorization_header' => false, 'allowed_auth_schemes' => ['Bearer', 'ApiKey']]], ['security' => true]);
+
+        self::assertInstanceOf(DocumentExtractApiController::class, $container->get(DocumentExtractApiController::class));
+        self::assertFalse($container->has(DocumentExtractController::class));
+        self::assertSame('/v/document-extract/v1', $container->getParameter('nowo_document_extract_kit.api_prefix'));
+        $options = $this->service(ApiOptions::class, ApiOptions::class);
+        self::assertSame([false, 20], [$options->requireAuthorizationHeader, $options->perPage]);
+        self::assertTrue($options->allowsScheme('apikey abc'));
+        self::assertFalse($options->allowsScheme('Basic YWRtaW46eA=='));
+    }
+
+    #[Test]
+    public function thePagesAndTheApiShareOneGuardAndChecker(): void
+    {
+        $container = $this->boot(['ui' => ['enabled' => true], 'api' => ['enabled' => true, 'rate_limiter' => 'limiter.document_extract_api'], 'security' => ['access_checker' => 'test.access_checker']], ['ui' => true, 'api' => true, 'rate_limit' => true]);
+
+        self::assertInstanceOf(DocumentExtractController::class, $container->get(DocumentExtractController::class));
+        self::assertInstanceOf(DocumentExtractApiController::class, $container->get(DocumentExtractApiController::class));
+        self::assertNotInstanceOf(RoleAccessChecker::class, $container->get(AccessCheckerInterface::class));
+    }
+
+    #[Test]
+    public function theApiPrefixParameterExistsWhileTheApiIsOff(): void
+    {
+        $container = $this->boot();
+
+        self::assertSame('/api/document-extract/v1', $container->getParameter('nowo_document_extract_kit.api_prefix'));
+        self::assertFalse($container->has(DocumentExtractApiController::class));
     }
 
     #[Test]

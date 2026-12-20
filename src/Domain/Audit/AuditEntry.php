@@ -47,11 +47,17 @@ final readonly class AuditEntry
     /** Access refused by the access checker. */
     public const ACCESS = 'access';
 
+    /** An automatic approval reopened (allowed, or denied + reason `not_reopenable`). */
+    public const REOPEN = 'reopen';
+
     /** Allowed / done. */
     public const OUTCOME_ALLOWED = 'allowed';
 
     /** Refused / denied. */
     public const OUTCOME_DENIED = 'denied';
+
+    /** Done by the fenced auto-approval (actor: the configured system actor; context: engine and confidence). */
+    public const OUTCOME_AUTOMATIC = 'automatic';
 
     /**
      * @param string $reason a code (`infected`, `tenant_day_calls`, `view`…) or null

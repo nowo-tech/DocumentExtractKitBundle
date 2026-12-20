@@ -10,6 +10,7 @@
 - [Processing](#processing)
   - [Messenger retries, failure transport and idempotency](#messenger-retries-failure-transport-and-idempotency)
 - [Reviewing from PHP](#reviewing-from-php)
+  - [Rows of lines, taxes and movements (0.2)](#rows-of-lines-taxes-and-movements-02)
 - [Reading approved documents](#reading-approved-documents)
 - [Events](#events)
   - [Usage events and deduplication](#usage-events-and-deduplication)
@@ -27,7 +28,9 @@
 - [Personal data (GDPR)](#personal-data-gdpr)
 - [Validation issues](#validation-issues)
 - [Errors](#errors)
+- [REST API](#rest-api)
 - [Review pages](#review-pages)
+  - [Rows in a deferred modal (0.2)](#rows-in-a-deferred-modal-02)
   - [Upload in a deferred modal (0.1.1)](#upload-in-a-deferred-modal-011)
 
 ## Concepts
@@ -38,7 +41,7 @@
 | **Tenant** | Opaque `TenantId` the extraction belongs to (`default` in single-tenant applications) |
 | **Actor** | Opaque `ActorId` of the uploader or reviewer (a user identifier, `cli:<name>`) |
 | **Subject** | A record of **your** application the document belongs to (`SubjectRef(type, id)`: a company, an expense report…), stored by reference only |
-| **Document type** | `receipt`, `invoice`, `bank_statement` or yours: the JSON schema, normalisation, validation and CSV tables |
+| **Document type** | `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill` or yours: the JSON schema, normalisation, validation and CSV tables |
 | **Engine** | Something that reads a document: a parser, the PDF text layer, OCR, a remote AI provider, or yours |
 | **Status** | `queued` → `processing` → `pending_review` → `approved` / `rejected`; `deferred` (retry or budget), `failed` |
 
@@ -48,7 +51,7 @@ Application layer, so the same calls work in a controller, a command handler, a 
 ## Taking a document in
 
 `Nowo\DocumentExtractKitBundle\Application\IntakeService::intake(IntakeRequest)` checks the type, size and pages
-against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF, scans the file (mandatory),
+against the tenant's limits, sniffs the media type from the bytes, refuses HEIC / HEIF (unless `engines.heic.enabled`), scans the file (mandatory),
 asks your subject access whether the uploader may link it to the given records, stores it, inserts the extraction and
 queues it after the commit. It returns the `Extraction` or throws `IntakeRefusedException` (`DOCX_001`, with a
 `reason`). The file at `path` is copied by the store: delete your temporary file afterwards. PDF pages are counted by
@@ -173,7 +176,15 @@ to a private scratch file and runs the engine cascade. The outcome is one of:
 | `pending_review` | An engine produced a result | — |
 | `deferred` | A transient failure (retried after `routing.retry_delay`) | `engine_unavailable`, `source_unreadable` |
 | `deferred` | Every allowed remote engine was refused by a budget | `budget` (with `retryAfter`; no attempt spent) |
-| `failed` | Attempts exhausted, or nothing could read it | `engine_unavailable`, `no_engine`, `source_purged`, `document_type` |
+| `failed` | Attempts exhausted, or nothing could read it | `engine_unavailable`, `no_engine`, `source_purged`, `document_type`, `too_many_accounts` |
+
+A **Norma 43 file with several accounts** (Q-DX2-6) gives one extraction per account: the uploaded document is the
+first account, each further account a new `pending_review` extraction of the same tenant, uploader, source file and
+subjects, written in the same write unit (`split_group` = the first part's id, `split_part` 1, 2, …; one
+`DocumentExtracted` per part). `engines.norma43.split_accounts: false` keeps the first account only (warning
+`ACCOUNTS_IGNORED`); more than `engines.norma43.max_accounts` accounts fail the document (`too_many_accounts`). A
+re-upload of the file points each part at the same part of the earlier upload; the source file is purged once no part
+needs it, and erasing one part erases the whole file.
 
 `DocumentExtracted` is dispatched for each of them. Run `nowo:document-extract:process <id>` to process a waiting
 document by hand, and schedule `nowo:document-extract:maintain`: it re-queues documents left `queued` / `deferred`,
@@ -229,9 +240,37 @@ $doc = $review->linkSubject($tenant, $id, $doc->version, $actor, new SubjectRef(
 $doc = $review->approve($tenant, $id, $doc->version, $actor);      // or reject()
 ```
 
-Corrections are `field path => string|null` over the type's `editableFields()` (scalar fields; lines and movements are
-changed by re-extraction). Corrected fields get confidence 1, the payload is normalised and validated again and the
-parties are matched again. Approving or rejecting fixes the retention dates of the source file and the data.
+Corrections are `field path => string|null` over the type's `editableFields()` (`lines.3.amount` changes a field of an
+existing row). Corrected fields get confidence 1, the payload is normalised and validated again and the parties are
+matched again. Approving or rejecting fixes the retention dates of the source file and the data.
+
+### Rows of lines, taxes and movements (0.2)
+
+The lists a type opens to editing (`AbstractDocumentType::editableCollections()`: invoice and receipt `lines` and
+`taxes`, bank statement `movements`) take rows added, changed, moved and removed. A row is addressed by its 0-based
+position, which only means something at the version the reviewer saw:
+
+```php
+$lists = $review->collections($type); // ['lines' => ['max' => 500, 'fields' => ['description', 'quantity', …]], …]
+
+$doc = $review->addRow($tenant, $id, $version, $actor, 'lines', ['description' => 'Delivery', 'amount' => '5.00']);        // at the end
+$doc = $review->addRow($tenant, $id, $doc->version, $actor, 'taxes', ['rate' => '21', 'base' => '10.00', 'amount' => '2.10'], 0); // first
+$doc = $review->editRow($tenant, $id, $doc->version, $actor, 'lines', 1, ['amount' => '5.50'], 0);   // change and move to the top
+$doc = $review->removeRow($tenant, $id, $doc->version, $actor, 'movements', 41);
+```
+
+- Values are `row field => string|null` over the row fields (the `<collection>.*.<field>` paths of `editableFields()`),
+  at most 500 bytes each; fields left out of `editRow()` keep their value. Anything else throws
+  `InvalidReviewDataException` (`DOCX_004`) naming the list or the refused `<collection>.*.<field>` paths: an unknown or
+  closed list, a missing row, a position outside the list, an empty new row, a full list (`Invoice::MAX_LINES`,
+  `Invoice::MAX_TAXES`, `BankStatement::MAX_MOVEMENTS`).
+- A newer version throws `StaleExtractionException` (`DOCX_003`), so two reviewers never overwrite each other's rows;
+  only extractions pending review change.
+- The whole payload is normalised and validated again (sums, balances, continuity…); the field confidence follows its
+  row when rows shift, and changed or added fields get confidence 1. The `line` / `movement` query rows are rewritten in
+  the same write unit. An `editRow()` that changes nothing writes nothing.
+- Each change is audited as `correct` with `collection`, `rows_added`, `rows_removed`, `rows_changed` (never values)
+  and dispatches `DocumentCorrected` after the commit.
 
 ## Reading approved documents
 
@@ -262,6 +301,7 @@ never document content or names.
 | `DocumentExtracted` | After each processing run | `status` (`pending_review`, `deferred`, `failed`), `engine`, `confidence`, `errorCount`, `reason`, `retryAfter`, `subjects`, `extractionVersion` |
 | `DocumentApproved` | A reviewer approved | `reviewer`, `subjects`, `extractionVersion` |
 | `DocumentRejected` | A reviewer rejected | `reviewer`, `subjects`, `extractionVersion` |
+| `DocumentCorrected` | A reviewer corrected fields or rows (0.2) | `reviewer`, `fieldsChanged`, `collection`, `rowsAdded`, `rowsRemoved`, `rowsChanged`, `extractionVersion` |
 | `DocumentErased` | An extraction was deleted | `reason` (`document`, `subject`, `tenant`), `subjects` |
 | `ExtractionUsageRecorded` | After **every** engine call | see below |
 
@@ -620,6 +660,20 @@ final readonly class OrganisationSettings implements DocumentExtractKitConfigPro
 Configure it with `settings_provider: App\…\OrganisationSettings`. It is asked on every use and every answer is
 clamped; never cache the API key in a property (worker mode).
 
+To answer the local vision model settings per tenant too (0.2), also implement `OpenAiCompatibleSettingsInterface`;
+without it they come from the bundle configuration or the runtime settings:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
+
+final readonly class OrganisationSettings implements DocumentExtractKitConfigProviderInterface, OpenAiCompatibleSettingsInterface
+{
+    // … the methods above …
+    public function openAiCompatibleModel(TenantId $tenant): ?string { return $this->settings->string($tenant->value, 'docs.local_model', null); }
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string { return $this->secrets->get($tenant->value, 'local_model'); }
+}
+```
+
 ## Payload cipher
 
 ```php
@@ -778,13 +832,17 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 | `DUE_BEFORE_ISSUE`, `PERIOD_INVALID` | error | Dates out of order |
 | `BALANCE_MISMATCH`, `BALANCE_CONTINUITY` | error | Opening balance + movements ≠ closing balance; running balances break |
 | `MOVEMENT_OUT_OF_PERIOD`, `NO_MOVEMENTS` | warning | Statement movements outside the period, or none |
+| `BIC_INVALID`, `CUPS_INVALID` | error | BIC (ISO 9362) or electricity / gas supply point id (CUPS control letters) wrong |
+| `AMOUNT_NOT_POSITIVE`, `DATE_IN_FUTURE` | error | Transfer amount zero or negative; execution date after today |
+| `AMOUNT_DUE_EXCEEDS_BALANCE` | warning | Card statement amount due above the new balance |
+| `ACCOUNTS_IGNORED` | warning | A Norma 43 file holds more accounts and `engines.norma43.split_accounts` is off |
 | `CURRENCY_MISSING`, `NEGATIVE_TOTAL`, `CORRECTED_INVOICE_MISSING` | warning | Missing currency, negative total on an invoice that is not a credit note, credit note without the corrected invoice number |
 
 ## Errors
 
 | Code | Exception | HTTP (pages) | Meaning |
 | --- | --- | --- | --- |
-| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages` (too many), `pdf_unreadable` (broken, encrypted or ambiguous PDF), `pdf_inspector_missing` (`pdfinfo` not installed), `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF), `subject`, `idempotency_key` |
+| `DOCX_001` | `IntakeRefusedException` | 422 | Intake refused; `reason`: `type`, `size`, `pages` (too many), `pdf_unreadable` (broken, encrypted or ambiguous PDF), `pdf_inspector_missing` (`pdfinfo` not installed), `empty`, `infected`, `scan_failed`, `document_type`, `storage`, `converter` (HEIC / HEIF without `engines.heic`), `subject`, `idempotency_key` |
 | `DOCX_002` | `ExtractionNotFoundException` | 404 | Unknown id, or another tenant's (ids cannot be probed) |
 | `DOCX_003` | `StaleExtractionException` | 409 | Changed since loaded: reload, do not repeat |
 | `DOCX_004` | `InvalidReviewDataException` | 422 | Corrections do not fit the type (`fields` lists the paths) |
@@ -797,6 +855,12 @@ are `error` (approval still possible, the reviewer sees them) or `warning`:
 
 Every exception extends `DocumentExtractKitException` with `errorCode()` and `messageKey()` (translation domain
 `NowoDocumentExtractKitBundle`). Messages are static: they never quote a document value, a file name or a key.
+
+## REST API
+
+`api.enabled: true` adds a versioned REST API (`/api/document-extract/v1` by default) for upload, list, status, typed
+result, corrections, approve / reject and links, with the same access checks, idempotency and audit as the pages.
+Reference, curl examples and the OpenAPI contract: [API.md](API.md).
 
 ## Review pages
 
@@ -820,9 +884,33 @@ The pages live under `ui.path_prefix` (default `/document-extract`); see
 | Review | `GET {prefix}/{id}` | `view` |
 | Source preview / download | `GET {prefix}/{id}/source` | `view` |
 | Correct | `POST {prefix}/{id}/correct` | `review` |
+| Add / edit / remove a row (a full page, or the fragment of the row dialog; `?version=` the version shown) | `GET/POST {prefix}/{id}/rows/{collection}/add`, `/{index}/edit`, `/{index}/remove` | `review` |
 | Approve / reject | `POST {prefix}/{id}/approve`, `/reject` | `approve` |
 | Link / unlink a record | `POST {prefix}/{id}/link`, `/unlink` | `link` |
 | Export | `GET {prefix}/export/{type}.{format}` (`?table=`) | `export` |
+
+### Rows in a deferred modal (0.2)
+
+On the review page each editable list (`lines`, `taxes`, `movements`) is a table of its own, below the extracted fields,
+paged by `ui.per_page` (`?lines_page=`, `?movements_page=`…), so a statement with thousands of movements renders one
+page. For a reviewer of a document pending review:
+
+- **Add a row**, **Edit** and **Remove** are plain links to `{prefix}/{id}/rows/{collection}/add`,
+  `/{index}/edit` and `/{index}/remove` (the no-JavaScript path and the deep link) that open the small form in one
+  deferred row dialog (`#document-extract-row-dialog`, `data-testid="document-extract-row-dialog"`), like the upload
+  dialog: `X-Nowo-Dialog: 1` answers the fragment (`_row_fragment.html.twig`), anything else the full page
+  (`row.html.twig`); both vary on the header.
+- The row form (`RowType`, `document_extract_row[field_<name>]`) has one field per row field and an optional
+  **Position** (1-based; empty keeps the row in place, or adds it at the end). Remove asks a confirm that shows the row's
+  values (`document_extract_row_remove`, the version only).
+- Every opener carries the version shown (`?version=`) and the form posts it back: when the document changed since (a
+  row added or removed by someone else shifts the positions), the page answers `409` `DOCX_003` and nothing is written;
+  inside the dialog the save-failed message tells the reviewer to reload.
+- A refused row (validation, a value over 500 characters, a position outside the list, an empty new row, a full list,
+  CSRF) answers `422` with the form again; a saved row answers `204` + `X-Nowo-Redirect` back to the review page, on the
+  table page of the row (`303` on the full page).
+- Access `review` as for corrections; another tenant's document, a list the type does not open or a row that does not
+  exist answer `404`. Viewers without `review` see the tables without openers and no dialog.
 
 ### Upload in a deferred modal (0.1.1)
 

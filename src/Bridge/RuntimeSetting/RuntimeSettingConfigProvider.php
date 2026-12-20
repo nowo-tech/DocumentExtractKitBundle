@@ -7,6 +7,7 @@ namespace Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingDefinition;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
 use UnexpectedValueException;
@@ -19,7 +20,7 @@ use function is_string;
  * values, the same for every tenant. The settings it does not serve (data retention, accept confidence, CSV dialect)
  * come from the configured provider. A per-organisation host aliases `settings_provider` instead.
  */
-final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitConfigProviderInterface
+final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitConfigProviderInterface, OpenAiCompatibleSettingsInterface
 {
     /**
      * @param array<string, RuntimeSettingDefinition> $definitions setting name => definition
@@ -125,6 +126,26 @@ final readonly class RuntimeSettingConfigProvider implements DocumentExtractKitC
     public function anthropicApiKey(TenantId $tenant): ?string
     {
         $value = $this->value('anthropic_api_key');
+
+        return is_string($value) ? $value : null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function openAiCompatibleModel(TenantId $tenant): ?string
+    {
+        $value = $this->value('openai_compatible_model');
+
+        return is_string($value) ? $value : null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string
+    {
+        $value = $this->value('openai_compatible_api_key');
 
         return is_string($value) ? $value : null;
     }

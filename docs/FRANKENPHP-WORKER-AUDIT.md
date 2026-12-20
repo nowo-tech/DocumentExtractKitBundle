@@ -29,6 +29,7 @@ the same rules.
 | Actor and tenant | Read from the token storage and the tenant resolver on every call (`SecurityActorResolver`, `DocumentExtractGuard`) | ✅ |
 | Settings | `Settings` asks the provider port on every call and clamps the answer; env-only switches are fixed for the container's life | ✅ |
 | Secrets | The Anthropic SDK client is built per call with the key given explicitly; no key is cached in a service | ✅ |
+| Local vision model engine | `OpenAiCompatibleExtractor` and `OpenAiCompatibleClient` are `final readonly`; the model and the key are read per call (a rotated key is used by the next call: worker test), the outbound URL guard decides per call (its factory builds a fresh guard), HTTP options and the DNS pin are per request, page images live in a private directory removed in `finally` | ✅ |
 | Files | Source streams are closed in `finally`; scratch copies are removed in `finally`; OCR work files live in a private temporary directory per call | ✅ |
 | Entity managers | Never persisted, flushed, cleared or reset by the bundle (DBAL writes; the write unit's registry holds no entity manager) | ✅ |
 | Static state | No static properties holding data; constants only | ✅ |
@@ -43,7 +44,7 @@ depends on a reset.
 ## Igor findings
 
 `composer igor` / `make igor` runs Igor over `src/` (configuration `igor.json`; `src/Testing`, tests, demos and
-vendors excluded). It reports four findings, each accepted with an inline `// @igor-ignore - <reason>` comment on the line above it (no baseline file):
+vendors excluded). Each finding it reports is accepted with an inline `// @igor-ignore - <reason>` comment on the line above it (no baseline file):
 
 | File | Finding | Reason |
 | --- | --- | --- |
@@ -51,6 +52,7 @@ vendors excluded). It reports four findings, each accepted with an inline `// @i
 | `src/Application/Maintenance.php` | Mutation on an injected dependency (`$this->store`) | `clearIdempotencyKeys()` is a database write through the stateless store; nothing is kept in memory |
 | `src/Application/PersonalData.php` | Closure capturing local state passed to a shared service | `WriteRunnerInterface::write()` runs the closure once inside a transaction and never keeps it |
 | `src/Infrastructure/Dbal/DbalBudgetGuard.php` | Closure capturing local state passed to a shared service | Same: the write runner runs the closure once and never keeps it |
+| `src/Infrastructure/Symfony/Controller/DocumentExtractApiController.php` (×2) | Mutation on an injected dependency (`$this->review`) | `ReviewService::addRow()` / `removeRow()` write the next version through the stateless store; nothing is kept in memory (the same calls as the review pages) |
 
 A new finding fails the gate. Add an inline `@igor-ignore` only with a reason that shows no state survives the call.
 
@@ -62,6 +64,7 @@ A new finding fails the gate. Add an inline `@igor-ignore` only with a reason th
 | Test | What it proves |
 | --- | --- |
 | `requestsOnOneKernelDoNotLeakActorsOrTenants` | Two users in two tenants alternate on one kernel: each list shows only its tenant's documents, another tenant's document answers 404, a request without a tenant answers 404 and an anonymous one 401 (nothing left over from the previous request), and source-view audit entries name the right actor and tenant |
+| `apiRequestsOnOneKernelKeepNeitherActorNorTenantNorVersion` | REST API requests of two users in two tenants alternate on one kernel: each list holds only its tenant's documents, another tenant's id answers 404, the ETag is the document's own version, and a request without credentials or tenant answers 401 / 404 |
 | `memoryStaysFlatOverManyRequests` | Without debug, 100 review-page requests alternating two users after a 20-request warm-up grow memory by less than 512 KiB |
 
 They run in `make test` and in CI.

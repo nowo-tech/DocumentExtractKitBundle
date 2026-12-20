@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle;
 
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AutoApprovalEnginesPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\CsrfProtectionPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\ConfigurationTree;
@@ -57,7 +58,8 @@ final class NowoDocumentExtractKitBundle extends AbstractBundle
     }
 
     /**
-     * Adds the runtime-settings switch, the audit-sink switch and the CSRF guard of the pages.
+     * Adds the runtime-settings switch, the audit-sink switch, the CSRF guard of the pages and the auto-approval engine
+     * warning.
      */
     public function build(ContainerBuilder $container): void
     {
@@ -65,6 +67,7 @@ final class NowoDocumentExtractKitBundle extends AbstractBundle
         $container->addCompilerPass(new RuntimeSettingsPass());
         $container->addCompilerPass(new AuditSinkPass());
         $container->addCompilerPass(new CsrfProtectionPass());
+        $container->addCompilerPass(new AutoApprovalEnginesPass());
     }
 
     /**

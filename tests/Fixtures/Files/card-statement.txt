@@ -1,0 +1,11 @@
+EXTRACTO DE TARJETA DE CREDITO
+Emisor: Banco Ejemplo
+Titular: Cliente Ejemplo
+Tarjeta: **** **** **** 4242
+Periodo: desde 01/01/2026 hasta 31/01/2026
+Saldo anterior: 200,00 EUR
+Nuevo saldo: 350,50 EUR
+Importe a pagar: 350,50 EUR
+Fecha de cargo: 05/02/2026
+05/01/2026  SUPERMERCADO EJEMPLO   120,50
+12/01/2026  LIBRERIA DEMO           30,00

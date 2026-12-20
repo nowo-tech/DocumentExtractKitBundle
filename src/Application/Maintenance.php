@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Application;
 
 use DateInterval;
+use DateTimeImmutable;
+use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
@@ -15,6 +18,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
 
+use function array_filter;
 use function max;
 
 /**
@@ -48,22 +52,46 @@ final readonly class Maintenance
     }
 
     /**
-     * Purges up to `$limit` source files due; returns how many were purged.
+     * Purges up to `$limit` source files due; returns how many were purged. The siblings of a split file share one
+     * source file: it is deleted only when no other sibling still needs it (a sibling needs it while its own purge date
+     * lies ahead, e.g. one still waiting for review). Until then a sibling that is due drops its own purge date (null:
+     * released), and the last one to come due purges the file and marks every sibling purged.
      */
     public function purgeSources(int $limit = 500): int
     {
         $now    = $this->clock->now();
         $purged = 0;
+        $done   = [];
         foreach ($this->store->dueForSourcePurge($now, max(1, $limit)) as $extraction) {
+            if (isset($done[$extraction->id->value])) {
+                continue;
+            }
+            $others = [];
+            if ($extraction->splitGroup instanceof DocumentId) {
+                foreach ($this->store->splitGroup($extraction->tenant, $extraction->splitGroup) as $sibling) {
+                    if ($sibling->id->value !== $extraction->id->value && !$sibling->isSourcePurged()) {
+                        $others[] = $sibling;
+                    }
+                }
+                if (array_filter($others, static fn (Extraction $s): bool => $s->sourcePurgeAfter instanceof DateTimeImmutable && $s->sourcePurgeAfter >= $now) !== []) {
+                    $next = ExtractionChanges::apply($extraction, ['sourcePurgeAfter' => null], $now);
+                    $this->writer->write(fn (): bool => $this->store->writeMetadata($next, $extraction->version));
+
+                    continue;
+                }
+            }
             try {
                 $this->sources->delete($extraction->tenant, $extraction->source->reference);
             } catch (Throwable $e) {
                 $this->logger->warning('Document extract: a source file could not be purged.', ['document_id' => $extraction->id->value, 'exception_class' => $e::class]);
                 continue;
             }
-            $next = ExtractionChanges::apply($extraction, ['sourcePurgedAt' => $now], $now);
-            if ($this->writer->write(fn (): bool => $this->store->writeMetadata($next, $extraction->version))) {
-                ++$purged;
+            foreach ([$extraction, ...$others] as $part) {
+                $done[$part->id->value] = true;
+                $next                   = ExtractionChanges::apply($part, ['sourcePurgedAt' => $now], $now);
+                if ($this->writer->write(fn (): bool => $this->store->writeMetadata($next, $part->version))) {
+                    ++$purged;
+                }
             }
         }
 

@@ -6,7 +6,9 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjecti
 
 use Anthropic\Client as AnthropicClient;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
+use Nowo\DocumentExtractKitBundle\Application\ApiDocumentPresenter;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
+use Nowo\DocumentExtractKitBundle\Application\AutoApproval;
 use Nowo\DocumentExtractKitBundle\Application\DocumentTypeRegistry;
 use Nowo\DocumentExtractKitBundle\Application\EngineRegistry;
 use Nowo\DocumentExtractKitBundle\Application\ExportService;
@@ -25,6 +27,8 @@ use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtractionHandler;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleClient;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
 use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Domain\Port\AccessCheckerInterface;
@@ -38,10 +42,12 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionQueueInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ImageConverterInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfInspectorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageCopierInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageRendererInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScratchFilesInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
@@ -49,9 +55,12 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\CardStatementType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\InvoiceType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\ReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\TransferReceiptType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\UtilityBillType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
@@ -63,11 +72,13 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\SchemaMetadataListener
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Camt053Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvStatementParser;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\HeifConverter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Norma43Parser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\OfxParser;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfInfoInspector;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PdfTextEngine;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageCopier;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageRenderer;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\TesseractEngine;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Export\CsvExportFormatter;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Export\JsonExportFormatter;
@@ -89,6 +100,8 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaintenanceComm
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\PersonalDataCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ProcessCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\SettingsCommand;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\ApiOptions;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\UiOptions;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\AuditSinkPass;
@@ -96,6 +109,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Com
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection\Compiler\RuntimeSettingsPass;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\DecisionType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\ReviewType;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\RowType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Form\UploadType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Routing\DocumentExtractRouteLoader;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\AllowAllAccessChecker;
@@ -104,6 +118,10 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtrac
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\RoleAccessChecker;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
 use Nowo\FormKitBundle\Attribute\FormKitConfig;
+use Nowo\OutboundUrlGuardBundle\Dns\HostnameDnsLookup;
+use Nowo\OutboundUrlGuardBundle\Guard\ConfiguredAllowPrivateResolver;
+use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuardFactory;
+use Nowo\OutboundUrlGuardBundle\Guard\RuntimeOutboundUrlGuard;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingResolver;
 use Nowo\RuntimeSettingContract\Contract\RuntimeSettingType;
@@ -126,6 +144,7 @@ use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Validator\Constraints\File;
 use Twig\Environment;
@@ -152,7 +171,10 @@ use function sys_get_temp_dir;
  *     pdf_text: array{binary: string, timeout: float, idle_timeout: float},
  *     tesseract: array{binary: string, pdftoppm: string, languages: string, timeout: float, idle_timeout: float, max_pages: int, dpi: int, max_megapixels: int},
  *     csv: array{mappings: array<string, array{header: string, delimiter: string, decimal: string, thousands: string, date_format: string, currency: string, iban: string|null, columns: array<string, string>}>},
- *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, region: string|null, retention: string|null}
+ *     anthropic: array{enabled: bool, api_key: string|null, model: string, base_url: string|null, max_tokens: int, timeout: float, connect_timeout: float, region: string|null, retention: string|null},
+ *     norma43: array{split_accounts: bool, max_accounts: int},
+ *     heic: array{enabled: bool, heif_info: string, heif_convert: string, converter: string|null, timeout: float, cpu_seconds: int, memory_limit: int, max_bytes: int, min_libheif: string|null},
+ *     openai_compatible: array{enabled: bool, base_url: string|null, allow_private: bool|string, allow_http: bool|string, api_key: string|null, model: string|null, structured_output: 'json_object'|'json_schema', count_in_budget: bool, max_pages: int, max_tokens: int, timeout: float, max_response_bytes: int, region: string|null, retention: string|null}
  * }
  * @phpstan-type Config array{
  *     tenant: array{default: string, resolver: string|null, required: bool|null},
@@ -167,13 +189,15 @@ use function sys_get_temp_dir;
  *     scanner: array{service: string|null, clamd: array{dsn: string|null, connect_timeout: float, read_timeout: int}},
  *     retention: array{days: int|string, pending_days: int|string, data_days: array{approved: int, rejected: int, failed: int}},
  *     routing: array{prefer: string, accept_confidence: float, max_attempts: int, retry_delay: int, processing_lease: int},
- *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int},
+ *     export: array{csv_delimiter: string, csv_decimal: string, csv_bom: bool, max_documents: int, include_address: bool},
  *     messenger: array{enabled: bool, bus: string, transport: string|null},
  *     audit: array{auditkit: bool, sink: string|null, log_level: string},
  *     engines: Engines,
  *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
+ *     auto_approval: array{enabled: bool|string, tenants: list<string>, document_types: list<string>, engines: list<string>, min_confidence: float, max_total: string|null, actor: string, reopen_hours: int},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
+ *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, allowed_auth_schemes: list<string>, rate_limiter: string|null, per_page: int},
  *     runtime: array<string, RuntimeEntry>
  * }
  */
@@ -193,14 +217,24 @@ final class ServiceDefinitions
 
     /** Runtime-setting types and validators: name => [type, validator arguments or null for a single-line string]. */
     private const RUNTIME_TYPES = [
-        'remote_daily_calls'     => [RuntimeSettingType::Int, [0, 100000]],
-        'remote_daily_pages'     => [RuntimeSettingType::Int, [0, 1000000]],
-        'max_pages'              => [RuntimeSettingType::Int, [1, 500]],
-        'max_bytes'              => [RuntimeSettingType::Int, [1024, 104857600]],
-        'retention_days'         => [RuntimeSettingType::Int, [1, 3650]],
-        'pending_retention_days' => [RuntimeSettingType::Int, [1, 3650]],
-        'anthropic_model'        => [RuntimeSettingType::String, null],
-        'anthropic_api_key'      => [RuntimeSettingType::String, null],
+        'remote_daily_calls'        => [RuntimeSettingType::Int, [0, 100000]],
+        'remote_daily_pages'        => [RuntimeSettingType::Int, [0, 1000000]],
+        'max_pages'                 => [RuntimeSettingType::Int, [1, 500]],
+        'max_bytes'                 => [RuntimeSettingType::Int, [1024, 104857600]],
+        'retention_days'            => [RuntimeSettingType::Int, [1, 3650]],
+        'pending_retention_days'    => [RuntimeSettingType::Int, [1, 3650]],
+        'anthropic_model'           => [RuntimeSettingType::String, null],
+        'anthropic_api_key'         => [RuntimeSettingType::String, null],
+        'openai_compatible_model'   => [RuntimeSettingType::String, null],
+        'openai_compatible_api_key' => [RuntimeSettingType::String, null],
+    ];
+
+    /** Largest value of each string runtime setting, in bytes; the secret ones. */
+    private const RUNTIME_STRINGS = [
+        'anthropic_model'           => [64, false],
+        'anthropic_api_key'         => [512, true],
+        'openai_compatible_model'   => [128, false],
+        'openai_compatible_api_key' => [512, true],
     ];
 
     /**
@@ -230,9 +264,11 @@ final class ServiceDefinitions
         self::settings($container, $config);
         self::audit($container, $config['audit'], $logger);
 
-        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class] as $type) {
+        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class, CardStatementType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
+        $container->setDefinition(TransferReceiptType::class, (new Definition(TransferReceiptType::class, [$clock]))->addTag(self::TYPE_TAG));
+        $container->setDefinition(UtilityBillType::class, (new Definition(UtilityBillType::class, [$config['export']['include_address']]))->addTag(self::TYPE_TAG));
         $container->setDefinition(DocumentTypeRegistry::class, new Definition(DocumentTypeRegistry::class, [new TaggedIteratorArgument(self::TYPE_TAG)]));
         self::engines($container, $config['engines'], $logger, $config['routing']['processing_lease']);
         $container->setDefinition(EngineRegistry::class, (new Definition(EngineRegistry::class, [new TaggedIteratorArgument(self::ENGINE_TAG), $config['routing']['prefer'], $config['engines']['disabled']]))->setPublic(true));
@@ -261,7 +297,25 @@ final class ServiceDefinitions
             $clock,
             new Reference(PdfInspectorInterface::class),
             $logger,
+            $config['engines']['heic']['enabled'],
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
+        $auto = $config['auto_approval'];
+        $container->setDefinition(AutoApproval::class, (new Definition(AutoApproval::class, [
+            new Reference(TenantPolicyInterface::class),
+            new Reference(Settings::class),
+            new Reference(ExtractionStoreInterface::class),
+            $ids,
+            $events,
+            $audit,
+            $clock,
+            $auto['enabled'],
+            $auto['document_types'],
+            $auto['engines'],
+            $auto['max_total'],
+            $auto['actor'],
+            $auto['reopen_hours'],
+            $logger,
+        ]))->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
@@ -280,6 +334,9 @@ final class ServiceDefinitions
             $clock,
             $logger,
             new Reference(PdfPageCopierInterface::class),
+            new Reference(AutoApproval::class),
+            $config['engines']['heic']['enabled'] ? new Reference(ImageConverterInterface::class) : null,
+            $config['engines']['tesseract']['max_megapixels'],
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -331,6 +388,7 @@ final class ServiceDefinitions
 
         self::commands($container, $tenant, $config['engines']);
         self::ui($container, $config);
+        self::api($container, $config, $clock);
     }
 
     /**
@@ -380,6 +438,7 @@ final class ServiceDefinitions
     {
         $p          = self::P;
         $anthropic  = $config['engines']['anthropic'];
+        $local      = $config['engines']['openai_compatible'];
         $configured = [
             'remote_daily_calls'     => $config['remote']['daily_calls'],
             'remote_daily_pages'     => $config['remote']['daily_pages'],
@@ -396,15 +455,19 @@ final class ServiceDefinitions
             $config['routing']['accept_confidence'],
             $config['export']['csv_delimiter'] === 'tab' ? "\t" : $config['export']['csv_delimiter'],
             $config['export']['csv_decimal'],
+            $local['model'],
+            $local['api_key'],
         ]));
+        $configured += ['openai_compatible_model' => $local['model'], 'openai_compatible_api_key' => $local['api_key']];
 
         $runtime     = $config['runtime'];
         $usesRuntime = false;
         $definitions = [];
         foreach (self::RUNTIME_TYPES as $name => [$type, $range]) {
-            $validator = $p . 'runtime.validator.' . $name;
-            $container->setDefinition($validator, $range === null ? new Definition(SingleLineString::class, [$name === 'anthropic_api_key' ? 512 : 64]) : new Definition(IntRange::class, $range));
-            RuntimeSettingsConfiguration::registerDefinition($container, $p . 'runtime.' . $name, $runtime[$name], $type, $configured[$name], $name === 'anthropic_api_key', $validator, null, false, $name === 'anthropic_api_key' ? 512 : null);
+            $validator         = $p . 'runtime.validator.' . $name;
+            [$length, $secret] = self::RUNTIME_STRINGS[$name] ?? [64, false];
+            $container->setDefinition($validator, $range === null ? new Definition(SingleLineString::class, [$length]) : new Definition(IntRange::class, $range));
+            RuntimeSettingsConfiguration::registerDefinition($container, $p . 'runtime.' . $name, $runtime[$name], $type, $configured[$name], $secret, $validator, null, false, $secret ? $length : null);
             $definitions[$name] = new Reference($p . 'runtime.' . $name);
             $usesRuntime        = $usesRuntime || $runtime[$name]['source'] !== 'env';
         }
@@ -412,7 +475,8 @@ final class ServiceDefinitions
         if ($usesRuntime) {
             $container->setDefinition(RuntimeSettingConfigProvider::class, new Definition(RuntimeSettingConfigProvider::class, [new Reference(RuntimeSettingResolver::class), $definitions, new Reference(ConfiguredConfigProvider::class)]));
         }
-        $container->setAlias(DocumentExtractKitConfigProviderInterface::class, $config['settings_provider'] ?? ($usesRuntime ? RuntimeSettingConfigProvider::class : ConfiguredConfigProvider::class))->setPublic(true);
+        $own = $usesRuntime ? RuntimeSettingConfigProvider::class : ConfiguredConfigProvider::class;
+        $container->setAlias(DocumentExtractKitConfigProviderInterface::class, $config['settings_provider'] ?? $own)->setPublic(true);
 
         $container->setDefinition(Settings::class, (new Definition(Settings::class, [
             new Reference(DocumentExtractKitConfigProviderInterface::class),
@@ -423,6 +487,11 @@ final class ServiceDefinitions
             $config['routing']['processing_lease'],
             $config['intake']['max_subjects'],
             $config['intake']['reuse_duplicates'],
+            // The local vision model settings when the host's settings_provider does not answer them.
+            new Reference($own),
+            $config['engines']['norma43']['split_accounts'],
+            $config['engines']['norma43']['max_accounts'],
+            $config['auto_approval']['min_confidence'],
         ]))->setPublic(true));
     }
 
@@ -460,6 +529,8 @@ final class ServiceDefinitions
         $ocr = $engines['tesseract'];
         $container->setDefinition(TesseractEngine::class, (new Definition(TesseractEngine::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), new Reference(PdfInspectorInterface::class), $ocr['binary'], $ocr['pdftoppm'], $ocr['languages'], $ocr['timeout'], $ocr['idle_timeout'], $ocr['max_pages'], $ocr['dpi'], $ocr['max_megapixels']]))->addTag(self::ENGINE_TAG, ['priority' => 10]));
 
+        self::localModel($container, $engines);
+        self::heic($container, $engines);
         $anthropic = $engines['anthropic'];
         if (!$anthropic['enabled']) {
             return;
@@ -469,6 +540,82 @@ final class ServiceDefinitions
         $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['connect_timeout'], 'max_duration' => $anthropic['timeout']]]);
         $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url']]));
         $container->setDefinition(AnthropicExtractor::class, (new Definition(AnthropicExtractor::class, [new Reference(AnthropicClientFactory::class), new Reference(Settings::class), $anthropic['max_tokens'], $anthropic['region'], $anthropic['retention']]))->addTag(self::ENGINE_TAG, ['priority' => 20]));
+    }
+
+    /**
+     * The local vision model engine (`engines.openai_compatible`): its own HTTP client, its own outbound URL guard
+     * (private addresses only with its env-only `allow_private`, DNS resolved once and pinned) and the PDF page
+     * renderer.
+     *
+     * @param Engines $engines
+     *
+     * @throws InvalidArgumentException when a needed package is missing
+     */
+    private static function localModel(ContainerBuilder $container, array $engines): void
+    {
+        $local = $engines['openai_compatible'];
+        if (!$local['enabled']) {
+            return;
+        }
+        $p = self::P . 'openai_compatible.';
+        Requirement::check(class_exists(HttpClient::class), 'nowo_document_extract_kit.engines.openai_compatible.enabled needs symfony/http-client.');
+        Requirement::check(class_exists(OutboundUrlGuardFactory::class), 'nowo_document_extract_kit.engines.openai_compatible.enabled needs nowo-tech/outbound-url-guard-bundle.');
+        $container->setDefinition($p . 'http_client', (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create']));
+        $container->setDefinition($p . 'url_guard', new Definition(RuntimeOutboundUrlGuard::class, [
+            new Definition(OutboundUrlGuardFactory::class, [new Definition(ConfiguredAllowPrivateResolver::class, [$local['allow_private']]), true, new Reference($p . 'dns')]),
+        ]));
+        $container->setDefinition($p . 'dns', new Definition(HostnameDnsLookup::class, [2.0]));
+        $container->setDefinition(OpenAiCompatibleClient::class, new Definition(OpenAiCompatibleClient::class, [
+            new Reference($p . 'http_client'),
+            new Reference($p . 'url_guard'),
+            $local['base_url'],
+            $local['allow_private'],
+            $local['allow_http'],
+            $local['timeout'],
+            $local['max_response_bytes'],
+        ]));
+        $ocr = $engines['tesseract'];
+        $container->setDefinition(PopplerPageRenderer::class, new Definition(PopplerPageRenderer::class, [new Reference(CommandRunnerInterface::class), new Reference(TempFiles::class), new Reference(PdfInspectorInterface::class), $ocr['pdftoppm'], $ocr['timeout'], $ocr['idle_timeout'], $ocr['dpi'], $ocr['max_megapixels']]));
+        $container->setAlias(PdfPageRendererInterface::class, PopplerPageRenderer::class);
+        $container->setDefinition(OpenAiCompatibleExtractor::class, (new Definition(OpenAiCompatibleExtractor::class, [
+            new Reference(OpenAiCompatibleClient::class),
+            new Reference(Settings::class),
+            new Reference(PdfPageRendererInterface::class),
+            $local['count_in_budget'],
+            $local['structured_output'],
+            $local['max_pages'],
+            $local['max_tokens'],
+            $ocr['max_megapixels'],
+            $local['region'],
+            $local['retention'],
+        ]))->addTag(self::ENGINE_TAG, ['priority' => 25]));
+    }
+
+    /**
+     * The HEIC / HEIF converter (`engines.heic`): the libheif programs under prlimit, or the host's converter service.
+     *
+     * @param Engines $engines
+     */
+    private static function heic(ContainerBuilder $container, array $engines): void
+    {
+        $heic = $engines['heic'];
+        if (!$heic['enabled']) {
+            return;
+        }
+        $container->setDefinition(HeifConverter::class, new Definition(HeifConverter::class, [
+            new Reference(CommandRunnerInterface::class),
+            new Reference(TempFiles::class),
+            $heic['heif_info'],
+            $heic['heif_convert'],
+            $engines['prlimit'],
+            $heic['timeout'],
+            $engines['tesseract']['max_megapixels'],
+            $heic['max_bytes'],
+            $heic['memory_limit'],
+            $heic['cpu_seconds'],
+            $heic['min_libheif'],
+        ]));
+        $container->setAlias(ImageConverterInterface::class, $heic['converter'] ?? HeifConverter::class);
     }
 
     /**
@@ -489,7 +636,7 @@ final class ServiceDefinitions
         $container->setDefinition(ClamdScanner::class, new Definition(ClamdScanner::class, [$clamd['dsn'], $clamd['connect_timeout'], $clamd['read_timeout']]));
         $container->setAlias(MalwareScannerInterface::class, $config['scanner']['service'] ?? ClamdScanner::class);
 
-        $container->setDefinition(ConfiguredTenantPolicy::class, new Definition(ConfiguredTenantPolicy::class, [$config['remote']['tenants']]));
+        $container->setDefinition(ConfiguredTenantPolicy::class, new Definition(ConfiguredTenantPolicy::class, [$config['remote']['tenants'], $config['auto_approval']['tenants']]));
         $container->setAlias(TenantPolicyInterface::class, $config['remote']['tenant_policy'] ?? ConfiguredTenantPolicy::class);
 
         $container->setDefinition(DbalBudgetGuard::class, new Definition(DbalBudgetGuard::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(Settings::class), new Reference(WriteRunnerInterface::class), $clock]));
@@ -544,11 +691,16 @@ final class ServiceDefinitions
             'tesseract'   => $engines['tesseract']['binary'],
             'prlimit'     => $engines['prlimit'],
         ];
+        // The libheif programs are listed (and needed) only while the bundle's own converter is on.
+        $heic = $engines['heic']['enabled'] && $engines['heic']['converter'] === null;
+        if ($heic) {
+            $tools += ['heif-info' => $engines['heic']['heif_info'], 'heif-convert' => $engines['heic']['heif_convert']];
+        }
         $commands = [
             IntakeCommand::class       => [new Reference(IntakeService::class), $tenant],
             ProcessCommand::class      => [new Reference(ExtractionPipeline::class)],
             MaintenanceCommand::class  => [new Reference(Maintenance::class)],
-            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant, $tools, $engines['memory_limit']],
+            EnginesCommand::class      => [new Reference(EngineRegistry::class), new Reference(Settings::class), $tenant, $tools, $engines['memory_limit'], $heic ? new Reference(HeifConverter::class) : null],
             SettingsCommand::class     => [new Reference(Settings::class), $tenant],
             ExportCommand::class       => [new Reference(ExportService::class), $tenant],
             PersonalDataCommand::class => [new Reference(PersonalData::class), $tenant],
@@ -567,8 +719,12 @@ final class ServiceDefinitions
     {
         $ui = $config['ui'];
         $container->setParameter(CsrfProtectionPass::UI_PARAMETER, $ui['enabled']);
-        // Always registered, so a routes import of type nowo_document_extract_kit stays valid while the UI is off.
-        $container->setDefinition(DocumentExtractRouteLoader::class, (new Definition(DocumentExtractRouteLoader::class, [$ui['enabled'] ? $ui['path_prefix'] : null, '%kernel.environment%']))->addTag('routing.loader'));
+        // Always registered, so a routes import of type nowo_document_extract_kit(_api) stays valid while it is off.
+        $container->setDefinition(DocumentExtractRouteLoader::class, (new Definition(DocumentExtractRouteLoader::class, [
+            $ui['enabled'] ? $ui['path_prefix'] : null,
+            '%kernel.environment%',
+            $config['api']['enabled'] ? $config['api']['path_prefix'] : null,
+        ]))->addTag('routing.loader'));
         if (!$ui['enabled']) {
             return;
         }
@@ -578,23 +734,7 @@ final class ServiceDefinitions
         Requirement::check(class_exists(ListPage::class), 'nowo_document_extract_kit.ui.enabled needs nowo-tech/ui-kit-bundle.');
         Requirement::check(class_exists(FormKitConfig::class), 'nowo_document_extract_kit.ui.enabled needs nowo-tech/form-kit-bundle.');
         Requirement::check($security['allow_unauthenticated'] || interface_exists(AuthorizationCheckerInterface::class), 'nowo_document_extract_kit.ui.enabled needs symfony/security-bundle.');
-
-        $checker = $security['access_checker'];
-        if ($checker === 'allow_all') {
-            $container->setDefinition(AllowAllAccessChecker::class, new Definition(AllowAllAccessChecker::class));
-            $checker = AllowAllAccessChecker::class;
-        } elseif ($checker === null) {
-            $container->setDefinition(RoleAccessChecker::class, new Definition(RoleAccessChecker::class, [new Reference('security.authorization_checker'), $security['access_roles'], $security['review_roles']]));
-            $checker = RoleAccessChecker::class;
-        }
-        $container->setAlias(AccessCheckerInterface::class, $checker);
-        $container->setDefinition(DocumentExtractGuard::class, new Definition(DocumentExtractGuard::class, [
-            new Reference(ActorResolverInterface::class),
-            new Reference(TenantResolverInterface::class),
-            new Reference(AccessCheckerInterface::class),
-            new Reference(Auditor::class),
-            $security['allow_unauthenticated'],
-        ]));
+        self::guard($container, $security);
         $container->setDefinition(UiOptions::class, new Definition(UiOptions::class, [$ui['layout'], $ui['per_page'], $ui['breadcrumbs']]));
         $container->setDefinition(DocumentExtractController::class, (new Definition(DocumentExtractController::class, [
             new Reference(DocumentExtractGuard::class),
@@ -611,10 +751,74 @@ final class ServiceDefinitions
             new Reference(Auditor::class),
             new Reference(RemoteDialogResponder::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference('clock'),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
-        foreach ([UploadType::class, ReviewType::class, DecisionType::class] as $type) {
+        foreach ([UploadType::class, ReviewType::class, RowType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
         }
+    }
+
+    /**
+     * The REST API (`api.*`): the controller, its presenter and options, and the container parameter
+     * `nowo_document_extract_kit.api_prefix` (the full path of the routes, for the host's `security.yaml`).
+     *
+     * @param Config $config
+     */
+    private static function api(ContainerBuilder $container, array $config, Reference $clock): void
+    {
+        $api = $config['api'];
+        $container->setParameter(self::P . 'api_prefix', rtrim($api['path_prefix'], '/') . DocumentExtractRouteLoader::API_PATH);
+        if (!$api['enabled']) {
+            return;
+        }
+        $security = $config['security'];
+        Requirement::check($security['allow_unauthenticated'] || interface_exists(AuthorizationCheckerInterface::class), 'nowo_document_extract_kit.api.enabled needs symfony/security-bundle.');
+        Requirement::check($api['rate_limiter'] === null || interface_exists(RateLimiterFactoryInterface::class), 'nowo_document_extract_kit.api.rate_limiter needs symfony/rate-limiter.');
+        self::guard($container, $security);
+        $container->setDefinition(ApiDocumentPresenter::class, new Definition(ApiDocumentPresenter::class, [new Reference(SubjectAccessInterface::class)]));
+        $container->setDefinition(ApiOptions::class, new Definition(ApiOptions::class, [$api['require_authorization_header'], $api['per_page'], $api['allowed_auth_schemes']]));
+        $container->setDefinition(DocumentExtractApiController::class, (new Definition(DocumentExtractApiController::class, [
+            new Reference(DocumentExtractGuard::class),
+            new Reference(ExtractionQueries::class),
+            new Reference(IntakeService::class),
+            new Reference(ReviewService::class),
+            new Reference(ExportService::class),
+            new Reference(Settings::class),
+            new Reference(ApiDocumentPresenter::class),
+            new Reference('router'),
+            new Reference(Auditor::class),
+            $clock,
+            new Reference(ApiOptions::class),
+            $api['rate_limiter'] === null ? null : new Reference($api['rate_limiter']),
+        ]))->setPublic(true)->addTag('controller.service_arguments'));
+    }
+
+    /**
+     * The access checker (role based, allow-all for demos, or the host's) and the guard of the pages and the API.
+     *
+     * @param array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool} $security
+     */
+    private static function guard(ContainerBuilder $container, array $security): void
+    {
+        if ($container->hasDefinition(DocumentExtractGuard::class)) {
+            return;
+        }
+        $checker = $security['access_checker'];
+        if ($checker === 'allow_all') {
+            $container->setDefinition(AllowAllAccessChecker::class, new Definition(AllowAllAccessChecker::class));
+            $checker = AllowAllAccessChecker::class;
+        } elseif ($checker === null) {
+            $container->setDefinition(RoleAccessChecker::class, new Definition(RoleAccessChecker::class, [new Reference('security.authorization_checker'), $security['access_roles'], $security['review_roles']]));
+            $checker = RoleAccessChecker::class;
+        }
+        $container->setAlias(AccessCheckerInterface::class, $checker);
+        $container->setDefinition(DocumentExtractGuard::class, new Definition(DocumentExtractGuard::class, [
+            new Reference(ActorResolverInterface::class),
+            new Reference(TenantResolverInterface::class),
+            new Reference(AccessCheckerInterface::class),
+            new Reference(Auditor::class),
+            $security['allow_unauthenticated'],
+        ]));
     }
 
     /**
@@ -646,8 +850,10 @@ final class ServiceDefinitions
         $engines   = $config['engines'];
         $tesseract = $engines['tesseract'];
         $anthropic = $engines['anthropic'];
+        $local     = $engines['openai_compatible'];
         $needed    = $engines['pdf_text']['timeout'] + $engines['pdf_info']['timeout'] + $tesseract['timeout'] * ($tesseract['max_pages'] + 1)
-            + ($anthropic['enabled'] ? $anthropic['timeout'] + 2 * $engines['pdf_pages']['timeout'] : 0);
+            + ($anthropic['enabled'] ? $anthropic['timeout'] + 2 * $engines['pdf_pages']['timeout'] : 0)
+            + ($local['enabled'] ? $local['timeout'] + $tesseract['timeout'] + 2 * $engines['pdf_pages']['timeout'] : 0);
         if ($config['routing']['processing_lease'] < $needed) {
             throw new InvalidArgumentException(sprintf('nowo_document_extract_kit.routing.processing_lease (%d s) must cover the engine timeouts (%d s).', $config['routing']['processing_lease'], (int) ceil($needed)));
         }

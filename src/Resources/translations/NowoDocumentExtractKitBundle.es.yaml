@@ -20,11 +20,19 @@ document_extract:
     invoice: Factura
     receipt: Recibo
     bank_statement: Extracto bancario
+    transfer_receipt: "Justificante de transferencia"
+    card_statement: "Extracto de tarjeta"
+    utility_bill: "Factura de suministro"
   role:
     issuer: Emisor
     recipient: Destinatario
     merchant: Comercio
     account: Titular de la cuenta
+    ordering_party: "Ordenante"
+    beneficiary: "Beneficiario"
+    holder: "Titular de la tarjeta"
+    supplier: "Proveedor"
+    customer: "Cliente"
   reason:
     tax_id_exact: mismo NIF
     iban_exact: mismo IBAN
@@ -46,6 +54,11 @@ document_extract:
     unsupported: El motor no admite este tipo de archivo.
     attempts: 'Se agotaron todos los intentos; el documento no se volverá a procesar.'
     review_expired: 'Nadie la revisó a tiempo; se purgaron su archivo y sus datos.'
+    too_many_accounts: 'El fichero contiene más cuentas de las permitidas; divídalo o pida al administrador que amplíe el límite.'
+    converter: 'Este formato de imagen (HEIC / HEIF) no se puede convertir en este servidor.'
+    image_too_large: 'La imagen es demasiado grande para convertirla.'
+    image_unreadable: 'No se ha podido leer la imagen.'
+    converter_failed: 'La conversión de la imagen ha fallado.'
   issue:
     FIELD_MISSING: Falta un campo obligatorio.
     TAX_ID_INVALID: El NIF no es válido.
@@ -67,6 +80,13 @@ document_extract:
     PERIOD_INVALID: El período termina antes de empezar.
     MOVEMENT_OUT_OF_PERIOD: Un movimiento queda fuera del período del extracto.
     NO_MOVEMENTS: El extracto no tiene movimientos.
+    ACCOUNTS_IGNORED: 'El fichero contiene otras cuentas que no se han leído (la división está desactivada).'
+    AMOUNT_NOT_POSITIVE: "El importe debe ser mayor que cero."
+    DATE_IN_FUTURE: "La fecha es futura."
+    BIC_INVALID: "El BIC no es válido."
+    AMOUNT_DUE_EXCEEDS_BALANCE: "El importe a pagar es mayor que el nuevo saldo."
+    CUPS_INVALID: "El código de punto de suministro (CUPS) no es válido."
+    CARD_NUMBER_MASKED: 'Se ha ocultado un número de tarjeta; solo se conservan sus cuatro últimas cifras.'
   field:
     invoice:
       kind: Tipo
@@ -149,6 +169,76 @@ document_extract:
           description: Descripción del movimiento
           reference: Referencia del movimiento
           balance: Saldo tras el movimiento
+    transfer_receipt:
+      ordering_party:
+        name: "Nombre del ordenante"
+        tax_id: "NIF del ordenante"
+        iban: "IBAN del ordenante"
+        email: "Correo electrónico del ordenante"
+        country: "País del ordenante"
+      beneficiary:
+        name: "Nombre del beneficiario"
+        tax_id: "NIF del beneficiario"
+        iban: "IBAN del beneficiario"
+        email: "Correo electrónico del beneficiario"
+        country: "País del beneficiario"
+        bic: "BIC del beneficiario"
+      amount: "Importe"
+      currency: "Moneda"
+      execution_date: "Fecha de ejecución"
+      remittance_info: "Concepto"
+      end_to_end_id: "Referencia end-to-end"
+      scheme: "Esquema"
+    card_statement:
+      issuer: "Emisor de la tarjeta"
+      card_last_four: "Últimos cuatro dígitos de la tarjeta"
+      holder_name: "Titular de la tarjeta"
+      currency: "Moneda"
+      period_start: "Inicio del período"
+      period_end: "Fin del período"
+      previous_balance: "Saldo anterior"
+      new_balance: "Nuevo saldo"
+      amount_due: "Importe a pagar"
+      payment_due_date: "Fecha de cargo"
+      movements:
+        '*':
+          date: "Fecha del movimiento"
+          merchant: "Comercio"
+          amount: "Importe del movimiento"
+          currency: "Moneda original"
+          original_amount: "Importe original"
+    utility_bill:
+      supplier:
+        name: "Nombre del proveedor"
+        tax_id: "NIF del proveedor"
+        iban: "IBAN del proveedor"
+        email: "Correo electrónico del proveedor"
+        country: "País del proveedor"
+      customer:
+        name: "Nombre del cliente"
+        tax_id: "NIF del cliente"
+        iban: "IBAN del cliente"
+        email: "Correo electrónico del cliente"
+        country: "País del cliente"
+      number: "Número"
+      issue_date: "Fecha de emisión"
+      due_date: "Fecha de vencimiento"
+      currency: "Moneda"
+      supply_address: "Dirección de suministro"
+      supply_point_id: "Identificador del punto de suministro"
+      period_start: "Inicio del período"
+      period_end: "Fin del período"
+      consumption:
+        value: "Consumo"
+        unit: "Unidad de consumo"
+      subtotal: "Base imponible"
+      tax_total: "Total de impuestos"
+      total: "Total"
+      taxes:
+        '*':
+          rate: "Tipo impositivo"
+          base: "Base del impuesto"
+          amount: "Cuota del impuesto"
   error:
     subject: El registro vinculado no es válido.
     DOCX_001: Se rechazó la subida.
@@ -176,6 +266,11 @@ document_extract:
       converter: No se pudo convertir el archivo.
       subject: Un registro vinculado no es válido o no puede vincularse.
       idempotency_key: La clave de reintento no es válida.
+      idempotency_conflict: "La clave de reintento ya se usó para otro archivo."
+  collection:
+    lines: 'Líneas'
+    taxes: 'Impuestos'
+    movements: 'Movimientos'
   ui:
     index:
       title: Documentos
@@ -213,6 +308,8 @@ document_extract:
       uploaded: Subido
       duplicate: Duplicado
       duplicate_of: El mismo archivo se subió antes; consulta el documento anterior.
+      split: 'Cuenta %part%'
+      split_open: 'Otra cuenta del mismo fichero: ábrala.'
       remote: 'Motor remoto'
       remote_skipped: 'Se omitió un motor remoto (%reason%); este resultado viene de un motor local.'
       remote_skipped_until: 'Motor remoto omitido (%reason%) hasta %date%; este resultado viene de un motor local.'
@@ -239,8 +336,33 @@ document_extract:
       save: Guardar correcciones
       approve: Aprobar
       reject: Rechazar
+      automatic: 'Aprobación automática'
+      automatic_until: 'Aprobado automáticamente; se puede reabrir para revisión hasta el %date%.'
+      automatic_final: 'Aprobado automáticamente.'
+      reopen: 'Reabrir para revisión'
     export:
       json: Exportar %type% (JSON)
+    rows:
+      dialog: 'Fila'
+      add: 'Añadir una fila'
+      add_title: 'Añadir una fila a %collection%'
+      edit: 'Editar'
+      edit_title: 'Editar la fila %position% de %collection%'
+      remove: 'Quitar'
+      remove_title: 'Quitar la fila %position% de %collection%'
+      remove_intro: 'La fila se quita y el documento se comprueba de nuevo. Puede volver a añadirla antes de aprobar.'
+      save: 'Guardar fila'
+      number: '#'
+      actions: 'Acciones'
+      position: 'Posición'
+      position_help: 'Número de la fila en la lista. Déjelo vacío para mantener la fila donde está o para añadirla al final.'
+      empty: 'No hay filas.'
+      caption: '%collection% (página %page% de %pages%)'
+      pager: 'Páginas de %collection%'
+      page: 'Página %page% de %pages%'
+      prev: 'Anterior'
+      next: 'Siguiente'
+      save_failed: 'No se ha guardado. Puede que el documento haya cambiado desde que abrió este formulario: recargue la página y vuelva a intentarlo.'
     message:
       title: No se pudo completar la acción
       what: Qué ocurrió

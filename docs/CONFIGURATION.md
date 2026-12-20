@@ -14,6 +14,7 @@
 - [Engines and routing](#engines-and-routing)
   - [CSV mappings](#csv-mappings)
   - [Claude engine](#claude-engine)
+  - [Local vision model engine](#local-vision-model-engine)
 - [Remote engines and budget](#remote-engines-and-budget)
 - [Retention](#retention)
 - [Export](#export)
@@ -22,6 +23,9 @@
 - [Security](#security)
 - [UI](#ui)
   - [Overriding templates](#overriding-templates)
+- [REST API](#rest-api)
+- [Auto-approval](#auto-approval)
+- [HEIC / HEIF conversion](#heic--heif-conversion)
 - [Doctrine](#doctrine)
 - [Page count, pixel and memory limits](#page-count-pixel-and-memory-limits)
 - [Timeouts](#timeouts)
@@ -87,6 +91,7 @@ nowo_document_extract_kit:
         csv_decimal: '.'                # '.' | ','
         csv_bom: false                  # UTF-8 byte-order mark (spreadsheet programs)
         max_documents: 10000            # extractions in one export, 1..1000000
+        include_address: false          # utility bill supply address in CSV exports (personal data, Q-DX2-12)
     messenger:
         enabled: false                  # process through Messenger (else in the uploading request)
         bus: messenger.default_bus
@@ -135,6 +140,43 @@ nowo_document_extract_kit:
             connect_timeout: 10.0       # seconds, 1..60
             region: null                # data region stated to administrators (per your provider agreement)
             retention: null             # data retention stated to administrators
+        openai_compatible:              # local vision model behind an OpenAI-compatible endpoint (kind remote)
+            enabled: false              # needs symfony/http-client and nowo-tech/outbound-url-guard-bundle
+            base_url: null              # env-only, required when enabled; the bundle calls {base_url}/chat/completions
+            allow_private: false        # env-only: private and loopback addresses (cloud metadata always refused)
+            allow_http: false           # env-only: plain http, only together with allow_private
+            api_key: null               # secret; '%env(…)%' or runtime setting openai_compatible_api_key, never a literal
+            model: null                 # runtime setting openai_compatible_model; required
+            structured_output: json_schema   # json_schema (strict schema) | json_object (schema in the instructions)
+            count_in_budget: true       # false: free local model, the budget guard is skipped (meteredByHost)
+            max_pages: 10               # PDF pages rendered and sent, 1..50; longer PDFs are not sent to this engine
+            max_tokens: 8000            # 256..64000
+            timeout: 180.0              # total seconds of one request, 5..600
+            max_response_bytes: 4194304 # largest answer read, 65536..33554432
+            region: null                # where the endpoint runs, stated to administrators
+            retention: null             # what the endpoint keeps, stated to administrators
+        norma43:
+            split_accounts: true        # one extraction per account of a file; false: first account + warning ACCOUNTS_IGNORED
+            max_accounts: 20            # 1..200; a file with more accounts fails with too_many_accounts
+        heic:                           # 0.2.0: HEIC / HEIF to PNG before OCR (see below)
+            enabled: false              # take HEIC / HEIF in; off: refused with converter
+            heif_info: /usr/bin/heif-info       # env-only (libheif); reads the image size, decodes nothing
+            heif_convert: /usr/bin/heif-convert # env-only (libheif); decodes the primary image to PNG
+            converter: null             # ImageConverterInterface service id instead of the libheif programs
+            timeout: 30.0               # wall-clock seconds of each program, 1..600
+            cpu_seconds: 30             # CPU seconds of each program (prlimit), 1..600
+            memory_limit: 1073741824    # address space of each program (prlimit), 64 MiB..8 GiB
+            max_bytes: 52428800         # largest HEIC / HEIF file converted, 1 KiB..100 MiB
+            min_libheif: 1.22.0         # lowest libheif allowed (see below); null: no minimum, at the host's own risk
+    auto_approval:                      # 0.2.0: fenced automatic approval, off by default (see below)
+        enabled: false                  # switch (configuration only, never the database); accepts %env(bool:…)%
+        tenants: []                     # tenants that opted in (default tenant policy)
+        document_types: []              # types that may be approved automatically (empty: none)
+        engines: [norma43, camt053, ofx, csv_mapping]   # engines whose results may be approved automatically (others: build warning)
+        min_confidence: 0.98            # lowest read confidence, 0.90..1 (AutoApprovalSettingsInterface per tenant)
+        max_total: null                 # largest amount approved automatically, a decimal string such as "5000.00"
+        actor: system:auto-approval     # reviewer id stored on automatic decisions
+        reopen_hours: 72                # hours an automatic approval may be reopened, 0..720 (0: never)
     remote:
         enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
@@ -154,6 +196,13 @@ nowo_document_extract_kit:
         layout: null                    # base layout (null: nowo_ui_kit.layouts.admin)
         per_page: 25                    # 5..200
         breadcrumbs: true
+    api:                                # 0.2.0, see API.md
+        enabled: false                  # register the REST API (import type nowo_document_extract_kit_api)
+        path_prefix: /api               # host API prefix; routes at <path_prefix>/document-extract/v1
+        require_authorization_header: true   # 401 without an Authorization header (cross-site forms)
+        allowed_auth_schemes: [Bearer]       # Authorization schemes accepted; any other answers 401 (never Basic/Digest/Negotiate)
+        rate_limiter: null              # RateLimiterFactory service id (symfony/rate-limiter); key tenant + actor
+        per_page: 50                    # list page size and largest limit, 1..200
     runtime:                            # where each runtime setting comes from (see below)
         max_bytes: { source: env, key: document_extract.max_bytes, on_error: fail_closed }
         # … one entry per runtime setting
@@ -188,19 +237,30 @@ a settings screen or to pre-fill the settings.
 | `data_retention_days` | int (0..36500) | `0` (approved), `90` (rejected, failed) | no | no | `retention.data_days` | `settings_provider` only |
 | `anthropic_model` | string | `claude-haiku-5-5` | no | no | `engines.anthropic.model` | `runtime.anthropic_model` |
 | `anthropic_api_key` | string | (none) | **yes** | no | `engines.anthropic.api_key` | `runtime.anthropic_api_key` |
+| `openai_compatible_model` | string | (none) | no | no | `engines.openai_compatible.model` | `runtime.openai_compatible_model` |
+| `openai_compatible_api_key` | string | (none) | **yes** | no | `engines.openai_compatible.api_key` | `runtime.openai_compatible_api_key` |
 | `remote_enabled` | bool | `false` | no | **yes** | `remote.enabled` | — |
 | `anthropic_base_url` | string | `https://api.anthropic.com` | no | **yes** | `engines.anthropic.base_url` | — |
+| `openai_compatible_base_url` | string | (none) | no | **yes** | `engines.openai_compatible.base_url` | — |
+| `openai_compatible_allow_private` | bool | `false` | no | **yes** | `engines.openai_compatible.allow_private` | — |
+| `openai_compatible_allow_http` | bool | `false` | no | **yes** | `engines.openai_compatible.allow_http` | — |
 | `storage_directory` | string | `%kernel.project_dir%/var/document-extract` | no | **yes** | `storage.directory` | — |
 | `scanner_dsn` | string | `unix:///run/clamav/clamd.ctl` | no | **yes** | `scanner.clamd.dsn` | — |
 | `pdftotext_binary` | string | `/usr/bin/pdftotext` | no | **yes** | `engines.pdf_text.binary` | — |
 | `tesseract_binary` | string | `/usr/bin/tesseract` | no | **yes** | `engines.tesseract.binary` | — |
+
+The local vision model settings (`openai_compatible_model`, `openai_compatible_api_key`) have their own port,
+`OpenAiCompatibleSettingsInterface`: a `settings_provider` that also implements it answers them per tenant; otherwise
+they come from the bundle configuration or the runtime settings, so an existing provider keeps working unchanged. A
+model id is 1 to 128 characters `[A-Za-z0-9._:/@+-]` (anything else: the engine is unavailable); a key is one line of
+at most 512 bytes. When that source throws, the engine is unavailable for the call.
 
 When a provider throws, the remote caps fail closed (0 calls, 0 pages) and the other integer settings fall back to
 the documented default of the table (so retention never shrinks by accident).
 
 ### Serving settings from the database
 
-Seven settings may be served from the database through `nowo-tech/runtime-setting-contract` (backed by
+These settings may be served from the database through `nowo-tech/runtime-setting-contract` (backed by
 `nowo-tech/runtime-env-bundle` or `nowo-tech/instance-settings-bundle`, secrets encrypted there). Each has a `runtime`
 entry:
 
@@ -228,6 +288,8 @@ nowo_document_extract_kit:
 | `pending_retention_days` | `document_extract.pending_retention_days` |
 | `anthropic_model` | `document_extract.anthropic_model` |
 | `anthropic_api_key` | `document_extract.anthropic_api_key` (secret, at most 512 bytes) |
+| `openai_compatible_model` | `document_extract.openai_compatible_model` (at most 128 bytes) |
+| `openai_compatible_api_key` | `document_extract.openai_compatible_api_key` (secret, at most 512 bytes) |
 
 These values are **instance-wide**: the same value for every tenant. A `source` other than `env` without the runtime
 setting resolver registered fails the build. For per-tenant values, use a settings provider.
@@ -259,7 +321,7 @@ by implementing the interface: autoconfiguration adds the tag). Ports live in `N
 | `DocumentExtractAuditSinkInterface` | PSR-3 log, or the AuditKit action log | `audit.sink` | Where audit entries go |
 | `ExtractionQueueInterface` | Synchronous, or Messenger with `messenger.enabled` | `messenger.*` | How a stored document reaches the pipeline |
 | `DocumentExtractorInterface` (tag `nowo_document_extract_kit.extractor`) | Built-in engines | Add your own (autoconfigured) | Extra engines in the cascade |
-| `DocumentTypeInterface` (tag `nowo_document_extract_kit.document_type`) | `receipt`, `invoice`, `bank_statement` | Add your own (autoconfigured) | Extra document types |
+| `DocumentTypeInterface` (tag `nowo_document_extract_kit.document_type`) | `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill` | Add your own (autoconfigured) | Extra document types |
 | `ExportFormatterInterface` (tag `nowo_document_extract_kit.export_formatter`) | `json`, `csv` | Add your own (autoconfigured) | Extra export formats |
 
 Read-only services for your code: `ExtractionReaderInterface` (approved documents), `IntakeService`,
@@ -290,10 +352,10 @@ placeholder. A scanner error (daemon down, timeout) refuses the upload with `sca
 ## Engines and routing
 
 Cascade order: the parsers (`norma43`, `camt053`, `ofx`, `csv_mapping`, then `pdf_text`), then local OCR
-(`tesseract`) and remote engines (`anthropic`, host engines of kind `remote`) in the order of `routing.prefer`: with
+(`tesseract`) and remote engines (`openai_compatible`, `anthropic`, host engines of kind `remote`) in the order of `routing.prefer`: with
 `local` (default) the free OCR runs first and a remote engine only when nothing reached `accept_confidence`; with
 `remote` the remote engine runs before OCR. Within a kind, the tag priority decides (built-ins: parsers 100..97,
-`pdf_text` 50, `anthropic` 20, `tesseract` 10). `engines.disabled` removes engines by name. `nowo:document-extract:engines`
+`pdf_text` 50, `openai_compatible` 25, `anthropic` 20, `tesseract` 10). `engines.disabled` removes engines by name. `nowo:document-extract:engines`
 prints the cascade.
 
 ### CSV mappings
@@ -340,6 +402,58 @@ It needs `anthropic-ai/sdk` ^1.21, `symfony/http-client` and a PSR-17 factory (`
 images, sends the document with the type's instructions and JSON schema as structured output, and checks the stop
 reason before reading the content (`refusal`, `max_tokens` and other stops fail the call with a static reason). Never
 commit the key: use an environment variable, your secrets vault or the encrypted runtime setting.
+
+### Local vision model engine
+
+A vision model you run yourself, behind an OpenAI-compatible endpoint (`POST {base_url}/chat/completions`):
+
+```yaml
+nowo_document_extract_kit:
+    engines:
+        openai_compatible:
+            enabled: true
+            base_url: '%env(DOCUMENT_EXTRACT_LOCAL_MODEL_URL)%'      # for example http://10.0.0.20:8000/v1
+            allow_private: '%env(bool:DOCUMENT_EXTRACT_LOCAL_MODEL_PRIVATE)%'
+            allow_http: '%env(bool:DOCUMENT_EXTRACT_LOCAL_MODEL_HTTP)%'
+            api_key: '%env(default::DOCUMENT_EXTRACT_LOCAL_MODEL_KEY)%'  # optional
+            model: '%env(DOCUMENT_EXTRACT_LOCAL_MODEL)%'
+            count_in_budget: false      # a free model on your own hardware
+            region: on-premises
+            retention: none
+    remote:
+        enabled: '%env(bool:DOCUMENT_EXTRACT_REMOTE_ENABLED)%'
+        tenants: [default]
+```
+
+It needs `symfony/http-client` and `nowo-tech/outbound-url-guard-bundle` ^1.6 (the bundle builds its own guard
+instance; registering the guard bundle is not required). The engine is of kind **remote**: the document leaves the
+PHP host and the bundle cannot prove the endpoint is yours, so the kill switch, the tenant opt-in and the page cap
+always apply, and the budget guard too unless `count_in_budget: false` (the engine then reports `meteredByHost()`, so
+its usage events are flagged and nothing is counted).
+
+- **Input**: JPEG, PNG and WebP images are sent as `data:` URLs after a header-only pixel check
+  (`engines.tesseract.max_megapixels`); PDFs are rendered to PNG page by page with `pdftoppm` under the OCR limits
+  (`engines.tesseract.pdftoppm`, `dpi`, `max_megapixels`, `timeout`). A PDF longer than `max_pages` is not sent to
+  this engine (no page is dropped silently); GIF and TIFF are not supported by it. No PDF is sent as a file.
+- **Request**: a fixed system prompt (the document is untrusted data), the document type's instructions and its JSON
+  schema as `response_format` (`json_schema` with `strict: true`; `json_object` puts the schema in the instructions for
+  servers without schema-constrained decoding), `temperature: 0`, no tools.
+- **Answer**: `finish_reason` must be `stop`; the content must be exactly one JSON object of the schema's shape
+  (unknown keys, missing keys or wrong types refuse the whole answer), then the type normalises and validates it as
+  for every engine and a person reviews it. The recorded model is the configured one, never the endpoint's claim.
+- **Network**: `base_url` is env-only and must be https; plain http needs both `allow_http` and `allow_private`
+  and is sent only when the checked address is private or loopback and not a metadata address (servers on your own
+  network; IPv4-mapped, NAT64 and 6to4 forms count as their IPv4; a public host over http fails with `unsafe_url`
+  even with both switches on). Every call is checked by a dedicated outbound URL guard: private and loopback
+  addresses only with `allow_private`, cloud metadata never; the checked address is pinned for the connection, no
+  redirect is followed, environment proxies are ignored, the whole call is bounded by `timeout` and the answer by
+  `max_response_bytes`. There is no separate connect timeout: HttpClient has no option for it on every transport,
+  and the idle timeout cannot be short because a local model may think for minutes before its first byte. An
+  unreachable endpoint that drops packets therefore holds the worker for up to `timeout` per attempt (within the
+  message lease); point `base_url` at an address that answers or refuses quickly.
+- **Key**: optional, sent as a bearer token to the configured base URL only. Give it as an `%env(…)%` placeholder or
+  the encrypted runtime setting `openai_compatible_api_key`: a literal key in the configuration fails the build, so it
+  never shows in config dumps.
 
 ## Remote engines and budget
 
@@ -429,6 +543,68 @@ UiKit blocks and a block-level override; a full-file copy is an escape hatch. Re
 documented block is a breaking change and is listed in [UPGRADING.md](UPGRADING.md). To recover upstream, delete the
 override, clear the Twig cache and diff against the file under `vendor/nowo-tech/document-extract-kit-bundle/`.
 
+## REST API
+
+`api.enabled: true` registers the API under `api.path_prefix` + `/document-extract/v1` (import the routes with
+`type: nowo_document_extract_kit_api`) and needs SecurityBundle (unless `allow_unauthenticated`). It uses the same
+access checker, tenant resolver, subject access, intake limits and audit as the pages; the full path is the container
+parameter `nowo_document_extract_kit.api_prefix` for `security.yaml`. Keep `require_authorization_header` on: it is
+what stops a cross-site form from riding a session cookie. It assumes Bearer-style credentials: keep
+`allowed_auth_schemes` to token schemes (default `[Bearer]`), because browsers attach Basic, Digest and Negotiate
+credentials to cross-site forms on their own. `rate_limiter` names a host `RateLimiterFactory` (for
+example `limiter.document_extract_api` from `framework.rate_limiter`); each request consumes one token of the key
+tenant + actor, a refusal answers 429 with `Retry-After` and is audited. Reference and examples:
+[API.md](API.md).
+
+## Auto-approval
+
+Off on three levels (Q-DX2-7): `auto_approval.enabled`, the tenant (`auto_approval.tenants`, or
+`autoApproval(TenantId, string $type): bool` of a host `remote.tenant_policy` that extends `AbstractTenantPolicy`) and
+the type (`auto_approval.document_types`). A document that reaches `pending_review` is approved without a person only
+when, in addition:
+
+- the engine that read it is in `auto_approval.engines` (the bank-file parsers by default);
+- it has no issue of any severity, including the warning `CARD_NUMBER_MASKED`;
+- it is not a duplicate, no party matched more than one host record, and every part of a split file is clean and
+  none of them is a duplicate (a re-uploaded file refuses every part, `split_duplicate`);
+- with `max_total`, neither `total`, `amount` nor the sum of the absolute movement amounts is above it;
+- its read confidence reaches `min_confidence`. The read confidence is the mean confidence of the fields that hold a
+  value. The document confidence shown on the pages counts empty fields as 0: a complete bank file without optional
+  data stays near 0.6 there, while its read confidence is 1.0. With the parser engines the threshold is therefore
+  nearly always met, and the zero-issue gate above carries the safety. An OCR or model engine that fills few fields
+  can reach the threshold more easily, so the container build logs a warning (in the container compiler log) when
+  `auto_approval.engines` lists an engine that is not a bank-file parser; a floor on material fields is planned for
+  0.2.1.
+
+A `settings_provider` that implements `AutoApprovalSettingsInterface` answers `autoApprovalMinConfidence(TenantId)`
+per tenant (clamped to 0.90..1; a failure turns auto-approval off for the document). The approval is written in the
+same write unit as the `pending_review` result, audited as `approve` / `automatic` with the engine and both
+confidences, and announced with `DocumentApproved::$automatic`; the audit entry and the event follow the commit, so
+a crash in between loses them (see [CONCURRENCY.md](CONCURRENCY.md#events-at-least-once)). Within `reopen_hours` a reviewer with `approve`
+access may reopen it (page button, `POST /documents/{id}/reopen`): it goes back to `pending_review` and
+`DocumentReopened` is dispatched.
+
+## HEIC / HEIF conversion
+
+`engines.heic.enabled: true` takes HEIC / HEIF uploads in and converts each to a private PNG copy before the engines
+(Q-DX2-10). The bundle's converter runs `heif-info` (the image size, nothing decoded) then `heif-convert` (the primary
+image only), both under `prlimit` (`memory_limit`, `cpu_seconds`, a file size cap) and `timeout`, in a fresh private
+directory removed after the call. The file is refused before decoding above `max_bytes`, without a HEIF `ftyp`
+brand, or when any image it declares is above `engines.tesseract.max_megapixels` or 32768 pixels a side; the output
+must be a PNG within the same caps. Without `prlimit`, either program, or with libheif older than `min_libheif`, the
+converter is unavailable and HEIC documents fail with `converter` (there is no in-process fallback). Install
+`libheif-examples` (Debian/Ubuntu) or `libheif-tools` (Alpine) and check with `nowo:document-extract:engines --check`.
+`min_libheif` defaults to 1.22.0, the first libheif release with the fixes of the latest known decoder flaws
+(CVE-2026-32740 heap overflow in grid tiles, the normal layout of phone photos, and CVE-2026-32741 in mask images;
+1.21.0 fixed CVE-2025-68431 and CVE-2025-65586). The gate reads the version `heif-convert --version` prints next to
+`libheif`. Distributions backport security fixes without changing the upstream version (Ubuntu 24.04 ships 1.17,
+Debian 12 ships 1.15): such a host stays at the default and the converter is unavailable, or it sets
+`min_libheif: null` (or a lower version) consciously, after checking its distribution's advisories, at its own risk.
+The gate covers libheif only, not the HEVC decoder it loads (libde265, for example CVE-2025-29482): keep libde265 at
+the latest release of the distribution (1.0.16 or later upstream) too. `prlimit` and the separate process cap memory
+and CPU; they are not a sandbox, the decoder runs as the PHP user. `converter` names a host `ImageConverterInterface`
+instead.
+
 ## Doctrine
 
 `doctrine.entity_manager` selects the connection of the tables (a DDD host may give the bundle its own entity manager
@@ -465,7 +641,8 @@ and connection); the tables are mapped read-only with PHP attributes on the enti
 tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout` and twice
 `pdf_pages.timeout` (the PDF is cut to its counted pages before the call; the SDK does not retry: one budget
 reservation is one call; a transient failure is a new pipeline attempt). With the defaults: 30 + 10 + 60 × 11 + 120 +
-2 × 30 = 880 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+2 × 30 = 880 s, below the 1800 s default lease. The local vision model engine adds `openai_compatible.timeout`,
+`tesseract.timeout` (the page render) and twice `pdf_pages.timeout` (with both remote engines on and the defaults: 1180 s). Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
 
@@ -476,8 +653,13 @@ timeout) above the engines' timeouts, or enable Messenger.
 - `doctrine.table_prefix`, `ui.path_prefix`, `scanner.clamd.dsn`, `engines.anthropic.base_url` (https) and
   `engines.tesseract.languages` have fixed formats.
 - `engines.anthropic.enabled` needs `anthropic-ai/sdk`, `symfony/http-client` and a PSR-17 implementation.
+- `engines.openai_compatible.enabled` needs `symfony/http-client`, `nowo-tech/outbound-url-guard-bundle` and a
+  `base_url`; `base_url` is an http(s) URL without user info, query or fragment; a plain http `base_url` needs
+  `allow_http`, and `allow_http` needs `allow_private`; `api_key` is null or an `%env(…)%` placeholder.
 - `messenger.enabled` needs `symfony/messenger`.
 - `ui.enabled` needs its packages and CSRF protection.
+- `api.enabled` needs SecurityBundle (unless `security.allow_unauthenticated`); `api.rate_limiter` needs
+  `symfony/rate-limiter`; `api.path_prefix` has the format of `ui.path_prefix`.
 - A `runtime.*.source` other than `env` needs the runtime setting resolver.
 - CSV mappings need `date` and `amount` (or `debit` and `credit`) columns.
 

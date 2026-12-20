@@ -31,7 +31,7 @@ writes, read-only mapping).
 - **Given** an uploader with `upload` access, **when** they upload a PDF, image or bank file of an allowed type within
   the tenant's size and page caps, **then** it is scanned, stored privately, recorded as `queued` and processed (in
   the request, or through Messenger).
-- **Given** a file whose sniffed type is not allowed, too large, with too many pages, empty, or HEIC, **when** it is
+- **Given** a file whose sniffed type is not allowed, too large, with too many pages, empty, or HEIC without `engines.heic`, **when** it is
   uploaded, **then** it is refused with `DOCX_001` and a reason, the refusal is audited and nothing is stored.
 - **Given** the scanner reports `infected` or fails, **when** a file is uploaded, **then** it is refused (`infected`,
   `scan_failed`); there is no way to skip the scan.
@@ -137,11 +137,13 @@ Code paths are relative to `src/`.
 - **FR-TENANT-001**: opaque `TenantId`; `tenant.required` fails closed — `Domain/Model/TenantId.php`,
   `Infrastructure/Symfony/Security/DefaultTenantResolver.php`, `Infrastructure/Symfony/Command/TenantOption.php`.
 - **FR-INTAKE-001**: sniffed media type allow-list, size / page / subject caps (PDF pages counted with `pdfinfo`,
-  refused when unknown), HEIC refused, scan before store, audit of every outcome —
+  refused when unknown), HEIC refused unless `engines.heic.enabled` (FR-ENGINE-006), scan before store, audit of every outcome —
   `Application/{IntakeService,IntakeRequest,MediaTypes}.php`, `Domain/Port/{PdfInspectorInterface,PdfFacts}.php`,
   `Infrastructure/Engine/PdfInfoInspector.php`.
-- **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse —
-  `Application/IntakeService.php`, `Infrastructure/Dbal/DbalExtractionStore.php`.
+- **FR-INTAKE-002**: idempotency key (tenant + uploader, 24 h, unique key) and `duplicateOf` / scoped reuse; 0.2: the
+  key is bound to a request fingerprint (file SHA-256, type, sorted records), another request with the same key is
+  refused (`idempotency_conflict`) — `Application/{IntakeService,IntakeOutcome}.php`,
+  `Infrastructure/Dbal/DbalExtractionStore.php`.
 - **FR-SCAN-001**: mandatory malware scan, fail closed; clamd default — `Domain/Port/{MalwareScannerInterface,ScanVerdict}.php`,
   `Infrastructure/Scanner/ClamdScanner.php`.
 - **FR-STORE-001**: private source store keyed by tenant hash and id, tenant on read / delete, stream reads, scratch
@@ -151,11 +153,24 @@ Code paths are relative to `src/`.
   `estimate()`; autoconfigured tag; base class — `Domain/Port/DocumentExtractorInterface.php`,
   `Domain/Extraction`, `Application/EngineRegistry.php`.
 - **FR-ENGINE-002**: deterministic parsers Norma 43, CAMT.053, OFX, CSV mappings — `Infrastructure/Engine/*Parser.php`,
-  `Infrastructure/Engine/CsvMapping.php`.
+  `Infrastructure/Engine/CsvMapping.php`. A Norma 43 file with several accounts gives one sibling extraction per further
+  account (`split_group` / `split_part`, written with the first one's outcome, `engines.norma43.split_accounts`,
+  `max_accounts`) — `Application/ExtractionPipeline.php`.
 - **FR-ENGINE-003**: PDF text and Tesseract OCR through external programs with timeouts —
   `Infrastructure/Engine/{PdfTextEngine,TesseractEngine}.php`, `Infrastructure/Process`.
 - **FR-ENGINE-004**: Claude engine through the official SDK, structured output, stop reason first, untrusted-document
   system prompt, no exception chaining — `Bridge/Anthropic`.
+- **FR-ENGINE-005** (0.2): local vision model engine over an OpenAI-compatible endpoint, kind `remote` (budget
+  skippable with `count_in_budget: false`), dedicated outbound URL guard per call with the checked address pinned, no
+  redirects, size and time caps, env-only `allow_private` / `allow_http`, strict schema shape check of the answer, PDF
+  pages rendered out of process — `Bridge/OpenAiCompatible`, `Domain/Port/{PdfPageRendererInterface,OpenAiCompatibleSettingsInterface}.php`,
+  `Domain/Type/SchemaConformance.php`, `Infrastructure/Engine/PopplerPageRenderer.php`.
+- **FR-ENGINE-006** (0.2): HEIC / HEIF converted to a private PNG copy before the engines, opt-in
+  (`engines.heic.enabled`), by the external libheif programs under `prlimit` from an argument list, in a private
+  directory always removed; size, declared-dimension and libheif-version checks before decoding, PNG magic and
+  dimension checks after; no in-process fallback (`converter`, `image_too_large`, `image_unreadable`,
+  `converter_failed`) — `Domain/Port/ImageConverterInterface.php`, `Infrastructure/Engine/HeifConverter.php`,
+  `Application/ExtractionPipeline.php`.
 - **FR-PIPE-001**: claim with lease (renewed atomically before every paid call), cascade in routing order with text
   chaining, accept threshold, best candidate, outcome fenced by the claimed version, a capped remote engine kept as a
   review note — `Application/{ExtractionPipeline,Claim,ClaimLostException}.php`.
@@ -165,7 +180,8 @@ Code paths are relative to `src/`.
 - **FR-TYPE-001**: document types with JSON schema, `schema_version`, normalisation, CSV columns and validators;
   host types by tag — `Domain/Type`, `Domain/Document`, `Application/DocumentTypeRegistry.php`.
 - **FR-VALID-001**: deterministic validation and confidence scale (0..1, three decimals, error fields capped) —
-  `Domain/Validation`, `Domain/Support/Decimal.php`.
+  `Domain/Validation`, `Domain/Support/Decimal.php`. Card numbers (Luhn-valid runs of 13 to 19 digits) keep their last
+  four digits in every type before anything is stored, logged, exported or handed on — `Domain/Support/PanMasker.php`.
 - **FR-PARTY-001**: party candidates (≤ 5, reasons), never stored labels, keyed party search keys (HMAC-SHA256 with an
   env-only secret, tenant-bound, key id for rotation) — `Domain/Port/PartyResolverInterface.php`,
   `Domain/Model/PartyMatch.php`, `Domain/Document/PartyKeys.php`, `Application/PartyMatcher.php`.
@@ -173,10 +189,24 @@ Code paths are relative to `src/`.
   `canLink()` and view-time labels — `Domain/Model/SubjectRef.php`, `Domain/Port/SubjectAccessInterface.php`,
   `Application/ReviewService.php`.
 - **FR-REVIEW-001**: corrections, approve, reject on the version shown; `DOCX_003` on a stale version; retention
-  dates at decision — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`.
+  dates at decision; 0.2: rows of the lists a type opens (`AbstractDocumentType::editableCollections()`) added,
+  changed, moved and removed on the version shown, whole payload re-validated, audit with counts, `DocumentCorrected`
+  — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`, `Domain/Event/DocumentCorrected.php`.
+- **FR-AUTO-001** (0.2): fenced auto-approval, off by default (configuration switch, tenant, type), only listed engines
+  (bank-file parsers by default), no issue of any severity (a masked card number is a warning), no duplicate, no
+  ambiguous party, a clean split file, an optional amount ceiling, a read-confidence threshold of 0.90 at least; written
+  in the pipeline's write unit as a conditional status change on the `pending_review` version; audited as `approve` /
+  `automatic`, `DocumentApproved::$automatic`; reopen within `reopen_hours` by a reviewer with `approve` access
+  (audited, `DocumentReopened`) — `Application/AutoApproval.php`, `Application/ReviewService.php`,
+  `Domain/Port/{AbstractTenantPolicy,AutoApprovalSettingsInterface}.php`, `Domain/Event/DocumentReopened.php`.
 - **FR-UI-001**: review pages on UiKit + FormKit with CSRF (checked at build), source preview with CSP, translations —
   `Infrastructure/Symfony/{Controller,Form,Routing}`, `Infrastructure/Symfony/DependencyInjection/Compiler/CsrfProtectionPass.php`,
   `Resources/views`, `Resources/translations`.
+- **FR-API-001** (0.2): REST API under `<api.path_prefix>/document-extract/v1` (upload, keyset list, status, typed
+  result, corrections, approve / reject, links; no source download), 401 without `Authorization`, the same guard,
+  services and audit as the pages, `ETag` / `If-Match` versioning (428 / 409), problem+json with static details,
+  optional rate limiter, OpenAPI 3.1 contract — `Infrastructure/Symfony/Controller/{DocumentExtractApiController,ApiProblem,ApiOptions}.php`,
+  `Application/ApiDocumentPresenter.php`, `Domain/Model/ListCursor.php`, `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php`.
 - **FR-ACCESS-001**: `can(actor, tenant, action, ?document)` for view, upload, review, approve, link, erase, export;
   default role checker; guard (404 / 403) — `Domain/Port/{AccessCheckerInterface,DocumentAction}.php`,
   `Infrastructure/Symfony/Security`.
@@ -191,7 +221,7 @@ Code paths are relative to `src/`.
 - **FR-MAINT-001**: purge sources and data (tombstone), re-queue stalled / due budget deferrals / expired leases,
   forget idempotency keys — `Application/Maintenance.php`, `Infrastructure/Symfony/Command/MaintenanceCommand.php`.
 - **FR-GDPR-001**: export / erase by actor (per tenant, or every tenant on request), subject, party key, document,
-  tenant; erasures drain in bounded batches and report what remains; `DocumentErased` — `Application/{PersonalData,ErasureResult}.php`,
+  tenant; erasing one part of a split file erases every part; erasures drain in bounded batches and report what remains; `DocumentErased` — `Application/{PersonalData,ErasureResult}.php`,
   `Infrastructure/Symfony/Command/PersonalDataCommand.php`.
 - **FR-CIPHER-001**: optional payload encryption at rest bound to tenant and extraction id; line / movement tables not
   written with a cipher; an unreadable row fails closed — `Domain/Port/PayloadCipherInterface.php`,

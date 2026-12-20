@@ -2,6 +2,15 @@
 
 ## Table of contents
 
+- [To 0.2.0](#to-020)
+  - [Database schema: `request_fingerprint`](#database-schema-request_fingerprint)
+  - [REST API (opt-in)](#rest-api-opt-in)
+  - [Row corrections](#row-corrections)
+  - [Database schema: split Norma 43 files](#database-schema-split-norma-43-files)
+  - [New document types and card number masking](#new-document-types-and-card-number-masking)
+  - [Database schema: automatic approvals](#database-schema-automatic-approvals)
+  - [Auto-approval (opt-in)](#auto-approval-opt-in)
+  - [HEIC / HEIF conversion (opt-in)](#heic--heif-conversion-opt-in)
 - [To 0.1.1](#to-011)
 - [To 0.1.0 (first install)](#to-010-first-install)
   - [Requirements](#requirements)
@@ -11,6 +20,202 @@
   - [Scheduling and Messenger](#scheduling-and-messenger)
   - [Enabling remote engines safely](#enabling-remote-engines-safely)
   - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.2.0
+
+### Database schema: `request_fingerprint`
+
+One new nullable column on the extraction table (the REST API idempotency check, Q-DX2-3). Generate the migration as
+usual:
+
+```bash
+php bin/console doctrine:migrations:diff
+php bin/console doctrine:migrations:migrate
+```
+
+or write it by hand (default prefix `nowo_`; the same statement on MySQL, MariaDB, PostgreSQL and SQLite):
+
+```php
+// migrations/Version20261220000000.php
+public function up(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD request_fingerprint CHAR(64) DEFAULT NULL');
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP request_fingerprint');
+}
+```
+
+Rows of 0.1 keep `NULL` and compare a retried upload by its idempotency key only, as before. New uploads with a key
+store the SHA-256 of (file SHA-256, type, sorted records); a retry with the same key and **another** file, type or set
+of records is now refused with the intake reason `idempotency_conflict` (`409` in the API, a form error on the upload
+page) instead of returning the first extraction. The maintenance sweep clears the fingerprint with the key.
+
+### REST API (opt-in)
+
+Nothing changes until you set `api.enabled: true` and import the routes with `type: nowo_document_extract_kit_api`
+(see [API.md](API.md)). Then:
+
+- Put the API prefix (`%nowo_document_extract_kit.api_prefix%`, default `/api/document-extract/v1`) behind a
+  **stateless** firewall with your token authenticator and an `access_control` rule; do not allow credentialed CORS
+  on it. The routes are `_stateless`: a stateful firewall on the prefix makes the framework report session use.
+- Use a **Bearer-style** authenticator (API tokens, OAuth access tokens). `api.allowed_auth_schemes` (default
+  `[Bearer]`) answers 401 to any other `Authorization` scheme: an HTTP Basic, Digest or Negotiate firewall on the
+  prefix gets 401 for every request, because browsers send those credentials on cross-site forms by themselves. A
+  custom token scheme (`ApiKey`, `Token`) can be added to the list.
+- `ExtractionStoreInterface` gained `searchAfter()` (keyset list). The bundle's DBAL store implements it; a host that
+  replaced the store with its own class must add it.
+- `IntakeService::submit()` returns an `IntakeOutcome` (extraction + whether this request stored it); `intake()` is
+  unchanged.
+
+### Local vision model engine (opt-in)
+
+Nothing changes until you set `engines.openai_compatible.enabled: true` (see
+[CONFIGURATION.md](CONFIGURATION.md#local-vision-model-engine)). Then:
+
+- `composer require symfony/http-client nowo-tech/outbound-url-guard-bundle` (^1.6). Registering the guard bundle is
+  not needed: the engine builds its own guard instance.
+- Set `base_url` (env-only), a `model` (or the runtime setting `openai_compatible_model`) and, when the endpoint
+  needs one, `api_key` as an `%env(…)%` placeholder or the runtime setting `openai_compatible_api_key`. A server on
+  your own network needs `allow_private: true`; plain http also needs `allow_http: true`, and is used only when the
+  host resolves to a private or loopback address.
+- It is a remote engine: it runs only with `remote.enabled`, the tenant opted in and `remote.max_pages`; set
+  `count_in_budget: false` for a free model, or raise `remote.daily_calls` / `daily_pages`.
+- `routing.processing_lease` must cover its `timeout` plus a page render (the build says so if it does not).
+- A host `settings_provider` keeps working unchanged; implement `OpenAiCompatibleSettingsInterface` on it to answer
+  the model and key per tenant.
+- Host code that builds `Settings` or `ConfiguredConfigProvider` itself: both gained optional last constructor
+  arguments (no change needed).
+
+### Row corrections
+
+No configuration key and no schema change for the row corrections (the `line` and `movement` tables are rewritten with
+every version, as in 0.1). Check, if you extend the bundle or override its pages:
+
+- **Host document types** that extend `AbstractDocumentType` keep working: `editableCollections()` returns `[]`, so no
+  row list is editable. To open one, return `collection => max rows` and list the row fields as `<collection>.*.<field>`
+  in `editableFields()` (for example `['items' => 200]` and `items.*.amount`). Types that implement
+  `DocumentTypeInterface` directly have no row lists (the interface is unchanged).
+- **New event** `DocumentCorrected` after every correction (also header-only corrections through `correct()`). A
+  listener that treats unknown events as errors must accept it.
+- **Template overrides** of `@NowoDocumentExtractKitBundle/show.html.twig` must print the `row_tables` and the
+  `remote_form_dialog` shell for `row_dialog` (see the bundle's template), or rows are no longer shown: the
+  *Extracted fields* table now leaves out the rows of editable lists.
+- **Routes**: three new routes under the prefix (`/{id}/rows/{collection}/add`, `/{id}/rows/{collection}/{index}/edit`,
+  `/{id}/rows/{collection}/{index}/remove`, `GET` and `POST`); a firewall or `access_control` rule on the prefix covers
+  them. They vary on `X-Nowo-Dialog` like the upload page.
+- **Audit**: row corrections are `correct` entries with the context `collection`, `rows_added`, `rows_removed`,
+  `rows_changed` (header corrections keep `fields`).
+
+### Database schema: split Norma 43 files
+
+Two new nullable columns and one unique key on the extraction table (one extraction per account of a Norma 43 file,
+Q-DX2-6). Generate the migration with `doctrine:migrations:diff`, or write it by hand (default prefix `nowo_`):
+
+```php
+public function up(Schema $schema): void
+{
+    // MySQL: VARCHAR(36) CHARACTER SET utf8mb4 COLLATE `utf8mb4_0900_bin` DEFAULT NULL; MariaDB: COLLATE `utf8mb4_nopad_bin`
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_group VARCHAR(36) DEFAULT NULL');
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD split_part SMALLINT DEFAULT NULL');
+    $this->addSql('CREATE UNIQUE INDEX document_extraction_split ON nowo_document_extraction (tenant, split_group, split_part)');
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('DROP INDEX document_extraction_split ON nowo_document_extraction'); // PostgreSQL / SQLite: DROP INDEX document_extraction_split
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP split_part');
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP split_group');
+}
+```
+
+`split_group` is a `VARCHAR(36)` like the other id columns (the entity maps `string(36)`), and on MySQL and MariaDB
+it is an exact column with the binary collation of the other identifiers (INSTALLATION, "Supported databases"), so
+`doctrine:migrations:diff` shows no drift afterwards.
+
+Rows of 0.1 keep `NULL` in both (one extraction per file, as before). From 0.2 a Norma 43 file with several accounts
+gives one extraction per account: the first keeps the uploaded document's id, the others are new `pending_review`
+extractions of the same tenant, uploader and source file. Check:
+
+- **Listeners of `DocumentExtracted`** receive one event per account; `splitGroup` (new, nullable) names the group.
+- **Hosts that count documents per upload** see more than one extraction for such a file. Set
+  `engines.norma43.split_accounts: false` to keep only the first account (warning `ACCOUNTS_IGNORED`).
+- `engines.norma43.max_accounts` (default 20, 1 to 200): a file with more accounts fails with `too_many_accounts`.
+- **Erasure** of one part erases every part of the file (they share the source file); a subject export covers them.
+- **Host extraction stores** (a custom `ExtractionStoreInterface`) must implement `splitGroup()`, keep the
+  `splitGroup` / `splitPart` fields, and return only the first part from `latestOfFile()`.
+
+### New document types and card number masking
+
+- Three new built-in types: `transfer_receipt`, `card_statement` and `utility_bill`. A host type registered with one
+  of these names now clashes with the built-in one: rename it before upgrading.
+- **Card numbers are masked** in every document type (Q-DX2-11): a Luhn-valid run of 13 to 19 digits keeps its last
+  four digits only, in stored data, query rows, exports, logs and corrections. Rows written by 0.1 are masked when
+  read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the
+  digits until the row is next written (masked on read, not rewritten; a rewrite command is planned for 0.2.1, see
+  ROADMAP). A host that needs full card numbers must not read them from this bundle. Unicode digits (full-width,
+  Arabic-Indic…) and Unicode dashes between digits are read as ASCII before masking.
+- **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
+  to export it. JSON exports and the review page always show it.
+
+### Database schema: automatic approvals
+
+Two new columns on the extraction table (Q-DX2-8). Generate the migration with `doctrine:migrations:diff`, or write it
+by hand (default prefix `nowo_`):
+
+```php
+public function up(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD decided_automatically BOOLEAN DEFAULT false NOT NULL');
+    $this->addSql('ALTER TABLE nowo_document_extraction ADD reopen_until DATETIME DEFAULT NULL'); // PostgreSQL: TIMESTAMP(0) WITHOUT TIME ZONE
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP reopen_until');
+    $this->addSql('ALTER TABLE nowo_document_extraction DROP decided_automatically');
+}
+```
+
+Existing rows keep `false` / `NULL`: every earlier decision stays a person's decision.
+
+### Auto-approval (opt-in)
+
+Off unless `auto_approval.enabled` is true, the tenant opted in and the document type is listed (Q-DX2-7). Before you
+turn it on:
+
+- **Tenant policy.** The default policy approves for the tenants in `auto_approval.tenants`. A host `tenant_policy`
+  service decides through `autoApproval(TenantId $tenant, string $type): bool`: extend the new
+  `AbstractTenantPolicy` (it answers `false`) and override it. A policy that implements `TenantPolicyInterface`
+  directly and has no such method never auto-approves.
+- **Threshold.** `auto_approval.min_confidence` (0.90 to 1, default 0.98) is compared with the read confidence, the
+  mean confidence of the fields that hold a value (empty optional fields are left out; the stored document confidence
+  still counts them as 0). A `settings_provider` that implements `AutoApprovalSettingsInterface` answers it per tenant.
+- **Engines.** Only the bank-file parsers by default. List OCR or model engines in `auto_approval.engines` only if
+  you accept their error rate without review; the container build logs a warning for them.
+- **Split files.** When any part of a split Norma 43 file is a duplicate of an earlier upload, no part of it is
+  approved automatically (`split_duplicate`).
+- **Audit and event after the commit.** The `approve` / `automatic` audit entry and `DocumentApproved` follow the
+  commit and are lost if the process dies in between (see CONCURRENCY): reconcile on `decided_automatically` if you
+  must not miss one.
+- **Ceiling.** `auto_approval.max_total` (a decimal string) keeps large documents for a person.
+- **Listeners of `DocumentApproved`** see the new `automatic` flag; the reviewer is `auto_approval.actor`. A reopened
+  approval dispatches the new `DocumentReopened`: a host that booked an automatic approval must undo or hold it.
+- **Host extraction stores** must keep the new `decidedAutomatically` / `reopenUntil` fields.
+- The new warning `CARD_NUMBER_MASKED` appears on documents whose text held a card number; hosts that count warnings
+  will see it.
+
+### HEIC / HEIF conversion (opt-in)
+
+`engines.heic.enabled: true` needs `heif-info`, `heif-convert` (Debian/Ubuntu `libheif-examples`, Alpine
+`libheif-tools`) and `prlimit`, or a converter service of the host (`engines.heic.converter`). Run
+`nowo:document-extract:engines --check` after the install. `engines.heic.min_libheif` defaults to 1.22.0 (the fixes of
+CVE-2026-32740 and CVE-2026-32741; see CONFIGURATION): a distribution that backports security fixes to an older version
+(Ubuntu 24.04 ships 1.17, Debian 12 ships 1.15) must set it to `null` consciously, after checking its advisories and at
+its own risk, or the converter stays unavailable and HEIC uploads fail with `converter`. Keep the HEVC decoder
+(libde265) updated as well: the version gate does not cover it.
 
 ## To 0.1.1
 

@@ -55,6 +55,7 @@ final class ReceiptTypeTest extends TestCase
         self::assertStringContainsString('including tax', Dig::str($lineProps, 'amount', 'description'));
         self::assertStringContainsString('including tax', Dig::str($lineProps, 'unit_price', 'description'));
         self::assertContains('merchant.tax_id', $this->type->editableFields());
+        self::assertSame(['lines' => 500, 'taxes' => 20], $this->type->editableCollections());
     }
 
     public function testFindFields(): void

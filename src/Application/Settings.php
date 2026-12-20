@@ -8,8 +8,10 @@ use DateInterval;
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Domain\Port\AutoApprovalSettingsInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExportOptions;
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
 use Throwable;
 
 use function in_array;
@@ -18,6 +20,7 @@ use function max;
 use function min;
 use function preg_match;
 use function round;
+use function strlen;
 use function trim;
 
 /**
@@ -44,6 +47,12 @@ final readonly class Settings
     /** Default accept confidence. */
     public const DEFAULT_ACCEPT = 0.85;
 
+    /** Lowest auto-approval threshold, enforced at build and on every runtime answer (Q-DX2-7). */
+    public const AUTO_APPROVAL_FLOOR = 0.9;
+
+    /** Default auto-approval threshold. */
+    public const DEFAULT_AUTO_APPROVAL = 0.98;
+
     /** Hours an idempotency key is honoured. */
     public const IDEMPOTENCY_HOURS = 24;
 
@@ -56,6 +65,14 @@ final readonly class Settings
      * @param int $maxSubjects most host records linked to one document
      * @param bool $reuseDuplicates whether a same-file upload by the same uploader for the same records returns the
      *                              earlier extraction instead of a new one marked as a duplicate
+     * @param OpenAiCompatibleSettingsInterface|null $engineSettings the bundle's own source of the local vision model
+     *                                                               settings, asked when `$provider` does not answer them
+     * @param bool $splitAccounts store each further account of a multi-account bank file as a sibling extraction
+     *                            (`engines.norma43.split_accounts`, Q-DX2-6); false keeps the first account only and
+     *                            warns `ACCOUNTS_IGNORED`
+     * @param int $maxAccounts most accounts of one file; a file with more fails with `too_many_accounts`
+     * @param float $autoApprovalMinConfidence `auto_approval.min_confidence`, the threshold when the settings provider
+     *                                         does not implement {@see AutoApprovalSettingsInterface}
      */
     public function __construct(
         private DocumentExtractKitConfigProviderInterface $provider,
@@ -66,6 +83,10 @@ final readonly class Settings
         public int $processingLease = 1800,
         public int $maxSubjects = 10,
         public bool $reuseDuplicates = false,
+        private ?OpenAiCompatibleSettingsInterface $engineSettings = null,
+        public bool $splitAccounts = true,
+        public int $maxAccounts = 20,
+        private float $autoApprovalMinConfidence = self::DEFAULT_AUTO_APPROVAL,
     ) {
     }
 
@@ -167,6 +188,25 @@ final readonly class Settings
     }
 
     /**
+     * The confidence an automatic approval needs for the tenant, clamped to 0.90..1 with 3 decimals; null when the
+     * settings provider fails or answers something that is not a finite number (auto-approval off for the document:
+     * fail closed). Asked from the provider when it implements {@see AutoApprovalSettingsInterface}.
+     */
+    public function autoApprovalMinConfidence(TenantId $tenant): ?float
+    {
+        $value = $this->autoApprovalMinConfidence;
+        if ($this->provider instanceof AutoApprovalSettingsInterface) {
+            try {
+                $value = $this->provider->autoApprovalMinConfidence($tenant);
+            } catch (Throwable) {
+                return null;
+            }
+        }
+
+        return is_finite($value) ? round(max(self::AUTO_APPROVAL_FLOOR, min(1.0, $value)), 3) : null;
+    }
+
+    /**
      * The tenant's CSV dialect (`,` / `.` when the answer is unusable).
      */
     public function exportOptions(TenantId $tenant, bool $bom = false): ExportOptions
@@ -211,6 +251,47 @@ final readonly class Settings
         $key = $key === null ? '' : trim($key);
 
         return $key === '' || preg_match('/[\x00-\x20\x7F]/', $key) === 1 ? null : $key;
+    }
+
+    /**
+     * The model id of the local vision model engine, or null (unset, unreadable or not a plausible model id: the
+     * engine is then unavailable). Answered by the settings provider when it implements
+     * {@see OpenAiCompatibleSettingsInterface}, else by the bundle's own source.
+     */
+    public function openAiCompatibleModel(TenantId $tenant): ?string
+    {
+        try {
+            $model = $this->openAiCompatibleSource()?->openAiCompatibleModel($tenant);
+        } catch (Throwable) {
+            return null;
+        }
+        $model = $model === null ? '' : trim($model);
+
+        return preg_match('#\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z#D', $model) === 1 ? $model : null;
+    }
+
+    /**
+     * The API key of the local vision model engine, or null (unset, empty, unreadable or not a single-line token of
+     * at most 512 bytes). Secret: never stored, never logged.
+     */
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string
+    {
+        try {
+            $key = $this->openAiCompatibleSource()?->openAiCompatibleApiKey($tenant);
+        } catch (Throwable) {
+            return null;
+        }
+        $key = $key === null ? '' : trim($key);
+
+        return $key === '' || strlen($key) > 512 || preg_match('/[\x00-\x20\x7F-\xFF]/', $key) === 1 ? null : $key;
+    }
+
+    /**
+     * Who answers the local vision model settings.
+     */
+    private function openAiCompatibleSource(): ?OpenAiCompatibleSettingsInterface
+    {
+        return $this->provider instanceof OpenAiCompatibleSettingsInterface ? $this->provider : $this->engineSettings;
     }
 
     /**

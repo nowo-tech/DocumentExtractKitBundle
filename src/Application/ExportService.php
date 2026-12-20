@@ -80,6 +80,29 @@ final readonly class ExportService
     }
 
     /**
+     * Writes one extraction (any status; the caller decides which may leave) in a registered format, in the tenant's
+     * CSV dialect: the REST API result of one document. Returns false when its data was purged.
+     *
+     * @param resource $out
+     *
+     * @throws ExportRefusedException on an unknown format, type or table
+     */
+    public function exportOne(Extraction $extraction, string $format, $out, string $table = 'header'): bool
+    {
+        $type      = $this->types->get($extraction->documentType) ?? throw new ExportRefusedException();
+        $formatter = $this->formatter($format);
+        if (preg_match('/\A[a-z][a-z0-9_]{0,31}\z/D', $table) !== 1 || !array_key_exists($table, $type->csvTables())) {
+            throw new ExportRefusedException();
+        }
+        if ($extraction->isDataPurged()) {
+            return false;
+        }
+        $formatter->write([$extraction], $type, $out, $table, $this->settings->exportOptions($extraction->tenant, $this->csvBom));
+
+        return true;
+    }
+
+    /**
      * The suggested download file name.
      */
     public function fileName(string $documentType, string $format, string $table): string

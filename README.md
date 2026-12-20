@@ -15,7 +15,7 @@ through DBAL, documents are linked to your records by reference (`SubjectRef`), 
 EntityManager.
 
 > **Status: 0.1.0 (in development).** Pipeline, engines, validation, review pages, exports, Messenger processing,
-> maintenance and GDPR tooling. A REST API follows in 0.2 ([docs/ROADMAP.md](docs/ROADMAP.md)). Usage:
+> maintenance and GDPR tooling. 0.2 adds line corrections and a REST API ([docs/API.md](docs/API.md), [docs/ROADMAP.md](docs/ROADMAP.md)). Usage:
 > [docs/USAGE.md](docs/USAGE.md).
 
 > **Compatible with Symfony 7.4, 8.0 and 8.1** · PHP 8.2+ (Symfony 8.x requires PHP 8.4+)
@@ -57,11 +57,18 @@ Captured from the demo (`make demo-screenshots`); dark variants and the overview
 - **Claude engine** (opt-in): official `anthropic-ai/sdk`, structured output against the document type's JSON schema,
   default model `claude-haiku-5-5`. Remote engines run only with the global kill switch on, the tenant opted in and the
   budget guard granting the call.
+- **Local vision model engine** (opt-in, 0.2): a model you run yourself behind an OpenAI-compatible endpoint reads
+  the document as page images and answers the type's JSON schema; gated like a remote engine (the budget skippable for
+  a free model), every call checked by a dedicated outbound URL guard (private addresses only with an env-only switch,
+  the checked address pinned, no redirects, size and time caps), the answer refused unless it has exactly the schema's
+  shape.
 - **Your own engines**: implement `DocumentExtractorInterface` (or extend `AbstractDocumentExtractor`); it is
   autoconfigured with the `nowo_document_extract_kit.extractor` tag. Engines your host already meters (an AI gateway)
   skip the bundle's budget guard.
-- **Document types**: `receipt`, `invoice`, `bank_statement`, or your own `DocumentTypeInterface`. Deterministic
-  validation with issue codes and a per-field confidence (0..1, three decimals).
+- **Document types**: `receipt`, `invoice`, `bank_statement`, `transfer_receipt`, `card_statement`, `utility_bill`,
+  or your own `DocumentTypeInterface`. Deterministic validation with issue codes and a per-field confidence (0..1,
+  three decimals). Card numbers are masked to their last four digits in every type; a Norma 43 file with several
+  accounts gives one extraction per account.
 - **Budget**: `ExtractionBudgetGuardInterface` reserves before every metered remote call and settles or releases after
   it; the default guard caps calls and pages per tenant and UTC day. A denial defers the document, never fails it.
 - **Usage events**: `ExtractionUsageRecorded` after **every** engine call (usage id, attempt, latency, tokens, cost in
@@ -101,7 +108,8 @@ Then create the tables and install the OCR tools you need. See [docs/INSTALLATIO
 - A clamd daemon (or your own `MalwareScannerInterface`)
 - `poppler-utils` `pdfinfo` to take PDFs in (page count). Optional: `pdftotext`, `pdftoppm` and `tesseract` with its
   language packs, `prlimit` (util-linux, memory cap of the programs); `anthropic-ai/sdk` ^1.21
-  with `symfony/http-client` and `nyholm/psr7` (Claude engine); `symfony/messenger`; `nowo-tech/ui-kit-bundle` ^2.82,
+  with `symfony/http-client` and `nyholm/psr7` (Claude engine); `symfony/http-client` and
+  `nowo-tech/outbound-url-guard-bundle` ^1.6 (local vision model engine); `symfony/messenger`; `nowo-tech/ui-kit-bundle` ^2.82,
   `nowo-tech/form-kit-bundle` ^2.25.1, `symfony/security-bundle`, `symfony/form`, `symfony/validator`,
   `symfony/security-csrf` (review pages); `nowo-tech/audit-kit-bundle` ^2.1
 
@@ -140,6 +148,7 @@ Claude engine disabled. `make -C demo/symfony8 up`, then `make test-e2e` for the
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
+- [REST API](docs/API.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)

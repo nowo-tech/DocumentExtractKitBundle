@@ -17,6 +17,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PayloadCipherInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Support\PanMasker;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -26,6 +27,7 @@ use UnexpectedValueException;
 use function array_diff_key;
 use function array_flip;
 use function array_map;
+use function in_array;
 use function is_array;
 use function is_float;
 use function is_int;
@@ -55,7 +57,7 @@ final readonly class ExtractionRowMapper
     public const SECRET_COLUMNS = ['payload', 'issues', 'field_confidence', 'party_matches'];
 
     /** Every column of the extraction table except the extracted data (metadata reads select only these). */
-    public const METADATA_COLUMNS = ['id', 'tenant', 'document_type', 'status', 'version', 'source_ref', 'media_type', 'size_bytes', 'sha256', 'pages', 'uploaded_by', 'reviewed_by', 'engine', 'model', 'confidence', 'failure', 'attempts', 'duplicate_of', 'idempotency_key', 'region', 'retention', 'remote_skipped', 'remote_retry_after', 'created_at', 'updated_at', 'reviewed_at', 'claimed_at', 'retry_after', 'source_purge_after', 'source_purged_at', 'data_purge_after', 'data_purged_at'];
+    public const METADATA_COLUMNS = ['id', 'tenant', 'document_type', 'status', 'version', 'source_ref', 'media_type', 'size_bytes', 'sha256', 'pages', 'uploaded_by', 'reviewed_by', 'engine', 'model', 'confidence', 'failure', 'attempts', 'duplicate_of', 'idempotency_key', 'request_fingerprint', 'split_group', 'split_part', 'decided_automatically', 'reopen_until', 'region', 'retention', 'remote_skipped', 'remote_retry_after', 'created_at', 'updated_at', 'reviewed_at', 'claimed_at', 'retry_after', 'source_purge_after', 'source_purged_at', 'data_purge_after', 'data_purged_at'];
 
     /** The column of each extracted-data field ({@see ExtractionStoreInterface::DATA_FIELDS}). */
     public const DATA_COLUMNS = ['payload' => 'payload', 'issues' => 'issues', 'fieldConfidence' => 'field_confidence', 'partyMatches' => 'party_matches'];
@@ -87,42 +89,48 @@ final readonly class ExtractionRowMapper
             $matches[$role] = array_map(static fn (PartyMatch $m): array => $m->toArray(), $candidates);
         }
         $row = [
-            'id'                 => $e->id->value,
-            'tenant'             => $e->tenant->value,
-            'document_type'      => $e->documentType,
-            'status'             => $e->status->value,
-            'version'            => $e->version,
-            'source_ref'         => $e->source->reference,
-            'media_type'         => $e->source->mediaType,
-            'size_bytes'         => $e->source->size,
-            'sha256'             => $e->source->sha256,
-            'pages'              => $e->source->pages,
-            'uploaded_by'        => $e->uploadedBy->value,
-            'reviewed_by'        => $e->reviewedBy?->value,
-            'engine'             => $e->engine,
-            'model'              => $e->model,
-            'confidence'         => $e->confidence === null ? null : number_format($e->confidence, 3, '.', ''),
-            'payload'            => $e->payload === [] ? null : self::json($e->payload),
-            'issues'             => $e->issues === [] ? null : self::json(array_map(static fn (Issue $i): array => $i->toArray(), $e->issues)),
-            'field_confidence'   => $e->fieldConfidence === [] ? null : self::json($e->fieldConfidence),
-            'party_matches'      => $matches === [] ? null : self::json($matches),
-            'failure'            => $e->failure,
-            'attempts'           => $e->attempts,
-            'duplicate_of'       => $e->duplicateOf?->value,
-            'idempotency_key'    => $e->idempotencyKey,
-            'region'             => $e->region,
-            'retention'          => $e->retention,
-            'remote_skipped'     => $e->remoteSkipped,
-            'remote_retry_after' => self::nullableDate($e->remoteRetryAfter),
-            'created_at'         => self::date($e->createdAt),
-            'updated_at'         => self::date($e->updatedAt),
-            'reviewed_at'        => self::nullableDate($e->reviewedAt),
-            'claimed_at'         => self::nullableDate($e->claimedAt),
-            'retry_after'        => self::nullableDate($e->retryAfter),
-            'source_purge_after' => self::nullableDate($e->sourcePurgeAfter),
-            'source_purged_at'   => self::nullableDate($e->sourcePurgedAt),
-            'data_purge_after'   => self::nullableDate($e->dataPurgeAfter),
-            'data_purged_at'     => self::nullableDate($e->dataPurgedAt),
+            'id'            => $e->id->value,
+            'tenant'        => $e->tenant->value,
+            'document_type' => $e->documentType,
+            'status'        => $e->status->value,
+            'version'       => $e->version,
+            'source_ref'    => $e->source->reference,
+            'media_type'    => $e->source->mediaType,
+            'size_bytes'    => $e->source->size,
+            'sha256'        => $e->source->sha256,
+            'pages'         => $e->source->pages,
+            'uploaded_by'   => $e->uploadedBy->value,
+            'reviewed_by'   => $e->reviewedBy?->value,
+            'engine'        => $e->engine,
+            'model'         => $e->model,
+            'confidence'    => $e->confidence === null ? null : number_format($e->confidence, 3, '.', ''),
+            // Card numbers never reach storage (Q-DX2-11), whatever wrote the extraction.
+            'payload'               => $e->payload === [] ? null : self::json(PanMasker::payload($e->payload)),
+            'issues'                => $e->issues === [] ? null : self::json(array_map(static fn (Issue $i): array => $i->toArray(), $e->issues)),
+            'field_confidence'      => $e->fieldConfidence === [] ? null : self::json($e->fieldConfidence),
+            'party_matches'         => $matches === [] ? null : self::json($matches),
+            'failure'               => $e->failure,
+            'attempts'              => $e->attempts,
+            'duplicate_of'          => $e->duplicateOf?->value,
+            'idempotency_key'       => $e->idempotencyKey,
+            'request_fingerprint'   => $e->requestFingerprint,
+            'split_group'           => $e->splitGroup?->value,
+            'split_part'            => $e->splitPart,
+            'decided_automatically' => $e->decidedAutomatically ? 1 : 0,
+            'reopen_until'          => self::nullableDate($e->reopenUntil),
+            'region'                => $e->region,
+            'retention'             => $e->retention,
+            'remote_skipped'        => $e->remoteSkipped,
+            'remote_retry_after'    => self::nullableDate($e->remoteRetryAfter),
+            'created_at'            => self::date($e->createdAt),
+            'updated_at'            => self::date($e->updatedAt),
+            'reviewed_at'           => self::nullableDate($e->reviewedAt),
+            'claimed_at'            => self::nullableDate($e->claimedAt),
+            'retry_after'           => self::nullableDate($e->retryAfter),
+            'source_purge_after'    => self::nullableDate($e->sourcePurgeAfter),
+            'source_purged_at'      => self::nullableDate($e->sourcePurgedAt),
+            'data_purge_after'      => self::nullableDate($e->dataPurgeAfter),
+            'data_purged_at'        => self::nullableDate($e->dataPurgedAt),
         ];
         if ($this->cipher instanceof PayloadCipherInterface) {
             foreach (self::SECRET_COLUMNS as $column) {
@@ -181,6 +189,8 @@ final readonly class ExtractionRowMapper
         foreach ($this->decode($tenant, $id, $row['payload'] ?? null) as $key => $value) {
             $payload[(string) $key] = $value;
         }
+        // Rows written before 0.2 may hold a card number: it is masked on the way out too.
+        $payload = PanMasker::payload($payload);
 
         return new Extraction(
             $id,
@@ -216,6 +226,12 @@ final readonly class ExtractionRowMapper
             self::nullable($row, 'retention'),
             self::nullable($row, 'remote_skipped'),
             self::optionalDate($row, 'remote_retry_after'),
+            self::nullable($row, 'request_fingerprint'),
+            ($group = self::nullable($row, 'split_group')) === null ? null : new DocumentId($group),
+            is_numeric($row['split_part'] ?? null) ? (int) $row['split_part'] : null,
+            // PostgreSQL answers a boolean, MySQL and MariaDB an integer (or its text); rows of 0.1 have no column.
+            in_array($row['decided_automatically'] ?? false, [true, 1, '1', 't', 'true'], true),
+            self::optionalDate($row, 'reopen_until'),
         );
     }
 

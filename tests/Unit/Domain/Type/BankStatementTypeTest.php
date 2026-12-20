@@ -55,6 +55,7 @@ final class BankStatementTypeTest extends TestCase
         self::assertSame('object', $schema['type']);
         self::assertSame('array', Dig::at($schema, 'properties', 'movements', 'type'));
         self::assertContains('movements.*.balance', $this->type->editableFields());
+        self::assertSame(['movements' => 5000], $this->type->editableCollections());
     }
 
     public function testFindFields(): void

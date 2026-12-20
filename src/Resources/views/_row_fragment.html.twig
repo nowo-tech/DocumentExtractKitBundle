@@ -1,0 +1,28 @@
+{#-
+  Document extract row form as the body of the deferred row dialog of the review page (REQ-UI-001 modals rule 8; UiKit
+  remote form dialog). The same URL answers the full page (row.html.twig) and, for a dialog request (X-Nowo-Dialog),
+  this fragment. The actions row (Cancel first, it closes the dialog) moves into the dialog footer. A refused submit
+  answers 422 and this fragment is rendered again, root errors first as role="alert". Variables: page (View\FormPage),
+  summary (label / value of the row to remove, empty otherwise), danger (bool, the remove form).
+-#}
+{% extends '@NowoUiKit/layout/fragment.html.twig' %}
+
+{% block body %}
+    {%- set _b = page.bundle -%}
+    {%- set form = page.form -%}
+    {% if page.formThemes is not empty %}{% form_theme form with page.formThemes %}{% endif %}
+    <div class="nowo-ui-form-page" data-nowo-ui-page="form"{{ nowo_ui_html_attrs(nowo_ui_attrs_without_class(page.attributes)) }}>
+        {% if page.header.intro is not null %}<p>{{ page.header.intro|nowo_ui_trans }}</p>{% endif %}
+        {{ include('@NowoDocumentExtractKitBundle/_row_summary.html.twig', {summary: summary, bundle: _b}, false) }}
+        {{ form_start(form, {attr: {class: nowo_ui_class('form', _b), 'data-nowo-ui-region': 'form'}|merge(form.vars.errors|length > 0 ? {'aria-describedby': form.vars.id ~ '_root_errors'} : {})}) }}
+            {{ include('@NowoUiKitBundle/partials/_form_root_errors.html.twig', {form: form, bundle: _b}, false) }}
+            {% for child in form %}
+                {% if not child.rendered %}{{ form_row(child) }}{% endif %}
+            {% endfor %}
+            <div class="{{ nowo_ui_class('form_actions', _b) }}" data-nowo-ui-dialog-actions>
+                <button type="button" class="{{ nowo_ui_class('btn_secondary', _b) }}" data-nowo-ui-dialog-close>{{ 'action.cancel'|trans({}, 'NowoUiKitBundle') }}</button>
+                <button type="submit" class="{{ nowo_ui_class(danger ? 'btn_danger' : 'btn_primary', _b) }}" data-testid="document-extract-row-submit">{{ page.submitLabel|nowo_ui_trans }}</button>
+            </div>
+        {{ form_end(form) }}
+    </div>
+{% endblock %}

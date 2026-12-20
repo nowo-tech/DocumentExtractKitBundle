@@ -6,9 +6,11 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Domain\Event;
 
 use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentApproved;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentCorrected;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentErased;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentExtracted;
 use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentRejected;
+use Nowo\DocumentExtractKitBundle\Domain\Event\DocumentReopened;
 use Nowo\DocumentExtractKitBundle\Domain\Event\ExtractionUsageRecorded;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
@@ -23,9 +25,11 @@ use PHPUnit\Framework\TestCase;
  * Domain events carry their payload unchanged.
  */
 #[CoversClass(DocumentApproved::class)]
+#[CoversClass(DocumentCorrected::class)]
 #[CoversClass(DocumentErased::class)]
 #[CoversClass(DocumentExtracted::class)]
 #[CoversClass(DocumentRejected::class)]
+#[CoversClass(DocumentReopened::class)]
 #[CoversClass(ExtractionUsageRecorded::class)]
 final class EventsTest extends TestCase
 {
@@ -44,6 +48,32 @@ final class EventsTest extends TestCase
         self::assertSame('ev2', $r->eventId);
         self::assertSame(5, $r->extractionVersion);
         self::assertSame($at, $r->occurredAt);
+        self::assertFalse($a->automatic, 'a person by default');
+        self::assertTrue((new DocumentApproved('ev3', $at, new DocumentId(self::ID), new TenantId('t'), 4, 'invoice', new ActorId('system:auto-approval'), [], true))->automatic);
+    }
+
+    public function testReopened(): void
+    {
+        $at       = new DateTimeImmutable('2026-01-01');
+        $subjects = [new SubjectRef('a', '1')];
+        $e        = new DocumentReopened('ev4', $at, new DocumentId(self::ID), new TenantId('t'), 6, 'bank_statement', new ActorId('rev'), 5, $subjects);
+        self::assertSame(['ev4', 6, 5, 'bank_statement', 'rev', 't', self::ID], [$e->eventId, $e->extractionVersion, $e->approvedVersion, $e->documentType, $e->actor->value, $e->tenant->value, $e->documentId->value]);
+        self::assertSame($at, $e->occurredAt);
+        self::assertSame($subjects, $e->subjects);
+    }
+
+    public function testCorrected(): void
+    {
+        $at     = new DateTimeImmutable('2026-01-01');
+        $fields = new DocumentCorrected('ev3', $at, new DocumentId(self::ID), new TenantId('t'), 6, 'invoice', new ActorId('rev'), [], 2);
+        self::assertSame(2, $fields->fieldsChanged);
+        self::assertNull($fields->collection);
+        self::assertSame([0, 0, 0], [$fields->rowsAdded, $fields->rowsRemoved, $fields->rowsChanged]);
+        $rows = new DocumentCorrected('ev4', $at, new DocumentId(self::ID), new TenantId('t'), 7, 'bank_statement', new ActorId('rev'), [], 0, 'movements', 1, 2, 3);
+        self::assertSame('movements', $rows->collection);
+        self::assertSame([1, 2, 3], [$rows->rowsAdded, $rows->rowsRemoved, $rows->rowsChanged]);
+        self::assertSame(7, $rows->extractionVersion);
+        self::assertSame('rev', $rows->reviewer->value);
     }
 
     public function testErased(): void

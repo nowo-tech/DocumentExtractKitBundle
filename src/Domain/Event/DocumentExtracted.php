@@ -21,6 +21,8 @@ final readonly class DocumentExtracted
      * @param list<SubjectRef> $subjects
      * @param string|null $reason failure or deferral reason code (`budget`, `engine_unavailable`, `no_engine`…)
      * @param DateTimeImmutable|null $retryAfter when a budget deferral is retried, when known
+     * @param DocumentId|null $splitGroup the first extraction of the file when the file held several documents (each
+     *                                    sibling is announced with its own event); null otherwise (added in 0.2.0)
      */
     public function __construct(
         public string $eventId,
@@ -36,6 +38,7 @@ final readonly class DocumentExtracted
         public array $subjects,
         public ?string $reason = null,
         public ?DateTimeImmutable $retryAfter = null,
+        public ?DocumentId $splitGroup = null,
     ) {
     }
 }

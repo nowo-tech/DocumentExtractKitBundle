@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Ui;
 
+use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
@@ -280,6 +282,43 @@ final class ActionPagesTest extends UiTestCase
 
         $this->browser->request('POST', '/document-extract/' . self::docId(1)->value . '/approve', []);
         self::assertSame(422, $this->code());
+    }
+
+    #[Test]
+    public function anAutomaticApprovalShowsItsWindowAndReopens(): void
+    {
+        $this->ui(['security' => ['access_checker' => 'test.access_checker']]);
+        $automatic = ['version' => 2, 'reviewedBy' => new ActorId('system:auto-approval'), 'reviewedAt' => new DateTimeImmutable('2026-11-24 09:30:00'), 'decidedAutomatically' => true];
+        $this->seed(1, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: $automatic + ['reopenUntil' => new DateTimeImmutable('2026-11-27 09:30:00')]);
+        $this->seed(2, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: $automatic);
+        $this->seed(3, ExtractionStatus::Approved, payload: ReviewPagesTest::receipt(), extra: ['version' => 2, 'reviewedBy' => new ActorId('admin')]);
+        $this->login('noapprove');
+        $crawler = $this->get('/document-extract/' . self::docId(1)->value);
+        self::assertStringContainsString('2026-11-27 09:30', $crawler->filter('[data-testid="document-extract-automatic"]')->text());
+        self::assertCount(0, $crawler->filter('[data-testid="document-extract-reopen"]'), 'only for an actor who may approve');
+
+        $this->login('admin');
+        $final = $this->get('/document-extract/' . self::docId(2)->value);
+        self::assertCount(1, $final->filter('[data-testid="document-extract-automatic"]'));
+        self::assertCount(0, $final->filter('[data-testid="document-extract-reopen"]'), 'no window, no reopen');
+        $manual = $this->get('/document-extract/' . self::docId(3)->value);
+        self::assertCount(0, $manual->filter('[data-testid="document-extract-automatic"]'));
+        self::assertCount(0, $manual->filter('[data-testid="document-extract-reopen"]'));
+
+        $reopen = $this->decision($this->get('/document-extract/' . self::docId(1)->value), 'reopen');
+        $this->browser->submit($reopen);
+        self::assertSame(303, $this->code());
+        self::assertSame(ExtractionStatus::PendingReview, $this->stored(1)?->status);
+        self::assertFalse($this->stored(1)->decidedAutomatically);
+        self::assertCount(1, $this->audit()->of(AuditEntry::REOPEN, AuditEntry::OUTCOME_ALLOWED));
+        $this->browser->submit($reopen);
+        self::assertSame(409, $this->code(), 'a reopened document is stale');
+
+        $this->browser->request('POST', '/document-extract/' . self::docId(2)->value . '/reopen', []);
+        self::assertSame(422, $this->code(), 'no version');
+        $this->login('noapprove');
+        $this->browser->request('POST', '/document-extract/' . self::docId(2)->value . '/reopen', []);
+        self::assertSame(403, $this->code());
     }
 
     #[Test]

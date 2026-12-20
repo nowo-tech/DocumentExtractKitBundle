@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Domain\Type;
 
+use Nowo\DocumentExtractKitBundle\Domain\Document\Invoice;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Party;
 use Nowo\DocumentExtractKitBundle\Domain\Document\Receipt;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
@@ -213,6 +214,14 @@ final class ReceiptType extends AbstractDocumentType
             'lines.*.description', 'lines.*.quantity', 'lines.*.unit_price', 'lines.*.tax_rate', 'lines.*.amount',
             'taxes.*.rate', 'taxes.*.base', 'taxes.*.amount',
         ];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function editableCollections(): array
+    {
+        return ['lines' => Invoice::MAX_LINES, 'taxes' => Invoice::MAX_TAXES];
     }
 
     /**

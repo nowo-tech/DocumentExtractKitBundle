@@ -7,6 +7,211 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Corrections of lines, taxes and movements** (0.2.0 slice S1). Reviewers add, change, move and remove rows of the
+  lists a document type opens to editing: invoice and receipt `lines` and `taxes`, bank statement `movements`. New
+  `ReviewService::addRow()`, `editRow()` (values and, optionally, a new position in one versioned write) and
+  `removeRow()`, plus `ReviewService::collections()` (the editable lists of a type with their row fields and maximum).
+  Each change names the version the reviewer saw (`DOCX_003` on a newer one, so two reviewers never overwrite each
+  other), normalises and validates the whole payload again, keeps the field confidence with its row when rows shift
+  (changed or added fields get confidence 1), rewrites the `line` / `movement` query rows in the same write unit and is
+  audited as `correct` with counts only (`collection`, `rows_added`, `rows_removed`, `rows_changed`), never values.
+  Lists are capped (`Invoice::MAX_LINES`, new `Invoice::MAX_TAXES`, `BankStatement::MAX_MOVEMENTS`).
+- `AbstractDocumentType::editableCollections()`: `collection => max rows`, empty by default (additive; host types opt
+  in). The row fields are the `<collection>.*.<field>` paths of `editableFields()`. `DocumentTypeInterface` is unchanged.
+- **Event `DocumentCorrected`** after every correction (header fields or rows): ids, `fieldsChanged`, `collection`,
+  `rowsAdded`, `rowsRemoved`, `rowsChanged`; never values.
+- **Review page row tables and the row dialog** (REQ-UI-001 modals rule 8). Each editable list is a table of its own,
+  paged by `ui.per_page` (`?<collection>_page=`), so a long statement never renders thousands of rows. *Add a row*,
+  *Edit* and *Remove* are plain links to new pages (`GET/POST {prefix}/{id}/rows/{collection}/add`,
+  `/{index}/edit`, `/{index}/remove`; routes `nowo_document_extract_kit_row_add|row_edit|row_remove`) that open in one
+  deferred row dialog (UiKit remote form dialog, `X-Nowo-Dialog` fragment, `422` re-render, `204` + `X-Nowo-Redirect`).
+  Removing asks a confirm that names the row's values. Openers carry the version shown (`?version=`): a list that
+  changed since answers `409` `DOCX_003` instead of touching another row. Access `review`, tenant scoped (another
+  tenant's document, an unknown list or row answer `404`), CSRF `nowo_document_extract_kit`. New FormKit form
+  `RowType`, templates `row.html.twig`, `_row_fragment.html.twig`, `_row_summary.html.twig`; translations in the 10
+  locales. Demo: Playwright spec `rows.spec.ts`.
+
+- **REST API** (0.2.0 slice S2) under `<api.path_prefix>/document-extract/v1` (`api.enabled: false` by default; routes
+  imported with `type: nowo_document_extract_kit_api`, named `nowo_document_extract_kit_api_*`, stateless): upload
+  (`POST /documents`, multipart, `Idempotency-Key`; 202, or 200 for an idempotent retry), keyset list
+  (`GET /documents`, filters `status`, `type`, `from`, `to`, `limit`, `cursor`), status, typed result as JSON or a CSV
+  table (`Accept: text/csv`, `?table=`), corrections (`PATCH`, one of `fields` as a JSON Merge Patch, `add`, `edit`,
+  `remove`), approve / reject and link / unlink (`POST` / `DELETE /documents/{id}/subjects`). No source download
+  (Q-DX2-1). Same guard, access checker, tenant resolver, subject access, intake limits, audit and Application
+  services as the pages. Answers carry `ETag: "v<version>"`; writes need `If-Match` (missing: 428, stale: 409
+  `DOCX_003`). A request without an `Authorization` header answers 401 (`api.require_authorization_header: true`,
+  Q-DX2-2). Optional host rate limiter (`api.rate_limiter`, key tenant + actor, 429 + `Retry-After`, audited).
+  Errors are `application/problem+json` with static details. New `DocumentExtractApiController`, `ApiProblem`,
+  `ApiOptions`, `Application\ApiDocumentPresenter`; container parameter `nowo_document_extract_kit.api_prefix`;
+  OpenAPI 3.1 contract in `docs/openapi/v1.yaml` (checked by a contract test); guide in `docs/API.md`.
+- **Idempotency conflict** (Q-DX2-3): new column `document_extraction.request_fingerprint` (SHA-256 of file SHA-256,
+  type and sorted records). The same idempotency key with another file, type or set of records is refused with the
+  new intake reason `idempotency_conflict` (`IntakeRefusedException::IDEMPOTENCY_CONFLICT`, translated in the 10
+  locales), also when a concurrent retry won the insert. Rows of 0.1 compare by key only.
+- `IntakeService::submit()` returning `IntakeOutcome` (extraction + `created`), `ExtractionStoreInterface::searchAfter()`
+  and `ExtractionQueries::after()` (keyset list with date bounds), `Domain\Model\ListCursor` (opaque cursor),
+  `ExportService::exportOne()` (one extraction in a registered format).
+- **Local vision model engine** `openai_compatible` (0.2.0 slice S3; `engines.openai_compatible.enabled: false` by
+  default): `Bridge\OpenAiCompatible\OpenAiCompatibleExtractor` sends the document as page images to a model the host
+  runs behind an OpenAI-compatible endpoint (`POST {base_url}/chat/completions`) and asks for the type's JSON schema
+  (`structured_output`: `json_schema` with `strict: true`, or `json_object` with the schema in the instructions). Kind
+  `remote` (Q-DX2-4): kill switch, tenant opt-in, page cap and budget apply; `count_in_budget: false` skips the budget
+  only (`meteredByHost()`). JPEG, PNG and WebP are sent as `data:` URLs after a header-only pixel check; PDFs are
+  rendered to PNG with `pdftoppm` under the OCR limits (new port `PdfPageRendererInterface`, adapter
+  `Infrastructure\Engine\PopplerPageRenderer`); a PDF longer than `max_pages` is not sent to it. The answer must end
+  with `finish_reason` `stop` and be one JSON object of exactly the schema's shape (new `Domain\Type\SchemaConformance`),
+  else the call fails with a static reason; then the type normalises and validates it and a person reviews it.
+- **Outbound protections of the local model engine** in `Bridge\OpenAiCompatible\OpenAiCompatibleClient`: env-only
+  `base_url` (https; plain http only with `allow_http` and `allow_private`, Q-DX2-5; no user info, query or fragment),
+  a dedicated `nowo-tech/outbound-url-guard-bundle` guard instance with its own env-only `allow_private` (cloud metadata
+  always refused), the checked address pinned for the connection, environment proxies ignored, `max_redirects: 0`, one
+  total `timeout`, the answer capped at `max_response_bytes` (declared or streamed). The HTTP client's exceptions are
+  never chained; failures carry static reasons (`unsafe_url`, `redirect`, `rejected`, `rate_limited`, `provider_error`,
+  `timeout`, `connection`, `too_large`, `invalid_output`, `truncated`, `refused`, `unexpected_stop`).
+- Runtime settings `openai_compatible_model` and `openai_compatible_api_key` (secret, at most 512 bytes) and the new
+  port `OpenAiCompatibleSettingsInterface` (`openAiCompatibleModel()`, `openAiCompatibleApiKey()`): a
+  `settings_provider` that also implements it answers them per tenant, otherwise the bundle configuration or the
+  runtime settings do (`Settings::openAiCompatibleModel()`, `openAiCompatibleApiKey()`, new optional last constructor
+  argument `$engineSettings`). `ConfiguredConfigProvider` and `RuntimeSettingConfigProvider` implement it. The
+  settings catalogue lists them and the env-only `openai_compatible_base_url`, `openai_compatible_allow_private`,
+  `openai_compatible_allow_http`.
+- Configuration `engines.openai_compatible` (`enabled`, `base_url`, `allow_private`, `allow_http`, `api_key`, `model`,
+  `structured_output`, `count_in_budget`, `max_pages`, `max_tokens`, `timeout`, `max_response_bytes`, `region`,
+  `retention`). Build rules: `enabled` needs `symfony/http-client`, `nowo-tech/outbound-url-guard-bundle` and a
+  `base_url`; `allow_http` needs `allow_private`; a plain http `base_url` needs `allow_http`; `api_key` must be null or
+  an `%env(…)%` placeholder (a literal key would show in config dumps). The processing lease check counts the engine's
+  timeout.
+
+- **New document types** (0.2.0 slice S4): `transfer_receipt` (ordering party, beneficiary with IBAN and BIC, amount,
+  currency, execution date, remittance information, end-to-end id, scheme; checks: party IBANs and tax ids, BIC,
+  amount above zero, execution date not in the future), `card_statement` (issuer, last four card digits, holder,
+  period, previous and new balance, amount due and payment due date, `movements` with date, merchant, amount, currency
+  and original amount; checks: previous balance + movements = new balance, amount due not above the new balance,
+  period order, movement dates in the period) and `utility_bill` (supplier, customer with the direct-debit IBAN,
+  number, issue and due dates, supply address, supply point id (CUPS), billing period, consumption, subtotal, taxes,
+  total; checks: CUPS control letters, party tax ids and IBANs, taxes and totals, due date and period order). Editable
+  lists: card statement `movements`, utility bill `taxes`. Each type gives the JSON schema and prompt the model engines
+  use and its CSV tables. New `Domain\Validation\BicValidator` and `CupsValidator`; issue codes
+  `AMOUNT_NOT_POSITIVE`, `DATE_IN_FUTURE`, `BIC_INVALID`, `AMOUNT_DUE_EXCEEDS_BALANCE`, `CUPS_INVALID`; translations
+  in the 10 locales. The OpenAPI contract describes their data (`TransferReceiptData`, `CardStatementData`,
+  `UtilityBillData`).
+- **Card number masking** (Q-DX2-11): new `Domain\Support\PanMasker`. Every Luhn-valid run of 13 to 19 digits
+  (spaces or dashes allowed between digit groups, also when an expiry, CVV, amount or date follows) in any field of
+  any document type keeps its last four digits only, before
+  the data is stored, logged, exported, put in the query rows or handed to the next engine. Valid IBANs, decimals,
+  dates and identifiers such as `INV-…` are left alone. Corrections are masked too, and rows written before 0.2 are
+  masked when read.
+- **Norma 43 files with several accounts** (0.2.0 slice S5, Q-DX2-6): the parser reads every account. The first
+  account stays the uploaded document; each further account becomes a sibling extraction (`pending_review`, same
+  tenant, uploader, source file and subjects) written in the same write unit as the first one's result, so a run that
+  lost its lease adds none. New columns `document_extraction.split_group` (the first part's id) and `split_part`
+  (1, 2, …) with the unique key `document_extraction_split` (tenant, split group, part). A re-upload of the same
+  file points each part at the same part of the earlier upload. The source file is purged once no part needs it, an
+  erasure of one part erases the whole group and a subject export covers every part. The review page links to the
+  other accounts (`ui.show.split`); the API document carries `split_group` and `split_part`. `DocumentExtracted` gains
+  `splitGroup`. New `ExtractionStoreInterface::splitGroup()`, `ExtractionQueries::siblings()`,
+  `EngineCandidate::$siblings`, `ExtractionResult::$siblings`, `Settings::$splitAccounts` / `$maxAccounts`.
+- Configuration `engines.norma43.split_accounts` (default `true`; `false` keeps the first account and adds the warning
+  `ACCOUNTS_IGNORED`) and `engines.norma43.max_accounts` (1 to 200, default 20; more accounts fail the document with
+  `too_many_accounts`). Configuration `export.include_address` (default `false`): the utility bill supply address is
+  left out of CSV exports unless it is on (Q-DX2-12).
+- **Fenced auto-approval** (0.2.0 slice S6, Q-DX2-7; off by default). New configuration section `auto_approval`
+  (`enabled`, `tenants`, `document_types`, `engines` (default the bank-file parsers `norma43`, `camt053`, `ofx`,
+  `csv_mapping`), `min_confidence` (0.90 to 1, default 0.98), `max_total`, `actor` (default `system:auto-approval`),
+  `reopen_hours`). A document that reaches `pending_review` is approved without a person only when the switch, the
+  tenant (new `AbstractTenantPolicy::autoApproval()`) and the type all allow it, its engine is listed, it has no issue
+  of any severity, it is no duplicate, no party matched more than one host record, every part of a split file is
+  clean, no amount is above `max_total` and its read confidence (new `AutoApproval::readConfidence()`, the mean
+  confidence of the fields that hold a value) reaches the tenant's threshold. The approval is written in the same
+  write unit as the `pending_review` result, as a conditional status change on that version, so a reviewer never acts
+  on the pending version and a lost write leaves the document for a person. It is audited as `approve` with the new
+  outcome `automatic` and the context `engine`, `confidence`, `document_confidence`; `DocumentApproved` gains
+  `automatic`. A settings provider implementing the new `AutoApprovalSettingsInterface` answers the threshold per
+  tenant (a failing provider: no auto-approval). New `Application\AutoApproval`, `Settings::autoApprovalMinConfidence()`.
+- **Reopen an automatic approval** (Q-DX2-8) within `auto_approval.reopen_hours` (default 72, 0: never): new
+  `ReviewService::reopen()`, API `POST /documents/{id}/reopen` (`If-Match`; 422 `DOCX_004` for a manual decision or a
+  closed window), page action `POST {prefix}/{id}/reopen` (button on the review page, with a note naming the window).
+  Access `approve`; audited as the new action `reopen` (allowed with `approved_version`, or denied `not_reopenable`);
+  new event `DocumentReopened`. New columns `document_extraction.decided_automatically` and `reopen_until`; the API
+  document carries `decided_automatically` and `reopen_until`. New `Extraction::isReopenable()`.
+- **Card numbers masked at extraction are flagged**: the new warning `CARD_NUMBER_MASKED` names the first masked field,
+  so a reviewer sees it and auto-approval never approves such a document.
+- **HEIC / HEIF before OCR** (0.2.0 slice S7, Q-DX2-10; `engines.heic.enabled: false` by default). Uploads are taken
+  in and converted to a private PNG copy by the external libheif programs (`heif-info` reads the size, `heif-convert`
+  decodes the primary image), always under `prlimit` (address space `engines.heic.memory_limit`, CPU
+  `engines.heic.cpu_seconds`, file size) with a wall-clock `engines.heic.timeout`, from an argument list, in a fresh
+  private directory that is always removed. Nothing is decoded in PHP. The file is refused before decoding when it is
+  larger than `engines.heic.max_bytes`, has no HEIF `ftyp` brand, or declares an image larger than
+  `engines.tesseract.max_megapixels` or 32768 pixels a side; the output must be a PNG (magic bytes and `IHDR`) within
+  the same caps. libheif older than `engines.heic.min_libheif` (default 1.22.0, the fixes of CVE-2026-32740 and CVE-2026-32741; the version is read from the `libheif` line of `heif-convert --version` only) is refused. Without a usable converter
+  the document fails with `converter`, a refused image with `image_too_large` / `image_unreadable`, a failed run with
+  `converter_failed`; a timeout retries. A host converter replaces it (`engines.heic.converter`, new
+  `ImageConverterInterface`). `nowo:document-extract:engines` lists `heif-info` / `heif-convert` and the libheif
+  version (`--check` fails below the minimum). New `Infrastructure\Engine\HeifConverter`.
+
+### Changed
+
+- HEIC / HEIF uploads are refused with `converter` only while `engines.heic.enabled` is off (as before by default).
+- The review page shows HEIC sources as a download, not inline.
+- `ConfiguredTenantPolicy` extends the new `AbstractTenantPolicy` and takes the auto-approval tenants as a second
+  argument; `TenantPolicyInterface` documents `autoApproval()` as an optional method (unchanged signature).
+- Card statement movements put the merchant in the movement query row's `description` column.
+- `ExtractionStoreInterface::latestOfFile()` (the earlier upload of the same file) returns the first part of a split
+  file only. Host stores must implement the new `splitGroup()` and keep the new `split_group` / `split_part` fields.
+
+- The review page's *Extracted fields* table no longer lists the rows of editable lists (they are in their own tables);
+  scalar corrections are unchanged.
+- `ReviewService::correct()` now dispatches `DocumentCorrected` after the commit.
+- A retried upload with the same idempotency key and another file, type or set of records is refused
+  (`idempotency_conflict`) instead of returning the first extraction (see UPGRADING).
+- The access checker and the guard are registered when the pages or the API are on (they were registered with the
+  pages only).
+- `nowo:document-extract:engines` describes `pdftoppm` as also needed by the local vision model engine.
+- Dev requirement `nowo-tech/outbound-url-guard-bundle` ^1.6 (suggested for the local vision model engine).
+- `ExtractionPipeline` takes the pixel cap (`engines.tesseract.max_megapixels`) as a new last constructor argument.
+- New `Domain\Support\PngImage`: the PNG header checks shared by the libheif converter and the pipeline.
+
+### Security
+
+- `engines.heic.min_libheif` defaults to **1.22.0** (was 1.18.0): the fixes of CVE-2026-32740 (heap overflow in grid
+  tiles, the normal layout of phone photos) and CVE-2026-32741 (mask images), after CVE-2025-68431 and CVE-2025-65586
+  in 1.21.0. Distributions that backport fixes keep the older version number: `min_libheif: null` (or a lower
+  version) is the host's own decision and risk. The gate does not cover the HEVC decoder (libde265); keep it updated
+  (ZNT-M1).
+- The libheif version is read only from the `libheif` line of `heif-convert --version`; any other number in the
+  output is ignored and an unreadable version stays unknown (refused below a minimum) (ZNT-L1).
+- The output of a host `ImageConverterInterface` is checked like the bundle's own (PNG signature, `IHDR`, pixel and
+  byte caps) before any engine reads it; a refusal fails the document with `image_unreadable` / `image_too_large`
+  (ZNT-I3).
+- Local vision model engine: plain http is sent only when the address the guard checked (or the literal host) is
+  private or loopback (classified by the guard's `PrivateNetworkTarget`, so IPv4-mapped, NAT64 and 6to4 IPv6 forms of
+  a public IPv4 count as public, ZNT-v-L1) and is not a cloud metadata address; a public host over http is refused
+  with `unsafe_url` even with `allow_http` and `allow_private` on (ZNT-L2). There is no separate connect timeout (not portable across HttpClient transports):
+  `timeout` bounds an unreachable endpoint (documented, ZNT-I2).
+- REST API: new `api.allowed_auth_schemes` (default `[Bearer]`). An `Authorization` header of any other scheme
+  answers 401 before the guard, whatever the firewall decided: browsers attach Basic, Digest and Negotiate
+  credentials to cross-site forms on their own, so the CSRF fence assumes Bearer-style credentials. The `http_basic`
+  example is gone from API.md (ZNT-L3).
+- Auto-approval: when any part of a split file is a duplicate of an earlier upload, no part is approved automatically
+  (refusal `split_duplicate`); a re-uploaded file whose earlier upload was never split no longer slips parts 2..n
+  through (ZNT-L4).
+- Auto-approval: the container build logs a warning (container compiler log) when `auto_approval.engines` lists an
+  engine that is not a bank-file parser; the read-confidence threshold is explained in CONFIGURATION, and the
+  `min_confidence` help text says "read confidence (mean over filled fields)" (ZNT-I4).
+- Card-number masking reads Unicode decimal digits (`\p{Nd}`: full-width, Arabic-Indic, Devanagari…) as ASCII digits
+  and Unicode dashes between two digits (en and em dash, minus sign, non-breaking hyphen) as `-` before the scan
+  (a dash after a word is kept, so `VISA–4111 1111 1111 1111` is masked too, ZNT-v-I1), so
+  `4111–1111–1111–1111` and `４１１１…` are masked; a text with a masked card is stored in that ASCII form, any other
+  text unchanged (ZNT-L5).
+- REST API: `split_group` (the first part's id) is null when the viewer may not view the first part, like
+  `duplicate_of` (ZNT-I6).
+- Docs: the PHP and web-server request body limits for the API prefix (ZNT-I7); the post-commit audit entry and event
+  of an auto-approval can be lost in a crash and how to reconcile (ZNT-I8); 0.1 rows are masked on read but not
+  rewritten, a rewrite command is planned for 0.2.1 (ZNT-I1); the UPGRADING `split_group` column is `VARCHAR(36)` with
+  the binary collation on MySQL / MariaDB, as mapped (ZNT-I5).
+
 ## [0.1.1] - 2026-12-16
 
 ### Changed

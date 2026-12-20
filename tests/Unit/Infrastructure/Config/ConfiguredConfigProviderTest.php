@@ -32,12 +32,14 @@ final class ConfiguredConfigProviderTest extends TestCase
         self::assertSame('.', $provider->csvDecimal($tenant));
         self::assertSame('claude-haiku-5-5', $provider->anthropicModel($tenant));
         self::assertNull($provider->anthropicApiKey($tenant));
+        self::assertNull($provider->openAiCompatibleModel($tenant));
+        self::assertNull($provider->openAiCompatibleApiKey($tenant));
     }
 
     public function testConfiguredValuesAreReturnedForEveryTenant(): void
     {
         $key      = 'sk-ant-REDACTED-TEST';
-        $provider = new ConfiguredConfigProvider(5, 50, 8, 2048, 30, 45, 'model-x', $key, ['approved' => 365, 'failed' => 7], 0.9, ';', ',');
+        $provider = new ConfiguredConfigProvider(5, 50, 8, 2048, 30, 45, 'model-x', $key, ['approved' => 365, 'failed' => 7], 0.9, ';', ',', 'local-vision', 'local-test-key');
 
         foreach ([new TenantId('acme'), new TenantId('globex')] as $tenant) {
             self::assertSame(5, $provider->remoteDailyCalls($tenant));
@@ -51,6 +53,8 @@ final class ConfiguredConfigProviderTest extends TestCase
             self::assertSame(',', $provider->csvDecimal($tenant));
             self::assertSame('model-x', $provider->anthropicModel($tenant));
             self::assertSame($key, $provider->anthropicApiKey($tenant));
+            self::assertSame('local-vision', $provider->openAiCompatibleModel($tenant));
+            self::assertSame('local-test-key', $provider->openAiCompatibleApiKey($tenant));
             self::assertSame(365, $provider->dataRetentionDays($tenant, 'invoice', ExtractionStatus::Approved));
             self::assertSame(7, $provider->dataRetentionDays($tenant, 'invoice', ExtractionStatus::Failed));
             self::assertSame(0, $provider->dataRetentionDays($tenant, 'invoice', ExtractionStatus::Rejected), 'a status without a figure is kept');

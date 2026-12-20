@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double of heif-convert (ZNT-L1): `--version` prints nothing readable (unknown libheif version).
+echo "usage: heif-convert [options] <input-image> [output-image]"
+echo "tool 0.10.0"
+exit 0

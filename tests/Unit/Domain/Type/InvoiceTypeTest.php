@@ -59,6 +59,7 @@ final class InvoiceTypeTest extends TestCase
         self::assertContains('lines', array_keys(Dig::arr($schema, 'properties')));
         self::assertContains('lines.*.amount', $this->type->editableFields());
         self::assertContains('issuer.tax_id', $this->type->editableFields());
+        self::assertSame(['lines' => 500, 'taxes' => 20], $this->type->editableCollections());
     }
 
     public function testFindFieldsOnSampleText(): void

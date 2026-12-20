@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Engine;
 
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineDeclinedException;
+use Nowo\DocumentExtractKitBundle\Domain\Extraction\ExtractionInput;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\EngineKind;
 use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
@@ -14,6 +17,13 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\Norma43Parser;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+use function file_put_contents;
+use function implode;
+use function str_pad;
+use function sys_get_temp_dir;
+use function tempnam;
+use function unlink;
 
 /**
  * AEB Norma 43 parsing on hand-made fixed-width files, plus the shared bank-parser defaults.
@@ -122,7 +132,7 @@ final class Norma43ParserTest extends TestCase
         self::assertSame('300.00', Fixture::rows($candidate->fields['movements'])[0]['amount']);
     }
 
-    public function testIgnoresRecordsOutsideTheAccountAndStopsAtASecondHeader(): void
+    public function testIgnoresRecordsOutsideTheAccountAndReadsASecondHeaderAsASibling(): void
     {
         $candidate = (new Norma43Parser())->extract(Fixture::input('norma43-edge.txt', 'text/plain'), new BankStatementType());
 
@@ -131,8 +141,46 @@ final class Norma43ParserTest extends TestCase
         self::assertNull(Fixture::rows($candidate->fields['movements'])[0]['date']);
         self::assertNull(Fixture::rows($candidate->fields['movements'])[0]['amount']);
         self::assertSame('MORE', Fixture::rows($candidate->fields['movements'])[0]['description']);
-        // The `33` record carries no valid balance, and the second account's movement is not read.
+        // The `33` record carries no valid balance; the second account is a sibling with its own movement.
         self::assertNull($candidate->fields['closing_balance']);
+        self::assertCount(1, $candidate->siblings);
+        self::assertCount(1, Fixture::rows(Fixture::section($candidate->siblings[0])['movements']));
+    }
+
+    public function testEveryAccountOfTheFileIsRead(): void
+    {
+        $candidate = (new Norma43Parser())->extract(Fixture::input('norma43-multi.txt', 'text/plain'), new BankStatementType());
+
+        self::assertSame('EMPRESA EJEMPLO SL', Fixture::section($candidate->fields['account'])['name']);
+        self::assertCount(2, Fixture::rows($candidate->fields['movements']));
+        self::assertSame('1274.50', $candidate->fields['closing_balance']);
+        self::assertCount(2, $candidate->siblings);
+        [$usd, $savings] = $candidate->siblings;
+        self::assertSame(['name' => 'EMPRESA EJEMPLO USD', 'iban' => Norma43Parser::iban('2100', '0418', '0200051340')], Fixture::section($usd['account']));
+        self::assertSame('USD', $usd['currency']);
+        self::assertSame('500.00', $usd['opening_balance']);
+        self::assertSame('-10.00', Fixture::rows($usd['movements'])[0]['amount']);
+        self::assertSame('1274.50', $usd['closing_balance']);
+        self::assertSame('EMPRESA EJEMPLO AHORRO', Fixture::section($savings['account'])['name']);
+        self::assertSame([], Fixture::rows($savings['movements']));
+        self::assertSame(1.0, $candidate->defaultConfidence);
+    }
+
+    public function testStopsReadingOneAccountAfterTheHardCap(): void
+    {
+        $lines = [];
+        for ($i = 0; $i < Norma43Parser::MAX_ACCOUNTS + 5; ++$i) {
+            $lines[] = str_pad('112100041802000513322601012601312000000001000009783ACCOUNT ' . $i, 80);
+        }
+        $path = (string) tempnam(sys_get_temp_dir(), 'n43');
+        file_put_contents($path, implode("\n", $lines));
+        try {
+            $candidate = (new Norma43Parser())->extract(new ExtractionInput(new DocumentId('00000000-0000-7000-8000-000000000001'), new TenantId('acme'), new ActorId('alice'), 'text/plain', $path, 1), new BankStatementType());
+        } finally {
+            unlink($path);
+        }
+
+        self::assertCount(Norma43Parser::MAX_ACCOUNTS - 1, $candidate->siblings);
     }
 
     public function testDeclinesAFileWithoutAHeaderRecord(): void

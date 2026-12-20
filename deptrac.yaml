@@ -96,6 +96,11 @@ deptrac:
       collectors:
         - type: classLike
           value: '^Nowo\\AuditKitBundle\\'
+    # The outbound URL guard of the local vision model engine (optional, suggested).
+    - name: OutboundUrlGuard
+      collectors:
+        - type: classLike
+          value: '^Nowo\\OutboundUrlGuardBundle\\'
   ruleset:
     Domain:
       - Psr
@@ -130,6 +135,9 @@ deptrac:
       - RuntimeSettingContract
       - Anthropic
       - BridgedPackages
+      # Local vision model engine: Symfony HttpClient contracts and the outbound URL guard.
+      - SymfonyContracts
+      - OutboundUrlGuard
       # Messenger handler / queue.
       - Symfony
     DependencyInjection:
@@ -148,6 +156,7 @@ deptrac:
       - TransactionDoctrine
       - Anthropic
       - BridgedPackages
+      - OutboundUrlGuard
       - UiPackages
   # Legacy public API that cannot change before 1.0.0 (REQ-ARCH-002 rule 3). Empty from the first release.
   skip_violations: {}

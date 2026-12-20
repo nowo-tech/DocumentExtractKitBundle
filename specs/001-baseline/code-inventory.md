@@ -2,11 +2,13 @@
 
 Every production file under `src/` mapped to the functional requirements of [spec.md](spec.md). Keep it in step with `src/` in every pull request (files added, moved or removed).
 
-**Last audited:** 2026-12-17 (after 0.1.1, the deferred upload modal, and the full REQ audit of 2026-12-17).
+**Last audited:** 2026-12-20 (0.2.0 slices S6 auto-approval and S7 HEIC conversion added; earlier: the full REQ audit of 2026-12-17).
 
 | File (under `src/`) | Requirements |
 |---|---|
+| `Application/ApiDocumentPresenter.php` | FR-API-001 |
 | `Application/Auditor.php` | FR-AUDIT-001 |
+| `Application/AutoApproval.php` | FR-AUTO-001 |
 | `Application/Claim.php` | FR-PIPE-001 |
 | `Application/ClaimLostException.php` | FR-PIPE-001 |
 | `Application/DocumentTypeRegistry.php` | FR-TYPE-001 |
@@ -15,8 +17,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Application/ExportService.php` | FR-EXPORT-001 |
 | `Application/ExtractionChanges.php` | FR-PIPE-001 |
 | `Application/ExtractionPipeline.php` | FR-PIPE-001 |
-| `Application/ExtractionQueries.php` | FR-PIPE-001 |
+| `Application/ExtractionQueries.php` | FR-PIPE-001, FR-API-001 |
 | `Application/ExtractionReader.php` | FR-READ-001 |
+| `Application/IntakeOutcome.php` | FR-INTAKE-002, FR-API-001 |
 | `Application/IntakeRequest.php` | FR-INTAKE-001 |
 | `Application/IntakeService.php` | FR-INTAKE-001, FR-INTAKE-002 |
 | `Application/Maintenance.php` | FR-MAINT-001 |
@@ -32,9 +35,13 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Bridge/Messenger/MessengerExtractionQueue.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtraction.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtractionHandler.php` | FR-QUEUE-001 |
+| `Bridge/OpenAiCompatible/OpenAiCompatibleClient.php` | FR-ENGINE-005 |
+| `Bridge/OpenAiCompatible/OpenAiCompatibleExtractor.php` | FR-ENGINE-005 |
 | `Bridge/RuntimeSetting/RuntimeSettingConfigProvider.php` | FR-SET-001 |
 | `Domain/Audit/AuditEntry.php` | FR-AUDIT-001 |
 | `Domain/Document/BankStatement.php` | FR-TYPE-001 |
+| `Domain/Document/CardMovement.php` | FR-TYPE-001 |
+| `Domain/Document/CardStatement.php` | FR-TYPE-001 |
 | `Domain/Document/Invoice.php` | FR-TYPE-001 |
 | `Domain/Document/InvoiceLine.php` | FR-TYPE-001 |
 | `Domain/Document/Movement.php` | FR-TYPE-001 |
@@ -42,7 +49,11 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/PartyKeys.php` | FR-PARTY-001, FR-GDPR-001 |
 | `Domain/Document/Receipt.php` | FR-TYPE-001 |
 | `Domain/Document/TaxLine.php` | FR-TYPE-001 |
+| `Domain/Document/TransferReceipt.php` | FR-TYPE-001 |
+| `Domain/Document/UtilityBill.php` | FR-TYPE-001 |
 | `Domain/Event/DocumentApproved.php` | FR-EVT-001 |
+| `Domain/Event/DocumentCorrected.php` | FR-EVT-001, FR-REVIEW-001 |
+| `Domain/Event/DocumentReopened.php` | FR-EVT-001, FR-AUTO-001 |
 | `Domain/Event/DocumentErased.php` | FR-EVT-001 |
 | `Domain/Event/DocumentExtracted.php` | FR-EVT-001 |
 | `Domain/Event/DocumentRejected.php` | FR-EVT-001 |
@@ -68,12 +79,15 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Model/ExactText.php` | FR-TENANT-001 |
 | `Domain/Model/Extraction.php` | FR-TENANT-001 |
 | `Domain/Model/ExtractionStatus.php` | FR-TENANT-001 |
+| `Domain/Model/ListCursor.php` | FR-API-001 |
 | `Domain/Model/PartyMatch.php` | FR-PARTY-001 |
 | `Domain/Model/SourceFile.php` | FR-TENANT-001 |
 | `Domain/Model/SubjectRef.php` | FR-SUBJ-001 |
 | `Domain/Model/TenantId.php` | FR-TENANT-001 |
+| `Domain/Port/AbstractTenantPolicy.php` | FR-AUTO-001, FR-ENGINE-001 |
 | `Domain/Port/AccessCheckerInterface.php` | FR-ACCESS-001 |
 | `Domain/Port/ActorResolverInterface.php` | FR-ENGINE-001 |
+| `Domain/Port/AutoApprovalSettingsInterface.php` | FR-AUTO-001, FR-SET-001 |
 | `Domain/Port/BudgetDecision.php` | FR-BUDGET-001 |
 | `Domain/Port/BudgetRequest.php` | FR-BUDGET-001 |
 | `Domain/Port/DocumentAction.php` | FR-ACCESS-001 |
@@ -88,11 +102,14 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/ExtractionReaderInterface.php` | FR-READ-001 |
 | `Domain/Port/ExtractionStoreInterface.php` | FR-ENGINE-001 |
 | `Domain/Port/IdGeneratorInterface.php` | FR-ENGINE-001 |
+| `Domain/Port/ImageConverterInterface.php` | FR-ENGINE-006 |
 | `Domain/Port/MalwareScannerInterface.php` | FR-SCAN-001 |
+| `Domain/Port/OpenAiCompatibleSettingsInterface.php` | FR-ENGINE-005, FR-SET-001 |
 | `Domain/Port/PartyResolverInterface.php` | FR-PARTY-001 |
 | `Domain/Port/PayloadCipherInterface.php` | FR-CIPHER-001 |
 | `Domain/Port/PdfFacts.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Domain/Port/PdfInspectorInterface.php` | FR-INTAKE-001, FR-ENGINE-003 |
+| `Domain/Port/PdfPageRendererInterface.php` | FR-ENGINE-005 |
 | `Domain/Port/PdfCopyFailure.php` | FR-ENGINE-003 |
 | `Domain/Port/PdfPageCopierInterface.php` | FR-ENGINE-003 |
 | `Domain/Port/ScanVerdict.php` | FR-SCAN-001 |
@@ -104,12 +121,19 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/WriteRunnerInterface.php` | FR-CONC-001 |
 | `Domain/Support/Coerce.php` | FR-VALID-001 |
 | `Domain/Support/Decimal.php` | FR-VALID-001 |
+| `Domain/Support/PanMasker.php` | FR-VALID-001, FR-GDPR-001 |
 | `Domain/Type/AbstractDocumentType.php` | FR-TYPE-001 |
 | `Domain/Type/BankStatementType.php` | FR-TYPE-001 |
+| `Domain/Type/CardStatementType.php` | FR-TYPE-001 |
 | `Domain/Type/DocumentTypeInterface.php` | FR-TYPE-001 |
 | `Domain/Type/InvoiceType.php` | FR-TYPE-001 |
 | `Domain/Type/ReceiptType.php` | FR-TYPE-001 |
 | `Domain/Type/Schema.php` | FR-TYPE-001 |
+| `Domain/Type/SchemaConformance.php` | FR-ENGINE-005, FR-TYPE-001 |
+| `Domain/Type/TransferReceiptType.php` | FR-TYPE-001 |
+| `Domain/Type/UtilityBillType.php` | FR-TYPE-001 |
+| `Domain/Validation/BicValidator.php` | FR-VALID-001 |
+| `Domain/Validation/CupsValidator.php` | FR-VALID-001 |
 | `Domain/Validation/IbanValidator.php` | FR-VALID-001 |
 | `Domain/Validation/Issue.php` | FR-VALID-001 |
 | `Domain/Validation/Severity.php` | FR-VALID-001 |
@@ -135,10 +159,12 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Engine/Camt053Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/CsvMapping.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/CsvStatementParser.php` | FR-ENGINE-002 |
+| `Infrastructure/Engine/HeifConverter.php` | FR-ENGINE-006 |
 | `Infrastructure/Engine/Norma43Parser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/OfxParser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/PdfInfoInspector.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Infrastructure/Engine/PopplerPageCopier.php` | FR-ENGINE-003 |
+| `Infrastructure/Engine/PopplerPageRenderer.php` | FR-ENGINE-005 |
 | `Infrastructure/Engine/PdfTextEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Engine/TesseractEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Export/CsvExportFormatter.php` | FR-EXPORT-001 |
@@ -165,6 +191,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Command/ProcessCommand.php` | FR-CLI-001 |
 | `Infrastructure/Symfony/Command/SettingsCommand.php` | FR-CLI-001, FR-SET-001 |
 | `Infrastructure/Symfony/Command/TenantOption.php` | FR-CLI-001, FR-TENANT-001 |
+| `Infrastructure/Symfony/Controller/ApiOptions.php` | FR-API-001 |
+| `Infrastructure/Symfony/Controller/ApiProblem.php` | FR-API-001 |
+| `Infrastructure/Symfony/Controller/DocumentExtractApiController.php` | FR-API-001 |
 | `Infrastructure/Symfony/Controller/DocumentExtractController.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Controller/UiOptions.php` | FR-UI-001 |
 | `Infrastructure/Symfony/DependencyInjection/Compiler/AuditSinkPass.php` | FR-AUDIT-001 |
@@ -176,8 +205,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Form/DecisionType.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Form/FormProfile.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Form/ReviewType.php` | FR-UI-001 |
+| `Infrastructure/Symfony/Form/RowType.php` | FR-UI-001, FR-REVIEW-001 |
 | `Infrastructure/Symfony/Form/UploadType.php` | FR-UI-001 |
-| `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php` | FR-UI-001 |
+| `Infrastructure/Symfony/Routing/DocumentExtractRouteLoader.php` | FR-UI-001, FR-API-001 |
 | `Infrastructure/Symfony/Security/AllowAllAccessChecker.php` | FR-ACCESS-001 |
 | `Infrastructure/Symfony/Security/DefaultTenantResolver.php` | FR-ACCESS-001, FR-TENANT-001 |
 | `Infrastructure/Symfony/Security/DocumentExtractGuard.php` | FR-ACCESS-001 |
@@ -194,9 +224,12 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/translations/NowoDocumentExtractKitBundle.it.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.nl.yaml` | FR-UI-001 |
 | `Resources/translations/NowoDocumentExtractKitBundle.pt.yaml` | FR-UI-001 |
+| `Resources/views/_row_fragment.html.twig` | FR-UI-001 |
+| `Resources/views/_row_summary.html.twig` | FR-UI-001 |
 | `Resources/views/_upload_fragment.html.twig` | FR-UI-001 |
 | `Resources/views/index.html.twig` | FR-UI-001 |
 | `Resources/views/message.html.twig` | FR-UI-001 |
+| `Resources/views/row.html.twig` | FR-UI-001 |
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 

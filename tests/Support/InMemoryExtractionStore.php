@@ -12,6 +12,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\DocumentId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ListCursor;
 use Nowo\DocumentExtractKitBundle\Domain\Model\PartyMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
@@ -132,7 +133,7 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
     {
         $latest = null;
         foreach ($this->rows as $row) {
-            if ($row->tenant->equals($tenant) && $row->source->sha256 === $sha256 && $row->documentType === $documentType
+            if ($row->tenant->equals($tenant) && $row->source->sha256 === $sha256 && $row->documentType === $documentType && ($row->splitPart ?? 1) === 1
                 && (!$latest instanceof Extraction || $row->createdAt >= $latest->createdAt)) {
                 $latest = $row;
             }
@@ -246,6 +247,17 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         return array_map(fn (Extraction $e): Extraction => $this->read($e) ?? $e, array_slice($this->matching($tenant, $statuses, $documentType, $subject), $offset, $limit));
     }
 
+    public function searchAfter(TenantId $tenant, array $statuses, ?string $documentType, ?DateTimeImmutable $from, ?DateTimeImmutable $to, int $limit, ?ListCursor $after = null): array
+    {
+        $rows = $this->matching($tenant, $statuses, $documentType, null);
+        usort($rows, static fn (Extraction $a, Extraction $b): int => [$b->createdAt, $b->id->value] <=> [$a->createdAt, $a->id->value]);
+        $rows = array_filter($rows, static fn (Extraction $e): bool => (!$from instanceof DateTimeImmutable || $e->createdAt >= $from)
+            && (!$to instanceof DateTimeImmutable || $e->createdAt <= $to)
+            && (!$after instanceof ListCursor || $e->createdAt < $after->createdAt || ($e->createdAt == $after->createdAt && $e->id->value < $after->id->value)));
+
+        return array_map(fn (Extraction $e): Extraction => $this->read($e) ?? $e, array_slice(array_values($rows), 0, $limit));
+    }
+
     public function count(TenantId $tenant, array $statuses, ?string $documentType, ?SubjectRef $subject): int
     {
         return count($this->matching($tenant, $statuses, $documentType, $subject));
@@ -291,7 +303,7 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
                 break;
             }
             if ($row->idempotencyKey !== null && $row->createdAt < $before) {
-                $this->rows[$id] = ExtractionChanges::apply($row, ['idempotencyKey' => null], $row->updatedAt);
+                $this->rows[$id] = ExtractionChanges::apply($row, ['idempotencyKey' => null, 'requestFingerprint' => null], $row->updatedAt);
                 ++$cleared;
             }
         }
@@ -330,6 +342,19 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
         usort($ids, static fn (DocumentId $a, DocumentId $b): int => $a->value <=> $b->value);
 
         return array_slice($ids, 0, $limit);
+    }
+
+    public function splitGroup(TenantId $tenant, DocumentId $group): array
+    {
+        $out = [];
+        foreach ($this->rows as $row) {
+            if ($row->tenant->equals($tenant) && $row->splitGroup?->value === $group->value) {
+                $out[] = self::metadata($row);
+            }
+        }
+        usort($out, static fn (Extraction $a, Extraction $b): int => $a->splitPart <=> $b->splitPart);
+
+        return $out;
     }
 
     public function delete(DocumentId $id): void
@@ -402,6 +427,11 @@ final class InMemoryExtractionStore implements ExtractionStoreInterface
             $e->retention,
             $e->remoteSkipped,
             $e->remoteRetryAfter,
+            $e->requestFingerprint,
+            $e->splitGroup,
+            $e->splitPart,
+            $e->decidedAutomatically,
+            $e->reopenUntil,
         );
     }
 

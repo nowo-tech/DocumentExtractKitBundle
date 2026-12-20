@@ -32,6 +32,7 @@
 | Claim (`queued` / due `deferred` → `processing`) | Conditional update on the version read, `attempts + 1`, `claimed_at = now` | Another worker claimed it: nothing happens (`process()` returns null) |
 | Outcome (`processing` → `pending_review` / `deferred` / `failed`) | Conditional update on the **claimed** version | The document was erased, or re-queued after its lease and claimed again: the late result is dropped |
 | Correct / approve / reject (`pending_review` only) | Conditional update on the version the reviewer saw | `DOCX_003` (409): reload and decide again |
+| Add / edit / remove a row (`pending_review` only, 0.2) | The row's position is checked at the version the reviewer saw (the opener's `?version=` and the posted version), then a conditional update on that version; the `line` / `movement` rows are rewritten in the same write unit | `DOCX_003` (409): reload; a shifted list never lets an edit land on another row |
 | Link / unlink a host record (any status until the data is purged) | Conditional update on the version the reviewer saw | `DOCX_003` (409): reload |
 | Maintenance: purge source / data, re-queue | Conditional update on the version just read | Skipped this round; the next run retries |
 | Erase actor / unlink subject | Conditional update on the version just read | Not counted; call again |
@@ -113,6 +114,13 @@ runs once as a nested level (savepoint). After the last attempt:
   Each call gets its own `usageId` (UUID v7, generated before the call) and the `attempt` number. Delivery is at least
   once: **dedupe on `usageId`**. Usage of a `meteredByHost()` engine is flagged `hostMetered: true` so the host does
   not count it twice. A failing usage listener is logged and does not break the run.
+- Like every event, the `approve` / `automatic` audit entry and `DocumentApproved` (`automatic: true`) of an
+  auto-approval are written **after** the commit of the approval: a crash (or a failing audit sink) between the
+  commit and them leaves an approved row (`decided_automatically` true, the system actor as reviewer) without its
+  audit entry or event. Moving them into the write unit would dispatch events for writes that may still roll back, and
+  the audit sink is the host's (not transactional with the bundle's tables): the announcement may be lost, but is
+  never sent for a write that did not happen (ZNT-I8). A host that must not miss one reconciles: approved rows with `decided_automatically` true
+  and no matching `approve` audit entry are the ones to announce again.
 
 ## Host rules
 

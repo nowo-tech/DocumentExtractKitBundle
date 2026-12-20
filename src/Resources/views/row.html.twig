@@ -1,0 +1,9 @@
+{#- Document extract row page (REQ-UI-003 form scaffold): add, edit or remove one row of a list (an invoice line, a tax,
+    a statement movement). The full page is the no-JavaScript path and the deep link of the row dialog. Variables: page
+    (View\FormPage), summary (label / value of the row to remove, empty otherwise), danger (bool, the remove form). -#}
+{% extends '@NowoUiKit/page/form.html.twig' %}
+
+{% block nowo_ui_form_body %}
+    {{ include('@NowoDocumentExtractKitBundle/_row_summary.html.twig', {summary: summary, bundle: page.bundle}, false) }}
+    {{ parent() }}
+{% endblock %}
