@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 
 - **Corrections of lines, taxes and movements** (0.2.0 slice S1). Reviewers add, change, move and remove rows of the
