@@ -22,7 +22,8 @@ export, events, Messenger, budget guard, maintenance, GDPR hooks, audit, optiona
 - **REST API** `/api/document-extract/v1`: upload, status, result as JSON or CSV, approve / reject, with the same
   access checks, idempotency key and audit as the UI (on the branch for 0.2.0: [API.md](API.md)).
 - **Local vision LLM** over an OpenAI-compatible endpoint (for example a self-hosted model), behind an outbound URL
-  guard (the private-address switch env-only).
+  guard (the private-address switch env-only; on the branch for 0.2.0:
+  [CONFIGURATION.md](CONFIGURATION.md#local-vision-model-engine)).
 - **Auto-approval** per tenant above a confidence threshold when no validation issue is present (off by default).
 - **More document types**: transfer / SEPA receipt, card statement, utility bill, purchase order and delivery note
   (with a three-way match against the invoice).

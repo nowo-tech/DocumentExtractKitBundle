@@ -20,6 +20,8 @@ use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleClient;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Bridge\RuntimeSetting\RuntimeSettingConfigProvider;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
@@ -35,6 +37,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionReaderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\MalwareScannerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\PartyResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\PdfPageRendererInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
@@ -43,6 +46,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\PopplerPageRenderer;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\NullPartyResolver;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\OpenSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Support\PsrLogAuditSink;
@@ -62,6 +66,7 @@ use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\CleanScanner;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HeaderTenantResolver;
 use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HostSubjectAccess;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
+use Nowo\OutboundUrlGuardBundle\Guard\RuntimeOutboundUrlGuard;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
 use Symfony\Component\Messenger\Stamp\TransportNamesStamp;
@@ -227,6 +232,38 @@ final class BundleWiringTest extends KernelTestCase
         $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
 
         self::assertContains('anthropic', $names);
+    }
+
+    #[Test]
+    public function theLocalModelEngineIsRegisteredWithItsOwnGuardWhenEnabled(): void
+    {
+        $container = $this->boot(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'https://models.example.net/v1', 'model' => 'local-vision', 'count_in_budget' => false]]]);
+
+        $names = array_map(static fn (object $e): string => $e->name(), $this->service(EngineRegistry::class, EngineRegistry::class)->all());
+        self::assertContains(OpenAiCompatibleExtractor::NAME, $names);
+        self::assertTrue($this->service(OpenAiCompatibleExtractor::class, OpenAiCompatibleExtractor::class)->meteredByHost());
+        self::assertSame('https://models.example.net/v1/chat/completions', $this->service(OpenAiCompatibleClient::class, OpenAiCompatibleClient::class)->endpoint());
+        self::assertInstanceOf(RuntimeOutboundUrlGuard::class, $container->get('nowo_document_extract_kit.openai_compatible.url_guard'));
+        self::assertInstanceOf(PopplerPageRenderer::class, $container->get(PdfPageRendererInterface::class));
+        self::assertSame('local-vision', $this->service(Settings::class, Settings::class)->openAiCompatibleModel(new TenantId('default')), 'the bundle source answers when the provider does not');
+    }
+
+    #[Test]
+    public function theLocalModelEngineIsAbsentByDefault(): void
+    {
+        $container = $this->boot();
+
+        self::assertFalse($container->has(OpenAiCompatibleExtractor::class));
+        self::assertFalse($container->has('nowo_document_extract_kit.openai_compatible.url_guard'));
+    }
+
+    #[Test]
+    public function theLocalModelTimeoutCountsInTheLease(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('processing_lease (900 s) must cover the engine timeouts (1000 s)');
+
+        $this->boot(['routing' => ['processing_lease' => 900], 'engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'https://models.example.net/v1', 'model' => 'm']]], [], 'standard', false);
     }
 
     #[Test]

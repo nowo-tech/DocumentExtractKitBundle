@@ -42,6 +42,8 @@ view time and can hide records the viewer may not see.
   ids, statuses, engine names, reason codes and counts only. Corrections are audited by field name, not value.
 - The client's file name is not kept; the stored path is derived from the tenant hash and the document id.
 - OpenTelemetry is off in the Claude client, so no content reaches traces.
+- The local vision model engine logs nothing; its failures carry static reason codes, and the HTTP client's own
+  exceptions (which may echo the URL or headers) are never kept.
 
 ## Retention
 
@@ -99,6 +101,13 @@ secrets, so formatting differences and a rotation do not matter.
   host can tell a data subject where their document was processed.
 - The Claude engine sends only the document (PDF or image), the type's extraction instructions and JSON schema, and a
   fixed system prompt: no uploader id, no tenant id, no host record. The usage event (tokens, pages, cost) carries no content.
+- The local vision model engine (`engines.openai_compatible`, 0.2) sends the document as page images (PDF pages
+  rendered to PNG; JPEG, PNG and WebP as they are), the type's instructions and JSON schema, and a fixed system
+  prompt, to the host's own endpoint: no uploader id, no tenant id, no host record, no text read by an earlier engine.
+  It is gated like every remote engine (kill switch, tenant opt-in, page cap; the budget unless `count_in_budget:
+  false`) because a self-hosted model on another machine is still a **transfer** of the document to that machine and
+  whoever operates it. State where it runs and what it keeps in `engines.openai_compatible.region` and `retention`;
+  they are stored on each extraction like the Claude engine's.
 - What a provider keeps is governed by the host's agreement with it, not by this bundle; erasure in the bundle does not
   reach the provider.
 

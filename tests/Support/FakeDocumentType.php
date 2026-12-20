@@ -30,7 +30,10 @@ final class FakeDocumentType implements DocumentTypeInterface
     /** @var list<array{array<string, mixed>, array<string, float>, float}> */
     public array $validated = [];
 
-    public function __construct(private readonly string $name = 'fake')
+    /**
+     * @param array<string, mixed>|null $schema JSON schema instead of the default one
+     */
+    public function __construct(private readonly string $name = 'fake', private readonly ?array $schema = null)
     {
     }
 
@@ -46,7 +49,7 @@ final class FakeDocumentType implements DocumentTypeInterface
 
     public function jsonSchema(): array
     {
-        return [
+        return $this->schema ?? [
             'type'                 => 'object',
             'additionalProperties' => false,
             'required'             => ['total'],

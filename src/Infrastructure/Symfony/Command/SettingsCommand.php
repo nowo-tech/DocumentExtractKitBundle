@@ -52,18 +52,20 @@ final class SettingsCommand extends Command
         }
         $options   = $this->settings->exportOptions($tenant);
         $effective = [
-            'remote_daily_calls'     => (string) $this->settings->remoteDailyCalls($tenant),
-            'remote_daily_pages'     => (string) $this->settings->remoteDailyPages($tenant),
-            'max_pages'              => (string) $this->settings->maxPages($tenant),
-            'max_bytes'              => (string) $this->settings->maxBytes($tenant),
-            'retention_days'         => (string) $this->settings->retentionDays($tenant),
-            'pending_retention_days' => (string) $this->settings->pendingRetentionDays($tenant),
-            'accept_confidence'      => (string) $this->settings->acceptConfidence($tenant),
-            'csv_delimiter'          => $options->delimiter === "\t" ? 'tab' : $options->delimiter,
-            'csv_decimal'            => $options->decimal,
-            'anthropic_model'        => $this->settings->anthropicModel($tenant),
-            'anthropic_api_key'      => $this->settings->anthropicApiKey($tenant) === null ? '(not set)' : '(set)',
-            'remote_enabled'         => $this->settings->remoteEnabled ? 'true' : 'false',
+            'remote_daily_calls'        => (string) $this->settings->remoteDailyCalls($tenant),
+            'remote_daily_pages'        => (string) $this->settings->remoteDailyPages($tenant),
+            'max_pages'                 => (string) $this->settings->maxPages($tenant),
+            'max_bytes'                 => (string) $this->settings->maxBytes($tenant),
+            'retention_days'            => (string) $this->settings->retentionDays($tenant),
+            'pending_retention_days'    => (string) $this->settings->pendingRetentionDays($tenant),
+            'accept_confidence'         => (string) $this->settings->acceptConfidence($tenant),
+            'csv_delimiter'             => $options->delimiter === "\t" ? 'tab' : $options->delimiter,
+            'csv_decimal'               => $options->decimal,
+            'anthropic_model'           => $this->settings->anthropicModel($tenant),
+            'anthropic_api_key'         => $this->settings->anthropicApiKey($tenant) === null ? '(not set)' : '(set)',
+            'openai_compatible_model'   => $this->settings->openAiCompatibleModel($tenant) ?? '(not set)',
+            'openai_compatible_api_key' => $this->settings->openAiCompatibleApiKey($tenant) === null ? '(not set)' : '(set)',
+            'remote_enabled'            => $this->settings->remoteEnabled ? 'true' : 'false',
         ];
         $table = new Table($output);
         $table->setHeaders(['Setting', 'Type', 'Default', 'Secret', 'Env-only', 'Effective']);

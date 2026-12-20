@@ -15,6 +15,7 @@ use function is_array;
 use function is_string;
 use function preg_match;
 use function str_contains;
+use function str_ends_with;
 use function str_starts_with;
 use function strlen;
 
@@ -30,14 +31,16 @@ final class ConfigurationTree
 
     /** The settings that may be served at runtime, with their default runtime ids. */
     public const RUNTIME = [
-        'remote_daily_calls'     => ['key' => 'document_extract.remote_daily_calls'],
-        'remote_daily_pages'     => ['key' => 'document_extract.remote_daily_pages'],
-        'max_pages'              => ['key' => 'document_extract.max_pages'],
-        'max_bytes'              => ['key' => 'document_extract.max_bytes'],
-        'retention_days'         => ['key' => 'document_extract.retention_days'],
-        'pending_retention_days' => ['key' => 'document_extract.pending_retention_days'],
-        'anthropic_model'        => ['key' => 'document_extract.anthropic_model'],
-        'anthropic_api_key'      => ['key' => 'document_extract.anthropic_api_key'],
+        'remote_daily_calls'        => ['key' => 'document_extract.remote_daily_calls'],
+        'remote_daily_pages'        => ['key' => 'document_extract.remote_daily_pages'],
+        'max_pages'                 => ['key' => 'document_extract.max_pages'],
+        'max_bytes'                 => ['key' => 'document_extract.max_bytes'],
+        'retention_days'            => ['key' => 'document_extract.retention_days'],
+        'pending_retention_days'    => ['key' => 'document_extract.pending_retention_days'],
+        'anthropic_model'           => ['key' => 'document_extract.anthropic_model'],
+        'anthropic_api_key'         => ['key' => 'document_extract.anthropic_api_key'],
+        'openai_compatible_model'   => ['key' => 'document_extract.openai_compatible_model'],
+        'openai_compatible_api_key' => ['key' => 'document_extract.openai_compatible_api_key'],
     ];
 
     /**
@@ -335,6 +338,52 @@ final class ConfigurationTree
                             ->floatNode('connect_timeout')->min(1)->max(60)->defaultValue(10.0)->end()
                             ->scalarNode('region')->info('Data region stated to administrators (per your agreement with the provider).')->defaultNull()->end()
                             ->scalarNode('retention')->info('Data retention stated to administrators (per your agreement with the provider).')->defaultNull()->end()
+                        ->end()
+                    ->end()
+                    ->arrayNode('openai_compatible')
+                        ->info('Local vision model behind an OpenAI-compatible endpoint (kind remote: kill switch, tenant opt-in, page cap and budget apply).')
+                        ->addDefaultsIfNotSet()
+                        ->children()
+                            ->booleanNode('enabled')->info('Register the engine (needs symfony/http-client and nowo-tech/outbound-url-guard-bundle).')->defaultFalse()->end()
+                            ->scalarNode('base_url')
+                                ->info('Endpoint base URL (env-only); the bundle calls {base_url}/chat/completions. https unless allow_http.')
+                                ->defaultNull()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $u): bool => $u !== null && (!is_string($u) || (!str_contains($u, '%env(') && preg_match('#\Ahttps?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?\z#D', $u) !== 1)))
+                                    ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.base_url must be an http(s) URL without user info, query or fragment.')
+                                ->end()
+                            ->end()
+                            ->booleanNode('allow_private')->info('Allow private and loopback addresses (env-only); cloud metadata is always refused.')->defaultFalse()->end()
+                            ->booleanNode('allow_http')->info('Allow plain http (env-only); only together with allow_private.')->defaultFalse()->end()
+                            ->scalarNode('api_key')
+                                ->info('API key (secret): an %env()% placeholder or null; runtime setting openai_compatible_api_key may serve it from encrypted storage.')
+                                ->defaultNull()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $k): bool => $k !== null && $k !== '' && (!is_string($k) || !str_starts_with($k, '%env(') || !str_ends_with($k, ')%')))
+                                    ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.api_key must be an %%env()%% placeholder (or use the runtime setting openai_compatible_api_key): a key written in the configuration would show in config dumps.')
+                                ->end()
+                            ->end()
+                            ->scalarNode('model')->info('Model id (runtime setting openai_compatible_model); required.')->defaultNull()->end()
+                            ->enumNode('structured_output')->info('json_schema (strict schema) or json_object (schema in the instructions).')->values(['json_schema', 'json_object'])->defaultValue('json_schema')->end()
+                            ->booleanNode('count_in_budget')->info('false: a free local model, the budget guard is skipped (the engine reports meteredByHost).')->defaultTrue()->end()
+                            ->integerNode('max_pages')->info('Most PDF pages rendered and sent; longer PDFs are not sent to this engine.')->min(1)->max(50)->defaultValue(10)->end()
+                            ->integerNode('max_tokens')->min(256)->max(64000)->defaultValue(8000)->end()
+                            ->floatNode('timeout')->info('Total seconds of one request.')->min(5)->max(600)->defaultValue(180.0)->end()
+                            ->integerNode('max_response_bytes')->min(65536)->max(33554432)->defaultValue(4194304)->end()
+                            ->scalarNode('region')->info('Data region stated to administrators (where the endpoint runs).')->defaultNull()->end()
+                            ->scalarNode('retention')->info('Data retention stated to administrators (what the endpoint keeps).')->defaultNull()->end()
+                        ->end()
+                        ->validate()
+                            ->ifTrue(static fn (array $c): bool => $c['allow_http'] === true && $c['allow_private'] !== true)
+                            ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.allow_http needs allow_private: plain http is allowed only to private addresses.')
+                        ->end()
+                        ->validate()
+                            ->ifTrue(static fn (array $c): bool => $c['enabled'] === true && ($c['base_url'] === null || $c['base_url'] === ''))
+                            ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.enabled needs base_url.')
+                        ->end()
+                        ->validate()
+                            ->ifTrue(static fn (array $c): bool => is_string($c['base_url']) && !str_contains($c['base_url'], '%env(') && str_starts_with($c['base_url'], 'http://') && $c['allow_http'] !== true)
+                            ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.base_url is plain http: set allow_http and allow_private (private addresses only), or use https.')
                         ->end()
                     ->end()
                 ->end()

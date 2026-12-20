@@ -9,12 +9,15 @@ use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Application\SettingsCatalog;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Support\FakeConfigProvider;
+use Nowo\DocumentExtractKitBundle\Tests\Support\FakeLocalModelSettings;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_keys;
+use function str_repeat;
 
 use const INF;
 use const NAN;
@@ -168,6 +171,72 @@ final class SettingsTest extends TestCase
         self::assertNull((new Settings(new FakeConfigProvider(anthropicApiKey: 'sk-' . "a\x7Fb")))->anthropicApiKey($this->tenant));
     }
 
+    public function testLocalModelSettingsComeFromTheBundleSourceUnlessTheProviderAnswersThem(): void
+    {
+        $own = new FakeLocalModelSettings('local-vision', 'local-test-key');
+        self::assertSame('local-vision', (new Settings(new FakeConfigProvider(), engineSettings: $own))->openAiCompatibleModel($this->tenant));
+        self::assertSame('local-test-key', (new Settings(new FakeConfigProvider(), engineSettings: $own))->openAiCompatibleApiKey($this->tenant));
+        self::assertNull((new Settings(new FakeConfigProvider()))->openAiCompatibleModel($this->tenant), 'no source, no engine');
+        self::assertNull((new Settings(new FakeConfigProvider()))->openAiCompatibleApiKey($this->tenant));
+
+        $host = new ConfiguredConfigProvider(openAiCompatibleModel: 'host-model', openAiCompatibleApiKey: 'host-key');
+        $both = new Settings($host, engineSettings: $own);
+        self::assertSame('host-model', $both->openAiCompatibleModel($this->tenant), 'a provider implementing the port answers');
+        self::assertSame('host-key', $both->openAiCompatibleApiKey($this->tenant));
+    }
+
+    /**
+     * @return iterable<string, array{string|null, string|null}>
+     */
+    public static function localModels(): iterable
+    {
+        yield 'plain' => ['local-vision-7b', 'local-vision-7b'];
+        yield 'with tag and org' => [' org/Vision-7B-Instruct:q4_K_M ', 'org/Vision-7B-Instruct:q4_K_M'];
+        yield 'null' => [null, null];
+        yield 'blank' => ['  ', null];
+        yield 'space inside' => ['local vision', null];
+        yield 'leading dot' => ['.hidden', null];
+        yield 'too long' => [str_repeat('a', 129), null];
+    }
+
+    #[DataProvider('localModels')]
+    public function testLocalModelIdsAreChecked(?string $given, ?string $expected): void
+    {
+        self::assertSame($expected, (new Settings(new FakeConfigProvider(), engineSettings: new FakeLocalModelSettings($given)))->openAiCompatibleModel($this->tenant));
+    }
+
+    /**
+     * @return iterable<string, array{string|null, string|null}>
+     */
+    public static function localKeys(): iterable
+    {
+        yield 'plain' => ['local-test-key', 'local-test-key'];
+        yield 'trimmed' => ["  local-test-key\n", 'local-test-key'];
+        yield 'null' => [null, null];
+        yield 'blank' => [' ', null];
+        yield 'space inside' => ['local key', null];
+        yield 'control' => ["local\x7Fkey", null];
+        yield 'non-ASCII' => ['local-kéy', null];
+        yield 'too long' => [str_repeat('k', 513), null];
+        yield 'longest' => [str_repeat('k', 512), str_repeat('k', 512)];
+    }
+
+    #[DataProvider('localKeys')]
+    public function testLocalApiKeysAreChecked(?string $given, ?string $expected): void
+    {
+        self::assertSame($expected, (new Settings(new FakeConfigProvider(), engineSettings: new FakeLocalModelSettings('m-1', $given)))->openAiCompatibleApiKey($this->tenant));
+    }
+
+    public function testAFailingLocalModelSourceTurnsTheEngineOff(): void
+    {
+        $failing       = new FakeLocalModelSettings('local-vision', 'local-test-key');
+        $failing->fail = true;
+        $settings      = new Settings(new FakeConfigProvider(), engineSettings: $failing);
+
+        self::assertNull($settings->openAiCompatibleModel($this->tenant));
+        self::assertNull($settings->openAiCompatibleApiKey($this->tenant));
+    }
+
     public function testCatalogueListsEverySettingWithItsShape(): void
     {
         $catalog = SettingsCatalog::settings();
@@ -176,6 +245,11 @@ final class SettingsTest extends TestCase
             self::assertArrayHasKey($name, $catalog);
         }
         self::assertTrue($catalog['anthropic_api_key']['secret']);
+        self::assertTrue($catalog['openai_compatible_api_key']['secret']);
+        self::assertFalse($catalog['openai_compatible_model']['env_only']);
+        self::assertTrue($catalog['openai_compatible_base_url']['env_only']);
+        self::assertTrue($catalog['openai_compatible_allow_private']['env_only']);
+        self::assertTrue($catalog['openai_compatible_allow_http']['env_only']);
         self::assertTrue($catalog['remote_enabled']['env_only']);
         self::assertFalse($catalog['max_pages']['env_only']);
         self::assertSame(Settings::DEFAULT_MODEL, $catalog['anthropic_model']['default']);

@@ -4,31 +4,50 @@ declare(strict_types=1);
 
 namespace Nowo\DocumentExtractKitBundle\Tests\Integration\Worker;
 
+use Nowo\DocumentExtractKitBundle\Application\IntakeRequest;
+use Nowo\DocumentExtractKitBundle\Application\IntakeService;
+use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleExtractor;
 use Nowo\DocumentExtractKitBundle\Domain\Audit\AuditEntry;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
+use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractApiController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Controller\DocumentExtractController;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\DocumentExtractGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Security\SecurityActorResolver;
+use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\HostSettingsProvider;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\KernelTestCase;
 use Nowo\DocumentExtractKitBundle\Tests\Integration\Ui\RowPagesTest;
+use Nowo\DocumentExtractKitBundle\Tests\Support\Files;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Test;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+use function array_filter;
 use function array_map;
+use function array_values;
 use function gc_collect_cycles;
+use function is_string;
+use function json_encode;
 use function memory_get_usage;
+use function str_starts_with;
 use function substr_count;
+
+use const JSON_THROW_ON_ERROR;
 
 /**
  * Worker mode (FrankenPHP, kernel kept alive, no services reset): requests of different users and tenants on one
- * booted kernel never see each other's actor, tenant or documents, and memory stays flat over many requests.
+ * booted kernel never see each other's actor, tenant or documents, a rotated local model key is used by the next call,
+ * and memory stays flat over many requests.
  */
 #[CoversClass(DocumentExtractController::class)]
 #[CoversClass(DocumentExtractApiController::class)]
 #[CoversClass(DocumentExtractGuard::class)]
 #[CoversClass(SecurityActorResolver::class)]
+#[CoversClass(OpenAiCompatibleExtractor::class)]
 final class WorkerModeTest extends KernelTestCase
 {
     #[Test]
@@ -91,6 +110,47 @@ final class WorkerModeTest extends KernelTestCase
         self::assertSame('"v1"', $this->request('alice', 'acme', $api . '/' . self::docId(1)->value)->headers->get('ETag'));
         self::assertSame(401, $this->request(null, 'acme', $api)->getStatusCode(), 'no user left over');
         self::assertSame(404, $this->request('bob', null, $api)->getStatusCode(), 'no tenant left over');
+    }
+
+    #[Test]
+    public function theLocalModelEngineReadsItsKeyPerCallOnOneKernel(): void
+    {
+        $container = $this->boot([
+            'settings_provider' => 'test.host_settings',
+            'remote'            => ['enabled' => true, 'tenants' => ['acme', 'beta']],
+            'engines'           => [
+                'tesseract'         => ['binary' => '/nonexistent/tesseract', 'pdftoppm' => '/nonexistent/pdftoppm'],
+                'openai_compatible' => ['enabled' => true, 'base_url' => 'http://127.0.0.1:8080/v1', 'allow_private' => true, 'allow_http' => true],
+            ],
+        ], ['fake_llm' => true]);
+        $headers = [];
+        $answer  = json_encode(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => json_encode(['merchant' => ['name' => null, 'tax_id' => null, 'iban' => null, 'email' => null, 'country' => null], 'number' => null, 'date' => null, 'currency' => null, 'lines' => [], 'taxes' => [], 'tax_total' => null, 'total' => '1.00', 'payment_method' => null], JSON_THROW_ON_ERROR)]]]], JSON_THROW_ON_ERROR);
+        $container->set('test.llm_http', new MockHttpClient(static function (string $method, string $url, array $options) use (&$headers, $answer): MockResponse {
+            self::assertIsArray($options['headers']);
+            $auth      = array_values(array_filter($options['headers'], static fn (mixed $h): bool => is_string($h) && str_starts_with($h, 'Authorization:')));
+            $headers[] = $auth[0] ?? '(none)';
+
+            return new MockResponse($answer);
+        }));
+        $settings = $this->service('test.host_settings', HostSettingsProvider::class);
+        $files    = new Files();
+        $intake   = $this->service(IntakeService::class, IntakeService::class);
+        $upload   = static fn (string $tenant): ExtractionStatus => $intake->intake(new IntakeRequest(new TenantId($tenant), new ActorId('alice'), 'receipt', $files->png()))->status;
+
+        try {
+            $settings->keys['acme'] = 'local-test-key-a1';
+            $upload('acme');
+            $settings->keys['acme'] = 'local-test-key-a2';
+            $upload('acme');
+            $settings->keys['beta'] = 'local-test-key-b';
+            $upload('beta');
+            $settings->keys['acme'] = null;
+            $upload('acme');
+        } finally {
+            $files->cleanUp();
+        }
+
+        self::assertSame(['Authorization: Bearer local-test-key-a1', 'Authorization: Bearer local-test-key-a2', 'Authorization: Bearer local-test-key-b', '(none)'], $headers);
     }
 
     #[Test]

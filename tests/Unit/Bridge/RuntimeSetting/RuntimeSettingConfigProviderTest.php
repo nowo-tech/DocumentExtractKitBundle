@@ -66,6 +66,20 @@ final class RuntimeSettingConfigProviderTest extends TestCase
         self::assertSame(',', $provider->csvDecimal($this->tenant));
     }
 
+    public function testServesTheLocalModelSettings(): void
+    {
+        $provider = $this->provider([
+            'openai_compatible_model'   => [RuntimeSettingType::String, 'local-vision'],
+            'openai_compatible_api_key' => [RuntimeSettingType::String, 'local-test-key'],
+        ]);
+        self::assertSame('local-vision', $provider->openAiCompatibleModel($this->tenant));
+        self::assertSame('local-test-key', $provider->openAiCompatibleApiKey($this->tenant));
+
+        $unset = $this->provider(['openai_compatible_model' => [RuntimeSettingType::String, null], 'openai_compatible_api_key' => [RuntimeSettingType::String, null]]);
+        self::assertNull($unset->openAiCompatibleModel($this->tenant));
+        self::assertNull($unset->openAiCompatibleApiKey($this->tenant));
+    }
+
     public function testAnUnsetApiKeyIsNull(): void
     {
         self::assertNull($this->provider(['anthropic_api_key' => [RuntimeSettingType::String, null]])->anthropicApiKey($this->tenant));

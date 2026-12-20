@@ -8,6 +8,7 @@ use Doctrine\Bundle\DoctrineBundle\DoctrineBundle;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
 use Nowo\DocumentExtractKitBundle\NowoDocumentExtractKitBundle;
+use Nowo\DocumentExtractKitBundle\Tests\Support\RecordingLogger;
 use Nowo\FormKitBundle\NowoFormKitBundle;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\NowoRuntimeSettingBundle;
 use Nowo\RuntimeSettingContract\InMemory\InMemoryRuntimeSettingStore;
@@ -26,6 +27,7 @@ use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Symfony\Component\Security\Core\User\InMemoryUser;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
 
 use function array_replace_recursive;
@@ -49,7 +51,7 @@ final class TestKernel extends Kernel
 
     /**
      * @param array<string, mixed> $bundleConfig `nowo_document_extract_kit` configuration (merged over the test defaults)
-     * @param array<string, bool> $features ui, api (the API routes; with ui), rate_limit (limiter.document_extract_api: 2 per hour), security, no_csrf, messenger, runtime, auditkit, no_doctrine, no_twig, form_kit_profile, quiet, no_debug
+     * @param array<string, bool> $features ui, api (the API routes; with ui), rate_limit (limiter.document_extract_api: 2 per hour), fake_llm (synthetic test.llm_http as the local model engine's HTTP client), recording_logger, security, no_csrf, messenger, runtime, auditkit, no_doctrine, no_twig, form_kit_profile, quiet, no_debug
      * @param 'first'|'named'|'second'|'standard' $host
      */
     public function __construct(
@@ -122,11 +124,18 @@ final class TestKernel extends Kernel
     protected function build(ContainerBuilder $container): void
     {
         $container->register('test.mock_clock', MockClock::class)->setArguments(['2026-11-24 10:00:00', 'UTC'])->setPublic(true);
-        $container->register('logger', NullLogger::class)->setPublic(true);
+        $container->register('logger', $this->feature('recording_logger') ? RecordingLogger::class : NullLogger::class)->setPublic(true);
+        if ($this->feature('fake_llm')) {
+            // The local vision model engine's HTTP client, set by the test (a fake transport, no network).
+            $container->register('test.llm_http', HttpClientInterface::class)->setSynthetic(true)->setPublic(true);
+        }
         $container->register('test.audit', RecordingAuditSink::class)->setPublic(true);
         $container->register('test.scanner', CleanScanner::class)->setPublic(true);
         $container->register('test.subject_access', HostSubjectAccess::class)->setPublic(true);
         $container->register('test.access_checker', HostAccessChecker::class)->setPublic(true);
+        $container->register('test.host_settings', HostSettingsProvider::class)->setPublic(true);
+        // The local model engine's API key as an env default (test value, never a real secret).
+        $container->setParameter('test.local_model_key', 'local-test-key-from-env');
         $container->register('test.cipher', TestPayloadCipher::class)->setPublic(true);
         $container->register('test.tenant_resolver', HeaderTenantResolver::class)->setArguments([new Reference('request_stack')])->setPublic(true);
         if ($this->feature('rate_limit')) {

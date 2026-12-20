@@ -652,6 +652,20 @@ final readonly class OrganisationSettings implements DocumentExtractKitConfigPro
 Configure it with `settings_provider: App\…\OrganisationSettings`. It is asked on every use and every answer is
 clamped; never cache the API key in a property (worker mode).
 
+To answer the local vision model settings per tenant too (0.2), also implement `OpenAiCompatibleSettingsInterface`;
+without it they come from the bundle configuration or the runtime settings:
+
+```php
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
+
+final readonly class OrganisationSettings implements DocumentExtractKitConfigProviderInterface, OpenAiCompatibleSettingsInterface
+{
+    // … the methods above …
+    public function openAiCompatibleModel(TenantId $tenant): ?string { return $this->settings->string($tenant->value, 'docs.local_model', null); }
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string { return $this->secrets->get($tenant->value, 'local_model'); }
+}
+```
+
 ## Payload cipher
 
 ```php

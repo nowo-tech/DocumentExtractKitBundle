@@ -74,6 +74,7 @@
         "igor-php/igor-php": "^0.11 || ^0.12",
         "nowo-tech/audit-kit-bundle": "^2.1",
         "nowo-tech/form-kit-bundle": "^2.25.1",
+        "nowo-tech/outbound-url-guard-bundle": "^1.6",
         "nowo-tech/phpstan-frankenphp": "^1.4",
         "nowo-tech/ui-kit-bundle": "^2.82",
         "nyholm/psr7": "^1.8",
@@ -100,7 +101,7 @@
     },
     "suggest": {
         "anthropic-ai/sdk": "Claude extraction engine (engines.anthropic.enabled): the official Anthropic PHP SDK (^1.21) plus a PSR-18 client and PSR-17 factories (symfony/http-client + nyholm/psr7)",
-        "symfony/http-client": "Timed PSR-18 transport of the Claude engine (connect and total timeouts)",
+        "symfony/http-client": "Timed PSR-18 transport of the Claude engine (connect and total timeouts) and transport of the local vision model engine",
         "symfony/messenger": "Asynchronous processing (messenger.enabled): route Nowo\\DocumentExtractKitBundle\\Bridge\\Messenger\\ProcessExtraction to an async transport",
         "symfony/security-bundle": "Role-based access checker of the review pages and the REST API (required by ui.enabled / api.enabled unless security.allow_unauthenticated)",
         "symfony/rate-limiter": "Rate limit of the REST API (api.rate_limiter)",
@@ -111,6 +112,7 @@
         "nowo-tech/form-kit-bundle": "Required by the review pages (ui.enabled): upload, review and decision forms (^2.25.1)",
         "nowo-tech/runtime-env-bundle": "Serve settings and the provider API key from the database (encrypted) through nowo-tech/runtime-setting-contract",
         "nowo-tech/instance-settings-bundle": "Alternative database backend of the runtime settings (encrypted secrets)",
+        "nowo-tech/outbound-url-guard-bundle": "Local vision model engine (engines.openai_compatible.enabled): outbound URL guard of the endpoint (^1.6), with symfony/http-client",
         "nowo-tech/audit-kit-bundle": "Write the audit trail (uploads, source views, reviews, links, exports, erasures, remote calls, refusals) to the action log (^2.1)"
     },
     "autoload": {

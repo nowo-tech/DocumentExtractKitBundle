@@ -35,7 +35,7 @@ final class EnginesCommand extends Command
         'pdfseparate' => 'cuts a PDF to its counted pages before a remote call (missing: no PDF reaches a remote engine)',
         'pdfunite'    => 'joins the cut pages before a remote call (missing: no PDF reaches a remote engine)',
         'pdftotext'   => 'text layer of PDFs (missing: the pdf_text engine is unavailable)',
-        'pdftoppm'    => 'renders PDF pages for OCR (missing: no OCR of PDFs)',
+        'pdftoppm'    => 'renders PDF pages for OCR and the local vision model (missing: no OCR of PDFs, no PDF reaches the local vision model)',
         'tesseract'   => 'OCR of images and scanned PDFs (missing: the tesseract engine is unavailable)',
         'prlimit'     => 'applies engines.memory_limit and the size cap of the PDF copy (missing: programs run uncapped, a warning is logged)',
     ];

@@ -14,6 +14,7 @@
 - [Engines and routing](#engines-and-routing)
   - [CSV mappings](#csv-mappings)
   - [Claude engine](#claude-engine)
+  - [Local vision model engine](#local-vision-model-engine)
 - [Remote engines and budget](#remote-engines-and-budget)
 - [Retention](#retention)
 - [Export](#export)
@@ -136,6 +137,21 @@ nowo_document_extract_kit:
             connect_timeout: 10.0       # seconds, 1..60
             region: null                # data region stated to administrators (per your provider agreement)
             retention: null             # data retention stated to administrators
+        openai_compatible:              # local vision model behind an OpenAI-compatible endpoint (kind remote)
+            enabled: false              # needs symfony/http-client and nowo-tech/outbound-url-guard-bundle
+            base_url: null              # env-only, required when enabled; the bundle calls {base_url}/chat/completions
+            allow_private: false        # env-only: private and loopback addresses (cloud metadata always refused)
+            allow_http: false           # env-only: plain http, only together with allow_private
+            api_key: null               # secret; '%env(…)%' or runtime setting openai_compatible_api_key, never a literal
+            model: null                 # runtime setting openai_compatible_model; required
+            structured_output: json_schema   # json_schema (strict schema) | json_object (schema in the instructions)
+            count_in_budget: true       # false: free local model, the budget guard is skipped (meteredByHost)
+            max_pages: 10               # PDF pages rendered and sent, 1..50; longer PDFs are not sent to this engine
+            max_tokens: 8000            # 256..64000
+            timeout: 180.0              # total seconds of one request, 5..600
+            max_response_bytes: 4194304 # largest answer read, 65536..33554432
+            region: null                # where the endpoint runs, stated to administrators
+            retention: null             # what the endpoint keeps, stated to administrators
     remote:
         enabled: false                  # env-only global kill switch of every remote engine; accepts %env(bool:…)%
         tenants: []                     # tenants that opted in (default tenant policy)
@@ -195,19 +211,30 @@ a settings screen or to pre-fill the settings.
 | `data_retention_days` | int (0..36500) | `0` (approved), `90` (rejected, failed) | no | no | `retention.data_days` | `settings_provider` only |
 | `anthropic_model` | string | `claude-haiku-5-5` | no | no | `engines.anthropic.model` | `runtime.anthropic_model` |
 | `anthropic_api_key` | string | (none) | **yes** | no | `engines.anthropic.api_key` | `runtime.anthropic_api_key` |
+| `openai_compatible_model` | string | (none) | no | no | `engines.openai_compatible.model` | `runtime.openai_compatible_model` |
+| `openai_compatible_api_key` | string | (none) | **yes** | no | `engines.openai_compatible.api_key` | `runtime.openai_compatible_api_key` |
 | `remote_enabled` | bool | `false` | no | **yes** | `remote.enabled` | — |
 | `anthropic_base_url` | string | `https://api.anthropic.com` | no | **yes** | `engines.anthropic.base_url` | — |
+| `openai_compatible_base_url` | string | (none) | no | **yes** | `engines.openai_compatible.base_url` | — |
+| `openai_compatible_allow_private` | bool | `false` | no | **yes** | `engines.openai_compatible.allow_private` | — |
+| `openai_compatible_allow_http` | bool | `false` | no | **yes** | `engines.openai_compatible.allow_http` | — |
 | `storage_directory` | string | `%kernel.project_dir%/var/document-extract` | no | **yes** | `storage.directory` | — |
 | `scanner_dsn` | string | `unix:///run/clamav/clamd.ctl` | no | **yes** | `scanner.clamd.dsn` | — |
 | `pdftotext_binary` | string | `/usr/bin/pdftotext` | no | **yes** | `engines.pdf_text.binary` | — |
 | `tesseract_binary` | string | `/usr/bin/tesseract` | no | **yes** | `engines.tesseract.binary` | — |
+
+The local vision model settings (`openai_compatible_model`, `openai_compatible_api_key`) have their own port,
+`OpenAiCompatibleSettingsInterface`: a `settings_provider` that also implements it answers them per tenant; otherwise
+they come from the bundle configuration or the runtime settings, so an existing provider keeps working unchanged. A
+model id is 1 to 128 characters `[A-Za-z0-9._:/@+-]` (anything else: the engine is unavailable); a key is one line of
+at most 512 bytes. When that source throws, the engine is unavailable for the call.
 
 When a provider throws, the remote caps fail closed (0 calls, 0 pages) and the other integer settings fall back to
 the documented default of the table (so retention never shrinks by accident).
 
 ### Serving settings from the database
 
-Seven settings may be served from the database through `nowo-tech/runtime-setting-contract` (backed by
+These settings may be served from the database through `nowo-tech/runtime-setting-contract` (backed by
 `nowo-tech/runtime-env-bundle` or `nowo-tech/instance-settings-bundle`, secrets encrypted there). Each has a `runtime`
 entry:
 
@@ -235,6 +262,8 @@ nowo_document_extract_kit:
 | `pending_retention_days` | `document_extract.pending_retention_days` |
 | `anthropic_model` | `document_extract.anthropic_model` |
 | `anthropic_api_key` | `document_extract.anthropic_api_key` (secret, at most 512 bytes) |
+| `openai_compatible_model` | `document_extract.openai_compatible_model` (at most 128 bytes) |
+| `openai_compatible_api_key` | `document_extract.openai_compatible_api_key` (secret, at most 512 bytes) |
 
 These values are **instance-wide**: the same value for every tenant. A `source` other than `env` without the runtime
 setting resolver registered fails the build. For per-tenant values, use a settings provider.
@@ -297,10 +326,10 @@ placeholder. A scanner error (daemon down, timeout) refuses the upload with `sca
 ## Engines and routing
 
 Cascade order: the parsers (`norma43`, `camt053`, `ofx`, `csv_mapping`, then `pdf_text`), then local OCR
-(`tesseract`) and remote engines (`anthropic`, host engines of kind `remote`) in the order of `routing.prefer`: with
+(`tesseract`) and remote engines (`openai_compatible`, `anthropic`, host engines of kind `remote`) in the order of `routing.prefer`: with
 `local` (default) the free OCR runs first and a remote engine only when nothing reached `accept_confidence`; with
 `remote` the remote engine runs before OCR. Within a kind, the tag priority decides (built-ins: parsers 100..97,
-`pdf_text` 50, `anthropic` 20, `tesseract` 10). `engines.disabled` removes engines by name. `nowo:document-extract:engines`
+`pdf_text` 50, `openai_compatible` 25, `anthropic` 20, `tesseract` 10). `engines.disabled` removes engines by name. `nowo:document-extract:engines`
 prints the cascade.
 
 ### CSV mappings
@@ -347,6 +376,53 @@ It needs `anthropic-ai/sdk` ^1.21, `symfony/http-client` and a PSR-17 factory (`
 images, sends the document with the type's instructions and JSON schema as structured output, and checks the stop
 reason before reading the content (`refusal`, `max_tokens` and other stops fail the call with a static reason). Never
 commit the key: use an environment variable, your secrets vault or the encrypted runtime setting.
+
+### Local vision model engine
+
+A vision model you run yourself, behind an OpenAI-compatible endpoint (`POST {base_url}/chat/completions`):
+
+```yaml
+nowo_document_extract_kit:
+    engines:
+        openai_compatible:
+            enabled: true
+            base_url: '%env(DOCUMENT_EXTRACT_LOCAL_MODEL_URL)%'      # for example http://10.0.0.20:8000/v1
+            allow_private: '%env(bool:DOCUMENT_EXTRACT_LOCAL_MODEL_PRIVATE)%'
+            allow_http: '%env(bool:DOCUMENT_EXTRACT_LOCAL_MODEL_HTTP)%'
+            api_key: '%env(default::DOCUMENT_EXTRACT_LOCAL_MODEL_KEY)%'  # optional
+            model: '%env(DOCUMENT_EXTRACT_LOCAL_MODEL)%'
+            count_in_budget: false      # a free model on your own hardware
+            region: on-premises
+            retention: none
+    remote:
+        enabled: '%env(bool:DOCUMENT_EXTRACT_REMOTE_ENABLED)%'
+        tenants: [default]
+```
+
+It needs `symfony/http-client` and `nowo-tech/outbound-url-guard-bundle` ^1.6 (the bundle builds its own guard
+instance; registering the guard bundle is not required). The engine is of kind **remote**: the document leaves the
+PHP host and the bundle cannot prove the endpoint is yours, so the kill switch, the tenant opt-in and the page cap
+always apply, and the budget guard too unless `count_in_budget: false` (the engine then reports `meteredByHost()`, so
+its usage events are flagged and nothing is counted).
+
+- **Input**: JPEG, PNG and WebP images are sent as `data:` URLs after a header-only pixel check
+  (`engines.tesseract.max_megapixels`); PDFs are rendered to PNG page by page with `pdftoppm` under the OCR limits
+  (`engines.tesseract.pdftoppm`, `dpi`, `max_megapixels`, `timeout`). A PDF longer than `max_pages` is not sent to
+  this engine (no page is dropped silently); GIF and TIFF are not supported by it. No PDF is sent as a file.
+- **Request**: a fixed system prompt (the document is untrusted data), the document type's instructions and its JSON
+  schema as `response_format` (`json_schema` with `strict: true`; `json_object` puts the schema in the instructions for
+  servers without schema-constrained decoding), `temperature: 0`, no tools.
+- **Answer**: `finish_reason` must be `stop`; the content must be exactly one JSON object of the schema's shape
+  (unknown keys, missing keys or wrong types refuse the whole answer), then the type normalises and validates it as
+  for every engine and a person reviews it. The recorded model is the configured one, never the endpoint's claim.
+- **Network**: `base_url` is env-only and must be https; plain http needs both `allow_http` and `allow_private`
+  (servers on your own network). Every call is checked by a dedicated outbound URL guard: private and loopback
+  addresses only with `allow_private`, cloud metadata never; the checked address is pinned for the connection, no
+  redirect is followed, environment proxies are ignored, the whole call is bounded by `timeout` and the answer by
+  `max_response_bytes`.
+- **Key**: optional, sent as a bearer token to the configured base URL only. Give it as an `%env(…)%` placeholder or
+  the encrypted runtime setting `openai_compatible_api_key`: a literal key in the configuration fails the build, so it
+  never shows in config dumps.
 
 ## Remote engines and budget
 
@@ -483,7 +559,8 @@ and connection); the tables are mapped read-only with PHP attributes on the enti
 tesseract.timeout × (tesseract.max_pages + 1)` plus, with the Claude engine, `anthropic.timeout` and twice
 `pdf_pages.timeout` (the PDF is cut to its counted pages before the call; the SDK does not retry: one budget
 reservation is one call; a transient failure is a new pipeline attempt). With the defaults: 30 + 10 + 60 × 11 + 120 +
-2 × 30 = 880 s, below the 1800 s default lease. Your own engines' timeouts are yours to fit
+2 × 30 = 880 s, below the 1800 s default lease. The local vision model engine adds `openai_compatible.timeout`,
+`tesseract.timeout` (the page render) and twice `pdf_pages.timeout` (with both remote engines on and the defaults: 1180 s). Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
 
@@ -494,6 +571,9 @@ timeout) above the engines' timeouts, or enable Messenger.
 - `doctrine.table_prefix`, `ui.path_prefix`, `scanner.clamd.dsn`, `engines.anthropic.base_url` (https) and
   `engines.tesseract.languages` have fixed formats.
 - `engines.anthropic.enabled` needs `anthropic-ai/sdk`, `symfony/http-client` and a PSR-17 implementation.
+- `engines.openai_compatible.enabled` needs `symfony/http-client`, `nowo-tech/outbound-url-guard-bundle` and a
+  `base_url`; `base_url` is an http(s) URL without user info, query or fragment; a plain http `base_url` needs
+  `allow_http`, and `allow_http` needs `allow_private`; `api_key` is null or an `%env(…)%` placeholder.
 - `messenger.enabled` needs `symfony/messenger`.
 - `ui.enabled` needs its packages and CSRF protection.
 - `api.enabled` needs SecurityBundle (unless `security.allow_unauthenticated`); `api.rate_limiter` needs

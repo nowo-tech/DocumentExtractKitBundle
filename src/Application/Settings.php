@@ -10,6 +10,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ExportOptions;
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
 use Throwable;
 
 use function in_array;
@@ -18,6 +19,7 @@ use function max;
 use function min;
 use function preg_match;
 use function round;
+use function strlen;
 use function trim;
 
 /**
@@ -56,6 +58,8 @@ final readonly class Settings
      * @param int $maxSubjects most host records linked to one document
      * @param bool $reuseDuplicates whether a same-file upload by the same uploader for the same records returns the
      *                              earlier extraction instead of a new one marked as a duplicate
+     * @param OpenAiCompatibleSettingsInterface|null $engineSettings the bundle's own source of the local vision model
+     *                                                               settings, asked when `$provider` does not answer them
      */
     public function __construct(
         private DocumentExtractKitConfigProviderInterface $provider,
@@ -66,6 +70,7 @@ final readonly class Settings
         public int $processingLease = 1800,
         public int $maxSubjects = 10,
         public bool $reuseDuplicates = false,
+        private ?OpenAiCompatibleSettingsInterface $engineSettings = null,
     ) {
     }
 
@@ -211,6 +216,47 @@ final readonly class Settings
         $key = $key === null ? '' : trim($key);
 
         return $key === '' || preg_match('/[\x00-\x20\x7F]/', $key) === 1 ? null : $key;
+    }
+
+    /**
+     * The model id of the local vision model engine, or null (unset, unreadable or not a plausible model id: the
+     * engine is then unavailable). Answered by the settings provider when it implements
+     * {@see OpenAiCompatibleSettingsInterface}, else by the bundle's own source.
+     */
+    public function openAiCompatibleModel(TenantId $tenant): ?string
+    {
+        try {
+            $model = $this->openAiCompatibleSource()?->openAiCompatibleModel($tenant);
+        } catch (Throwable) {
+            return null;
+        }
+        $model = $model === null ? '' : trim($model);
+
+        return preg_match('#\A[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}\z#D', $model) === 1 ? $model : null;
+    }
+
+    /**
+     * The API key of the local vision model engine, or null (unset, empty, unreadable or not a single-line token of
+     * at most 512 bytes). Secret: never stored, never logged.
+     */
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string
+    {
+        try {
+            $key = $this->openAiCompatibleSource()?->openAiCompatibleApiKey($tenant);
+        } catch (Throwable) {
+            return null;
+        }
+        $key = $key === null ? '' : trim($key);
+
+        return $key === '' || strlen($key) > 512 || preg_match('/[\x00-\x20\x7F-\xFF]/', $key) === 1 ? null : $key;
+    }
+
+    /**
+     * Who answers the local vision model settings.
+     */
+    private function openAiCompatibleSource(): ?OpenAiCompatibleSettingsInterface
+    {
+        return $this->provider instanceof OpenAiCompatibleSettingsInterface ? $this->provider : $this->engineSettings;
     }
 
     /**

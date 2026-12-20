@@ -29,6 +29,7 @@ the same rules.
 | Actor and tenant | Read from the token storage and the tenant resolver on every call (`SecurityActorResolver`, `DocumentExtractGuard`) | ✅ |
 | Settings | `Settings` asks the provider port on every call and clamps the answer; env-only switches are fixed for the container's life | ✅ |
 | Secrets | The Anthropic SDK client is built per call with the key given explicitly; no key is cached in a service | ✅ |
+| Local vision model engine | `OpenAiCompatibleExtractor` and `OpenAiCompatibleClient` are `final readonly`; the model and the key are read per call (a rotated key is used by the next call: worker test), the outbound URL guard decides per call (its factory builds a fresh guard), HTTP options and the DNS pin are per request, page images live in a private directory removed in `finally` | ✅ |
 | Files | Source streams are closed in `finally`; scratch copies are removed in `finally`; OCR work files live in a private temporary directory per call | ✅ |
 | Entity managers | Never persisted, flushed, cleared or reset by the bundle (DBAL writes; the write unit's registry holds no entity manager) | ✅ |
 | Static state | No static properties holding data; constants only | ✅ |

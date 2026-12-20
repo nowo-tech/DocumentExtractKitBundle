@@ -34,6 +34,8 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Bridge/Messenger/MessengerExtractionQueue.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtraction.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtractionHandler.php` | FR-QUEUE-001 |
+| `Bridge/OpenAiCompatible/OpenAiCompatibleClient.php` | FR-ENGINE-005 |
+| `Bridge/OpenAiCompatible/OpenAiCompatibleExtractor.php` | FR-ENGINE-005 |
 | `Bridge/RuntimeSetting/RuntimeSettingConfigProvider.php` | FR-SET-001 |
 | `Domain/Audit/AuditEntry.php` | FR-AUDIT-001 |
 | `Domain/Document/BankStatement.php` | FR-TYPE-001 |
@@ -93,10 +95,12 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/ExtractionStoreInterface.php` | FR-ENGINE-001 |
 | `Domain/Port/IdGeneratorInterface.php` | FR-ENGINE-001 |
 | `Domain/Port/MalwareScannerInterface.php` | FR-SCAN-001 |
+| `Domain/Port/OpenAiCompatibleSettingsInterface.php` | FR-ENGINE-005, FR-SET-001 |
 | `Domain/Port/PartyResolverInterface.php` | FR-PARTY-001 |
 | `Domain/Port/PayloadCipherInterface.php` | FR-CIPHER-001 |
 | `Domain/Port/PdfFacts.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Domain/Port/PdfInspectorInterface.php` | FR-INTAKE-001, FR-ENGINE-003 |
+| `Domain/Port/PdfPageRendererInterface.php` | FR-ENGINE-005 |
 | `Domain/Port/PdfCopyFailure.php` | FR-ENGINE-003 |
 | `Domain/Port/PdfPageCopierInterface.php` | FR-ENGINE-003 |
 | `Domain/Port/ScanVerdict.php` | FR-SCAN-001 |
@@ -114,6 +118,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Type/InvoiceType.php` | FR-TYPE-001 |
 | `Domain/Type/ReceiptType.php` | FR-TYPE-001 |
 | `Domain/Type/Schema.php` | FR-TYPE-001 |
+| `Domain/Type/SchemaConformance.php` | FR-ENGINE-005, FR-TYPE-001 |
 | `Domain/Validation/IbanValidator.php` | FR-VALID-001 |
 | `Domain/Validation/Issue.php` | FR-VALID-001 |
 | `Domain/Validation/Severity.php` | FR-VALID-001 |
@@ -143,6 +148,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Engine/OfxParser.php` | FR-ENGINE-002 |
 | `Infrastructure/Engine/PdfInfoInspector.php` | FR-INTAKE-001, FR-ENGINE-003 |
 | `Infrastructure/Engine/PopplerPageCopier.php` | FR-ENGINE-003 |
+| `Infrastructure/Engine/PopplerPageRenderer.php` | FR-ENGINE-005 |
 | `Infrastructure/Engine/PdfTextEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Engine/TesseractEngine.php` | FR-ENGINE-003 |
 | `Infrastructure/Export/CsvExportFormatter.php` | FR-EXPORT-001 |

@@ -158,6 +158,11 @@ Code paths are relative to `src/`.
   `Infrastructure/Engine/{PdfTextEngine,TesseractEngine}.php`, `Infrastructure/Process`.
 - **FR-ENGINE-004**: Claude engine through the official SDK, structured output, stop reason first, untrusted-document
   system prompt, no exception chaining — `Bridge/Anthropic`.
+- **FR-ENGINE-005** (0.2): local vision model engine over an OpenAI-compatible endpoint, kind `remote` (budget
+  skippable with `count_in_budget: false`), dedicated outbound URL guard per call with the checked address pinned, no
+  redirects, size and time caps, env-only `allow_private` / `allow_http`, strict schema shape check of the answer, PDF
+  pages rendered out of process — `Bridge/OpenAiCompatible`, `Domain/Port/{PdfPageRendererInterface,OpenAiCompatibleSettingsInterface}.php`,
+  `Domain/Type/SchemaConformance.php`, `Infrastructure/Engine/PopplerPageRenderer.php`.
 - **FR-PIPE-001**: claim with lease (renewed atomically before every paid call), cascade in routing order with text
   chaining, accept threshold, best candidate, outcome fenced by the claimed version, a capped remote engine kept as a
   review note — `Application/{ExtractionPipeline,Claim,ClaimLostException}.php`.

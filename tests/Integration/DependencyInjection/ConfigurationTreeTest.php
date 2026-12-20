@@ -98,6 +98,18 @@ final class ConfigurationTreeTest extends TestCase
         yield 'megapixels' => [['engines' => ['tesseract' => ['max_megapixels' => 0]]], 'max_megapixels'];
         yield 'base url' => [['engines' => ['anthropic' => ['base_url' => 'http://api.example.com']]], 'base_url must be an https URL'];
         yield 'base url type' => [['engines' => ['anthropic' => ['base_url' => 1]]], 'base_url must be an https URL'];
+        yield 'local base url' => [['engines' => ['openai_compatible' => ['base_url' => 'ftp://models.example.net']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url user info' => [['engines' => ['openai_compatible' => ['base_url' => 'https://user:pass@models.example.net/v1']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url query' => [['engines' => ['openai_compatible' => ['base_url' => 'https://models.example.net/v1?key=x']]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local base url type' => [['engines' => ['openai_compatible' => ['base_url' => 1]]], 'openai_compatible.base_url must be an http(s) URL'];
+        yield 'local plain http' => [['engines' => ['openai_compatible' => ['base_url' => 'http://192.168.1.20:8080/v1']]], 'base_url is plain http'];
+        yield 'local allow http alone' => [['engines' => ['openai_compatible' => ['allow_http' => true]]], 'allow_http needs allow_private'];
+        yield 'local enabled without url' => [['engines' => ['openai_compatible' => ['enabled' => true]]], 'openai_compatible.enabled needs base_url'];
+        yield 'local literal key' => [['engines' => ['openai_compatible' => ['api_key' => 'local-test-key']]], 'api_key must be an %env()% placeholder'];
+        yield 'local key type' => [['engines' => ['openai_compatible' => ['api_key' => 5]]], 'api_key must be an %env()% placeholder'];
+        yield 'local structured output' => [['engines' => ['openai_compatible' => ['structured_output' => 'text']]], 'structured_output'];
+        yield 'local pages' => [['engines' => ['openai_compatible' => ['max_pages' => 51]]], 'max_pages'];
+        yield 'local response cap' => [['engines' => ['openai_compatible' => ['max_response_bytes' => 1024]]], 'max_response_bytes'];
         yield 'path prefix' => [['ui' => ['path_prefix' => 'relative']], 'path_prefix must be an absolute path'];
         yield 'path prefix slashes' => [['ui' => ['path_prefix' => '/a//b']], 'path_prefix must be an absolute path'];
         yield 'path prefix placeholder' => [['ui' => ['path_prefix' => '/{tenant}/docs']], 'path_prefix must be an absolute path'];
@@ -115,6 +127,20 @@ final class ConfigurationTreeTest extends TestCase
         yield 'party key id reused' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'key_id' => 'k2', 'previous' => ['k2' => str_repeat('p', 32)]]], 'must not reuse the current party_keys.key_id'];
         yield 'party key previous type' => [['party_keys' => ['enabled' => true, 'secret' => str_repeat('k', 32), 'previous' => ['k0' => 5]]], 'must be at least 32 bytes'];
         yield 'csv header' => [['engines' => ['csv' => ['mappings' => ['bank' => ['columns' => []]]]]], 'header'];
+    }
+
+    #[Test]
+    public function theLocalModelEngineDefaultsAndAcceptedForms(): void
+    {
+        $defaults = self::process([]);
+        self::assertSame(['enabled' => false, 'base_url' => null, 'allow_private' => false, 'allow_http' => false, 'api_key' => null, 'model' => null, 'structured_output' => 'json_schema', 'count_in_budget' => true, 'max_pages' => 10, 'max_tokens' => 8000, 'timeout' => 180.0, 'max_response_bytes' => 4194304, 'region' => null, 'retention' => null], self::at($defaults, 'engines', 'openai_compatible'));
+        self::assertSame('document_extract.openai_compatible_api_key', self::at($defaults, 'runtime', 'openai_compatible_api_key', 'key'));
+        self::assertSame('document_extract.openai_compatible_model', self::at($defaults, 'runtime', 'openai_compatible_model', 'key'));
+
+        $lan = self::process(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => 'http://192.168.1.20:8080/v1', 'allow_private' => true, 'allow_http' => true, 'api_key' => '%env(LOCAL_MODEL_KEY)%', 'model' => 'local-vision']]]);
+        self::assertSame('http://192.168.1.20:8080/v1', self::at($lan, 'engines', 'openai_compatible', 'base_url'));
+        self::assertSame('https://[fd00::20]:8443', self::at(self::process(['engines' => ['openai_compatible' => ['base_url' => 'https://[fd00::20]:8443']]]), 'engines', 'openai_compatible', 'base_url'));
+        self::assertSame('%env(LOCAL_MODEL_URL)%', self::at(self::process(['engines' => ['openai_compatible' => ['enabled' => true, 'base_url' => '%env(LOCAL_MODEL_URL)%']]]), 'engines', 'openai_compatible', 'base_url'));
     }
 
     /**

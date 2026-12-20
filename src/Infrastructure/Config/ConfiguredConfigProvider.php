@@ -7,13 +7,14 @@ namespace Nowo\DocumentExtractKitBundle\Infrastructure\Config;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ExtractionStatus;
 use Nowo\DocumentExtractKitBundle\Domain\Model\TenantId;
 use Nowo\DocumentExtractKitBundle\Domain\Port\DocumentExtractKitConfigProviderInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\OpenAiCompatibleSettingsInterface;
 use SensitiveParameter;
 
 /**
  * The default settings provider: the bundle configuration, the same for every tenant. A multi-tenant host aliases
  * `settings_provider` to its own (per-organisation limits, retention, CSV dialect, keys).
  */
-final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfigProviderInterface
+final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfigProviderInterface, OpenAiCompatibleSettingsInterface
 {
     /**
      * @param array<string, int> $dataRetentionDays final status (`approved`, `rejected`, `failed`) => days (0 = kept)
@@ -32,6 +33,9 @@ final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfi
         private float $acceptConfidence = 0.85,
         private string $csvDelimiter = ',',
         private string $csvDecimal = '.',
+        private ?string $openAiCompatibleModel = null,
+        #[SensitiveParameter]
+        private ?string $openAiCompatibleApiKey = null,
     ) {
     }
 
@@ -129,5 +133,21 @@ final readonly class ConfiguredConfigProvider implements DocumentExtractKitConfi
     public function anthropicApiKey(TenantId $tenant): ?string
     {
         return $this->anthropicApiKey;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function openAiCompatibleModel(TenantId $tenant): ?string
+    {
+        return $this->openAiCompatibleModel;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function openAiCompatibleApiKey(TenantId $tenant): ?string
+    {
+        return $this->openAiCompatibleApiKey;
     }
 }

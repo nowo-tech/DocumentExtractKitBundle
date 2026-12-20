@@ -61,6 +61,24 @@ Nothing changes until you set `api.enabled: true` and import the routes with `ty
 - `IntakeService::submit()` returns an `IntakeOutcome` (extraction + whether this request stored it); `intake()` is
   unchanged.
 
+### Local vision model engine (opt-in)
+
+Nothing changes until you set `engines.openai_compatible.enabled: true` (see
+[CONFIGURATION.md](CONFIGURATION.md#local-vision-model-engine)). Then:
+
+- `composer require symfony/http-client nowo-tech/outbound-url-guard-bundle` (^1.6). Registering the guard bundle is
+  not needed: the engine builds its own guard instance.
+- Set `base_url` (env-only), a `model` (or the runtime setting `openai_compatible_model`) and, when the endpoint
+  needs one, `api_key` as an `%env(…)%` placeholder or the runtime setting `openai_compatible_api_key`. A server on
+  your own network needs `allow_private: true`; plain http also needs `allow_http: true`.
+- It is a remote engine: it runs only with `remote.enabled`, the tenant opted in and `remote.max_pages`; set
+  `count_in_budget: false` for a free model, or raise `remote.daily_calls` / `daily_pages`.
+- `routing.processing_lease` must cover its `timeout` plus a page render (the build says so if it does not).
+- A host `settings_provider` keeps working unchanged; implement `OpenAiCompatibleSettingsInterface` on it to answer
+  the model and key per tenant.
+- Host code that builds `Settings` or `ConfiguredConfigProvider` itself: both gained optional last constructor
+  arguments (no change needed).
+
 ### Row corrections
 
 No configuration key and no schema change for the row corrections (the `line` and `movement` tables are rewritten with

@@ -55,6 +55,8 @@ src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (revi
                             checkers, actor and tenant resolvers), DependencyInjection (configuration tree, service
                             definitions, compiler passes)
 src/Bridge/Anthropic/       AnthropicExtractor, AnthropicClientFactory (anthropic-ai/sdk)
+src/Bridge/OpenAiCompatible/ OpenAiCompatibleExtractor, OpenAiCompatibleClient (symfony/http-client contracts,
+                            nowo-tech/outbound-url-guard-bundle)
 src/Bridge/Messenger/       ProcessExtraction, ProcessExtractionHandler, MessengerExtractionQueue
 src/Bridge/AuditKit/        AuditKitAuditSink
 src/Bridge/RuntimeSetting/  RuntimeSettingConfigProvider (nowo-tech/runtime-setting-contract)
@@ -68,7 +70,9 @@ on who is asking takes the `TenantId` (and the `ActorId` where it matters).
 
 | Port | Role | Default adapter |
 | --- | --- | --- |
-| `DocumentExtractorInterface` | An engine of the cascade | Parsers, `PdfTextEngine`, `TesseractEngine`, `AnthropicExtractor` |
+| `DocumentExtractorInterface` | An engine of the cascade | Parsers, `PdfTextEngine`, `TesseractEngine`, `AnthropicExtractor`, `OpenAiCompatibleExtractor` |
+| `PdfPageRendererInterface` | PDF pages as PNG images for an image-only engine (0.2) | `PopplerPageRenderer` |
+| `OpenAiCompatibleSettingsInterface` | Model id and API key of the local vision model engine, per tenant (0.2; optional on a `settings_provider`) | `ConfiguredConfigProvider`, `RuntimeSettingConfigProvider` |
 | `ExtractionStoreInterface` | Extractions, subject links, party keys, line / movement rows; optimistic versioning | `DbalExtractionStore` |
 | `ExtractionReaderInterface` | Approved documents for consumers | `ExtractionReader` |
 | `ExtractionQueueInterface` | Hand a stored document to the pipeline | `SynchronousQueue`, `MessengerExtractionQueue` |
@@ -122,7 +126,7 @@ unlisted vendor namespace, or a class under `src/` that belongs to no layer fail
 | `Application` | `Application` | `Domain`, `psr/*` contracts, `nowo-tech/transaction-contract` |
 | `Infrastructure` | `Infrastructure` except the UI edge and DI | `Domain`, `Application`, PSR, transaction-contract, Symfony, Doctrine, transaction-doctrine |
 | `UI` | `Infrastructure\Symfony\{Command, Controller, Form, Routing, Security}` | `Domain`, `Application`, `Infrastructure`, Symfony, UiKit, FormKit, Twig |
-| `Bridge` | `Bridge` | `Domain`, `Application`, PSR (incl. HTTP), runtime-setting-contract, the Anthropic SDK, AuditKit, Symfony (Messenger); never `Infrastructure` |
+| `Bridge` | `Bridge` | `Domain`, `Application`, PSR (incl. HTTP), runtime-setting-contract, the Anthropic SDK, AuditKit, Symfony (Messenger), Symfony contracts (HttpClient) and the outbound URL guard (local vision model engine); never `Infrastructure` |
 | `DependencyInjection` | `Infrastructure\Symfony\DependencyInjection`, `NowoDocumentExtractKitBundle` | every layer (composition root) |
 
 `skip_violations` stays empty: transaction-contract's `ConcurrencyConflict` is a framework-free contract type, allowed

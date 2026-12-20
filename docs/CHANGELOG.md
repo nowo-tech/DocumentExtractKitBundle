@@ -53,6 +53,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `IntakeService::submit()` returning `IntakeOutcome` (extraction + `created`), `ExtractionStoreInterface::searchAfter()`
   and `ExtractionQueries::after()` (keyset list with date bounds), `Domain\Model\ListCursor` (opaque cursor),
   `ExportService::exportOne()` (one extraction in a registered format).
+- **Local vision model engine** `openai_compatible` (0.2.0 slice S3; `engines.openai_compatible.enabled: false` by
+  default): `Bridge\OpenAiCompatible\OpenAiCompatibleExtractor` sends the document as page images to a model the host
+  runs behind an OpenAI-compatible endpoint (`POST {base_url}/chat/completions`) and asks for the type's JSON schema
+  (`structured_output`: `json_schema` with `strict: true`, or `json_object` with the schema in the instructions). Kind
+  `remote` (Q-DX2-4): kill switch, tenant opt-in, page cap and budget apply; `count_in_budget: false` skips the budget
+  only (`meteredByHost()`). JPEG, PNG and WebP are sent as `data:` URLs after a header-only pixel check; PDFs are
+  rendered to PNG with `pdftoppm` under the OCR limits (new port `PdfPageRendererInterface`, adapter
+  `Infrastructure\Engine\PopplerPageRenderer`); a PDF longer than `max_pages` is not sent to it. The answer must end
+  with `finish_reason` `stop` and be one JSON object of exactly the schema's shape (new `Domain\Type\SchemaConformance`),
+  else the call fails with a static reason; then the type normalises and validates it and a person reviews it.
+- **Outbound protections of the local model engine** in `Bridge\OpenAiCompatible\OpenAiCompatibleClient`: env-only
+  `base_url` (https; plain http only with `allow_http` and `allow_private`, Q-DX2-5; no user info, query or fragment),
+  a dedicated `nowo-tech/outbound-url-guard-bundle` guard instance with its own env-only `allow_private` (cloud metadata
+  always refused), the checked address pinned for the connection, environment proxies ignored, `max_redirects: 0`, one
+  total `timeout`, the answer capped at `max_response_bytes` (declared or streamed). The HTTP client's exceptions are
+  never chained; failures carry static reasons (`unsafe_url`, `redirect`, `rejected`, `rate_limited`, `provider_error`,
+  `timeout`, `connection`, `too_large`, `invalid_output`, `truncated`, `refused`, `unexpected_stop`).
+- Runtime settings `openai_compatible_model` and `openai_compatible_api_key` (secret, at most 512 bytes) and the new
+  port `OpenAiCompatibleSettingsInterface` (`openAiCompatibleModel()`, `openAiCompatibleApiKey()`): a
+  `settings_provider` that also implements it answers them per tenant, otherwise the bundle configuration or the
+  runtime settings do (`Settings::openAiCompatibleModel()`, `openAiCompatibleApiKey()`, new optional last constructor
+  argument `$engineSettings`). `ConfiguredConfigProvider` and `RuntimeSettingConfigProvider` implement it. The
+  settings catalogue lists them and the env-only `openai_compatible_base_url`, `openai_compatible_allow_private`,
+  `openai_compatible_allow_http`.
+- Configuration `engines.openai_compatible` (`enabled`, `base_url`, `allow_private`, `allow_http`, `api_key`, `model`,
+  `structured_output`, `count_in_budget`, `max_pages`, `max_tokens`, `timeout`, `max_response_bytes`, `region`,
+  `retention`). Build rules: `enabled` needs `symfony/http-client`, `nowo-tech/outbound-url-guard-bundle` and a
+  `base_url`; `allow_http` needs `allow_private`; a plain http `base_url` needs `allow_http`; `api_key` must be null or
+  an `%env(…)%` placeholder (a literal key would show in config dumps). The processing lease check counts the engine's
+  timeout.
 
 ### Changed
 
@@ -63,6 +93,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   (`idempotency_conflict`) instead of returning the first extraction (see UPGRADING).
 - The access checker and the guard are registered when the pages or the API are on (they were registered with the
   pages only).
+- `nowo:document-extract:engines` describes `pdftoppm` as also needed by the local vision model engine.
+- Dev requirement `nowo-tech/outbound-url-guard-bundle` ^1.6 (suggested for the local vision model engine).
 
 ## [0.1.1] - 2026-12-16
 
