@@ -270,6 +270,63 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '428': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/matches:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: listMatches
+      summary: The three-way match proposals of a document (invoice, purchase order, delivery note).
+      description: >-
+        Proposals link documents of the same tenant, purchase order number and supplier; only those whose other
+        document the caller may view are listed. A proposal is a suggestion for a reviewer: confirming it approves
+        nothing. Empty while `three_way_match.enabled` is off. Access `view`.
+      responses:
+        '200':
+          description: The proposals.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+  /documents/{id}/matches/{related}/{decision}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: related
+        in: path
+        required: true
+        description: The other document of the proposal.
+        schema: { type: string, format: uuid }
+      - name: decision
+        in: path
+        required: true
+        schema: { type: string, enum: [confirm, reject] }
+    post:
+      operationId: decideMatch
+      summary: Confirm or reject a three-way match proposal.
+      description: >-
+        `If-Match` is the version of the document `{id}`; the answer does not change it. Access `review` on the
+        document and `view` on the other one; 404 for a document the caller may not see, for a pair that is not
+        proposed and while the three-way match is off. Answers the proposals of the document.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The proposals of the document.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     hostAuth:
@@ -376,6 +433,32 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         reviewed_at: { type: [string, 'null'], format: date-time }
+    MatchList:
+      type: object
+      required: [id, version, matches]
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, minimum: 1 }
+        matches:
+          type: array
+          items:
+            type: object
+            required: [related_id, related_type, decision, decided_at, issues]
+            properties:
+              related_id: { type: string, format: uuid }
+              related_type: { type: string, enum: [invoice, purchase_order, delivery_note] }
+              decision: { type: string, enum: [proposed, confirmed, rejected] }
+              decided_at: { type: [string, 'null'], format: date-time }
+              issues:
+                type: array
+                description: Codes and 0-based line positions only (`line` of this document, `related_line` of the other); never values.
+                items:
+                  type: object
+                  required: [code, line, related_line]
+                  properties:
+                    code: { type: string, enum: [quantity_mismatch, price_mismatch, not_delivered, not_ordered, too_many_lines] }
+                    line: { type: [integer, 'null'], minimum: 0 }
+                    related_line: { type: [integer, 'null'], minimum: 0 }
     Result:
       type: object
       required: [id, document_type, schema_version, status, version, data, field_confidence]
@@ -388,12 +471,15 @@ components:
         data:
           description: >-
             The canonical payload of the document type (`document_type`, versioned by `schema_version`); the shapes of
-            the 0.2.0 types are listed, other types (receipt, invoice, bank_statement, host types) are objects too.
+            the 0.2.0 and 0.2.1 types are listed, other types (receipt, invoice, bank_statement, host types) are objects
+            too; an invoice carries `order_number` (0.2.1), the purchase order it answers.
             Card numbers are masked to their last four digits in every type.
           anyOf:
             - $ref: '#/components/schemas/TransferReceiptData'
             - $ref: '#/components/schemas/CardStatementData'
             - $ref: '#/components/schemas/UtilityBillData'
+            - $ref: '#/components/schemas/PurchaseOrderData'
+            - $ref: '#/components/schemas/DeliveryNoteData'
             - { type: object }
         field_confidence: { type: object, additionalProperties: { type: number } }
     Correction:
@@ -522,6 +608,48 @@ components:
         - taxes
         - tax_total
         - total
+      additionalProperties: false
+    PurchaseOrderData:
+      type: object
+      properties:
+        number: { anyOf: [{ type: string }, { type: 'null' }], description: 'Purchase order number as printed.' }
+        issue_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Order date.' }
+        delivery_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Requested or expected delivery date.' }
+        currency: { anyOf: [{ type: string }, { type: 'null' }], description: 'ISO 4217 currency code.' }
+        buyer: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who places the order (the customer).' }
+        supplier: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who is to deliver the order (the seller).' }
+        lines: { type: array, items: { type: object, properties: { code: { anyOf: [{ type: string }, { type: 'null' }], description: 'Item code, SKU or reference as printed.' }, description: { anyOf: [{ type: string }, { type: 'null' }], description: 'Item or service description.' }, quantity: { anyOf: [{ type: string }, { type: 'null' }], description: 'Quantity ordered. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, unit_price: { anyOf: [{ type: string }, { type: 'null' }], description: 'Unit price before tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, amount: { anyOf: [{ type: string }, { type: 'null' }], description: 'Line amount before tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' } }, required: [code, description, quantity, unit_price, amount], additionalProperties: false }, description: 'Ordered lines in order.' }
+        subtotal: { anyOf: [{ type: string }, { type: 'null' }], description: 'Sum of the lines before tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        tax_total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Total tax. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+        total: { anyOf: [{ type: string }, { type: 'null' }], description: 'Order total. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }
+      required:
+        - number
+        - issue_date
+        - delivery_date
+        - currency
+        - buyer
+        - supplier
+        - lines
+        - subtotal
+        - tax_total
+        - total
+      additionalProperties: false
+    DeliveryNoteData:
+      type: object
+      properties:
+        number: { anyOf: [{ type: string }, { type: 'null' }], description: 'Delivery note number as printed.' }
+        order_number: { anyOf: [{ type: string }, { type: 'null' }], description: 'Number of the purchase order this delivery belongs to, as printed.' }
+        delivery_date: { anyOf: [{ type: string, format: date }, { type: 'null' }], description: 'Delivery date.' }
+        supplier: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who delivers the goods (the seller).' }
+        customer: { type: object, properties: { name: { anyOf: [{ type: string }, { type: 'null' }], description: 'Legal or trade name.' }, tax_id: { anyOf: [{ type: string }, { type: 'null' }], description: 'Tax identification number as printed (NIF, CIF, NIE, VAT number).' }, iban: { anyOf: [{ type: string }, { type: 'null' }], description: 'IBAN as printed.' }, email: { anyOf: [{ type: string }, { type: 'null' }], description: 'E-mail address as printed.' }, country: { anyOf: [{ type: string }, { type: 'null' }], description: 'Country as an ISO 3166-1 alpha-2 code (ES, FR…).' } }, required: [name, tax_id, iban, email, country], additionalProperties: false, description: 'Who receives the goods (the buyer).' }
+        lines: { type: array, items: { type: object, properties: { code: { anyOf: [{ type: string }, { type: 'null' }], description: 'Item code, SKU or reference as printed.' }, description: { anyOf: [{ type: string }, { type: 'null' }], description: 'Item description.' }, quantity: { anyOf: [{ type: string }, { type: 'null' }], description: 'Quantity delivered. Decimal string with a dot as separator, no thousands separator, negative with a leading minus.' }, unit: { anyOf: [{ type: string }, { type: 'null' }], description: 'Unit of the quantity as printed (units, kg, m…).' } }, required: [code, description, quantity, unit], additionalProperties: false }, description: 'Delivered lines in order.' }
+      required:
+        - number
+        - order_number
+        - delivery_date
+        - supplier
+        - customer
+        - lines
       additionalProperties: false
     Problem:
       type: object

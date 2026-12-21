@@ -16,6 +16,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\ExtractionStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\IdGeneratorInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Support\Decimal;
+use Nowo\DocumentExtractKitBundle\Domain\Type\AbstractDocumentType;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -29,7 +30,12 @@ use function in_array;
 use function is_array;
 use function is_string;
 use function method_exists;
+use function preg_match;
+use function preg_quote;
 use function round;
+use function str_contains;
+use function str_replace;
+use function trim;
 
 /**
  * The fenced automatic approval (0.2.0 slice S6, Q-DX2-7 / Q-DX2-8). Off on three levels: `auto_approval.enabled`
@@ -39,11 +45,16 @@ use function round;
  *
  * - the engine that read it is listed in `auto_approval.engines` (default: the bank-file parsers only; OCR and model
  *   engines must be listed by the host);
- * - its read confidence ({@see self::readConfidence()}: the mean confidence of the fields that hold a value) is at
- *   least the tenant's threshold ({@see Settings::autoApprovalMinConfidence()}, 0.90..1; a failing settings provider
- *   means no auto-approval). Fields left empty are not counted: the document confidence counts them as 0, so a
- *   complete bank file without optional data (tax id, e-mail, running balances) stays around 0.6; a required field
- *   that is missing is a validation error, which refuses the document anyway;
+ * - its read confidence ({@see self::readConfidence()}: the mean confidence of the fields that hold a value and of the
+ *   type's material fields, an empty material field counting as 0) is at least the tenant's threshold
+ *   ({@see Settings::autoApprovalMinConfidence()}, 0.90..1; a failing settings provider means no auto-approval).
+ *   Optional fields left empty are not counted: the document confidence counts them as 0, so a complete bank file
+ *   without optional data (tax id, e-mail, running balances) stays around 0.6. The material fields
+ *   ({@see AbstractDocumentType::autoApprovalFields()}: amounts, dates, IBAN, counterparty; 0.2.1, owner decision B)
+ *   always count, so a sparse OCR or model reading cannot score higher than a complete one;
+ * - none of the type's material fields is empty ({@see self::materialMissing()}, refusal `material_missing`, ZNV-L4):
+ *   every scalar material path holds a value, and every row of a list holds each material field of its rows (an empty
+ *   list is left to the type's validation). This holds whatever the read confidence;
  * - it has no issue of any severity (validation errors and warnings, and the `CARD_NUMBER_MASKED` warning of a card
  *   number masked at extraction);
  * - it is not a duplicate of an earlier upload, no party matched more than one host record, and when it is part of a
@@ -77,6 +88,7 @@ final readonly class AutoApproval
      * @param string|null $maxTotal `auto_approval.max_total`, a decimal string, or null (no ceiling)
      * @param string $actor `auto_approval.actor`, the reviewer id of automatic decisions
      * @param int $reopenHours `auto_approval.reopen_hours` (0: automatic approvals cannot be reopened)
+     * @param DocumentTypeRegistry|null $types the document types, for their material fields (null: none, as in 0.2.0)
      */
     public function __construct(
         private TenantPolicyInterface $policy,
@@ -93,6 +105,7 @@ final readonly class AutoApproval
         private string $actor = self::DEFAULT_ACTOR,
         private int $reopenHours = 72,
         private LoggerInterface $logger = new NullLogger(),
+        private ?DocumentTypeRegistry $types = null,
     ) {
     }
 
@@ -115,6 +128,7 @@ final readonly class AutoApproval
             $doc->duplicateOf instanceof DocumentId                   => 'duplicate',
             $groupDuplicate                                           => 'split_duplicate',
             self::ambiguous($doc)                                     => 'ambiguous_party',
+            self::materialMissing($doc, $this->materialFields($doc))  => 'material_missing',
             default                                                   => $this->confidenceOrAmount($doc),
         };
     }
@@ -173,7 +187,7 @@ final readonly class AutoApproval
     public function announce(array $approved): void
     {
         foreach ($approved as $doc) {
-            $this->audit->record(AuditEntry::APPROVE, AuditEntry::OUTCOME_AUTOMATIC, $doc->tenant, new ActorId($this->actor), $doc->id, null, ['engine' => $doc->engine, 'confidence' => self::readConfidence($doc), 'document_confidence' => $doc->confidence]);
+            $this->audit->record(AuditEntry::APPROVE, AuditEntry::OUTCOME_AUTOMATIC, $doc->tenant, new ActorId($this->actor), $doc->id, null, ['engine' => $doc->engine, 'confidence' => self::readConfidence($doc, $this->materialFields($doc)), 'document_confidence' => $doc->confidence]);
             $this->events->dispatch(new DocumentApproved($this->ids->uuid(), $this->clock->now(), $doc->id, $doc->tenant, $doc->version, $doc->documentType, new ActorId($this->actor), $doc->subjects, true));
             $this->logger->info('Document extract: approved automatically.', ['document_id' => $doc->id->value, 'engine' => $doc->engine]);
         }
@@ -211,25 +225,116 @@ final readonly class AutoApproval
     }
 
     /**
-     * The mean confidence (three decimals) of the fields that hold a value: every `fieldConfidence` path whose value in
-     * the payload is not null (absent paths and empty fields are left out); null when there is none.
+     * The material fields of the document's type ({@see AbstractDocumentType::autoApprovalFields()}; none for a type
+     * that does not extend the abstract type or is not registered).
+     *
+     * @return list<string>
      */
-    public static function readConfidence(Extraction $doc): ?float
+    private function materialFields(Extraction $doc): array
     {
+        $type = $this->types?->get($doc->documentType);
+
+        return $type instanceof AbstractDocumentType ? $type->autoApprovalFields() : [];
+    }
+
+    /**
+     * The read confidence (three decimals): the mean confidence of every `fieldConfidence` path whose value in the
+     * payload is not null, and of every material field (`$material`, `lines.*.amount` standing for each row) that is
+     * empty, counted as 0. Optional fields left empty are not counted. A scalar material path missing from the field
+     * confidence counts as 0 when the payload has no value for it. Null when nothing is counted.
+     *
+     * @param list<string> $material
+     */
+    public static function readConfidence(Extraction $doc, array $material = []): ?float
+    {
+        $patterns = [];
+        foreach ($material as $path) {
+            $patterns[] = '/\A' . str_replace('\\*', '\d{1,5}', preg_quote($path, '/')) . '\z/D';
+        }
         $sum = 0.0;
         $n   = 0;
         foreach ($doc->fieldConfidence as $path => $confidence) {
-            $value = $doc->payload;
-            foreach (explode('.', $path) as $key) {
-                $value = is_array($value) && array_key_exists($key, $value) ? $value[$key] : null;
-            }
-            if ($value !== null) {
+            if (self::valueAt($doc->payload, $path) !== null) {
                 $sum += $confidence;
+                ++$n;
+            } elseif (self::matchesAny($path, $patterns)) {
+                ++$n;
+            }
+        }
+        foreach ($material as $path) {
+            if (!str_contains($path, '*') && !array_key_exists($path, $doc->fieldConfidence) && self::valueAt($doc->payload, $path) === null) {
                 ++$n;
             }
         }
 
         return $n === 0 ? null : round($sum / $n, 3);
+    }
+
+    /**
+     * Whether a material field is empty (null, or a string of spaces only): a scalar path (`total`, `issuer.name`) with
+     * no value, or a row of a list (`lines.*.quantity`) without that field. A list with no rows is not counted here
+     * (the type's validation refuses a document that needs rows).
+     *
+     * @param list<string> $material
+     */
+    public static function materialMissing(Extraction $doc, array $material): bool
+    {
+        foreach ($material as $path) {
+            if (!str_contains($path, '.*.')) {
+                if (self::isEmpty(self::valueAt($doc->payload, $path))) {
+                    return true;
+                }
+                continue;
+            }
+            [$list, $field] = explode('.*.', $path, 2);
+            $rows           = self::valueAt($doc->payload, $list);
+            foreach (is_array($rows) ? $rows : [] as $row) {
+                if (self::isEmpty(is_array($row) ? self::valueAt($row, $field) : null)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a value is empty: null, or a string of spaces only.
+     */
+    private static function isEmpty(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
+    }
+
+    /**
+     * The value at a dotted path of the payload, or null.
+     *
+     * @param array<array-key, mixed> $payload
+     */
+    private static function valueAt(array $payload, string $path): mixed
+    {
+        $value = $payload;
+        foreach (explode('.', $path) as $key) {
+            $value = is_array($value) && array_key_exists($key, $value) ? $value[$key] : null;
+        }
+
+        return $value;
+    }
+
+    /**
+     * Whether a path matches one of the patterns.
+     *
+     * @param list<string> $patterns
+     */
+    private static function matchesAny(string $path, array $patterns): bool
+    {
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $path) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -241,7 +346,7 @@ final readonly class AutoApproval
         if ($min === null) {
             return 'settings';
         }
-        $read = self::readConfidence($doc);
+        $read = self::readConfidence($doc, $this->materialFields($doc));
         if ($read === null || $read < $min) {
             return 'confidence';
         }

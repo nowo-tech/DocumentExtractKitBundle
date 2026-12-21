@@ -89,6 +89,9 @@ use function rewind;
  * fails with `converter` (never decoded in-process); a refused or failed conversion fails it with `image_too_large`,
  * `image_unreadable` or `converter_failed`, a timeout is retried.
  *
+ * With {@see ThreeWayMatcher} on, an invoice, purchase order or delivery note that reaches `pending_review` gets its
+ * three-way match proposals in the same write unit (proposals only, never a decision).
+ *
  * With {@see AutoApproval} on, a document that reaches `pending_review` (and each part of a split file) may be approved
  * automatically in the same write unit, as a separate conditional status change; {@see DocumentExtracted} then
  * {@see DocumentApproved} (`automatic: true`) follow the commit.
@@ -130,6 +133,7 @@ final readonly class ExtractionPipeline
         private ?AutoApproval $autoApproval = null,
         private ?ImageConverterInterface $images = null,
         private int $maxMegapixels = 40,
+        private ?ThreeWayMatcher $matcher = null,
     ) {
     }
 
@@ -282,6 +286,10 @@ final readonly class ExtractionPipeline
                 }
                 if ($next->status === ExtractionStatus::PendingReview && $this->autoApproval instanceof AutoApproval) {
                     $approved = $this->autoApproval->approve([$next, ...$siblings]);
+                }
+                if ($next->status === ExtractionStatus::PendingReview) {
+                    // Three-way match proposals (0.2.1) follow the outcome in the same write unit.
+                    $this->matcher?->refresh($next);
                 }
 
                 return true;

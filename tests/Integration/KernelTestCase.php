@@ -23,6 +23,7 @@ use Nowo\DocumentExtractKitBundle\Tests\Fixtures\App\TestKernel;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
@@ -132,12 +133,12 @@ abstract class KernelTestCase extends TestCase
      *
      * @param array<string, mixed> $input
      */
-    protected function command(string $name, array $input = []): CommandTester
+    protected function command(string $name, array $input = [], bool $verbose = false): CommandTester
     {
         self::assertNotNull($this->kernel);
         $application = new Application($this->kernel);
         $tester      = new CommandTester($application->find($name));
-        $tester->execute($input, ['interactive' => false]);
+        $tester->execute($input, ['interactive' => false] + ($verbose ? ['verbosity' => OutputInterface::VERBOSITY_VERBOSE] : []));
 
         return $tester;
     }

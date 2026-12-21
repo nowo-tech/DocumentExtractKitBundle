@@ -298,7 +298,40 @@ the same write unit, so a reviewer acting at the same time either wins (the appr
 Each automatic approval is audited as `approve` / `automatic` with the engine and the confidence, flagged on
 `DocumentApproved`, stored with `decided_automatically`, and may be reopened within `reopen_hours` by a reviewer with
 `approve` access (audited, allowed or denied). Risk left to the host: a well-formed file with wrong content (for
-example a forged bank file) passes every check; keep `max_total` and the tenant list narrow.
+example a forged bank file) passes every check; keep `max_total` and the tenant list narrow. From 0.2.1 a document
+with any empty material field of its type (amounts, dates, IBAN, counterparty) is refused (`material_missing`),
+whatever its read confidence, and each empty material field also counts as 0 in that confidence, so a sparse OCR or
+model reading is never approved automatically; host types opt in through `autoApprovalFields()`. Three-way match
+issues do not stop an automatic approval: keep invoices out of `auto_approval.document_types` if a `price_mismatch`
+must.
+
+### Three-way match
+
+Off by default (`three_way_match.enabled`). Proposals are tenant-scoped in every query. The order key is an
+HMAC-SHA256 under the env-only `three_way_match.key_secret` (at least 32 bytes, required when on) of the tenant and the
+normalised purchase order number, so a reader of the database (a backup, a replica, a reporting user) cannot recover
+purchase order numbers of encrypted documents by trying numbering schemes; no supplier key is stored, since an
+unkeyed hash of a tax id is guessable. A proposal is shown or answered only when the viewer may view the other document
+(404 otherwise, on the page and in the API), like `duplicate_of` and `split_group`. Issues hold codes and line
+positions only, never values, so the proposal table is plain JSON even with a payload cipher. A decision is audited as
+`match` and approves, changes or links nothing. The matcher keeps no state between calls.
+
+Its cost is bounded inside the write unit of every write of a member: at most `max_group` documents (2..50), lines
+paired through hash maps, delivered sums computed once per group, and documents above `max_lines` (1..500) not
+compared line by line (`too_many_lines`). Risks left to the host:
+
+- **Issues aggregate the whole group.** The delivered quantities of a proposal sum every delivery note of the group
+  whose proposal is not rejected, including notes the viewer may not open. With a per-document access checker,
+  `not_delivered` or `quantity_mismatch` on a visible pair may change because of a hidden note, which tells the viewer
+  that such a note exists and roughly what it delivered (same tenant, same order and supplier only). Hosts that split
+  delivery notes among people who must not learn of each other's notes should keep the feature off.
+- **A decision is pair-wide but checked on one side.** It needs `review` on the document answered and only `view` on
+  the other one, so a delivery note reviewer may reject (note, invoice) and change the invoice's issues. The document
+  version is not raised, so two reviewers deciding the same pair at once are last-writer-wins without `DOCX_003`.
+- **Normalisation is lossy.** NFC, ASCII digits and full upper case (`ß` → `SS`, `ı` → `I`); punctuation and spacing
+  are ignored and letters are not transliterated otherwise, so two numbers that differ only in punctuation or case form
+  one group (limited by the supplier check). A number holding any `*` (a masked card number) gets no key.
+- **Match issues do not block auto-approval** (see Auto-approval).
 
 ### Exports
 
@@ -308,7 +341,8 @@ with `=`, `+`, `-`, `@`, tab or carriage return get a leading `'`. Exports are a
 Card numbers are masked (Q-DX2-11; the patterns deliberately left as they are are listed in
 [PRIVACY.md](PRIVACY.md#what-is-stored)): every Luhn-valid run of 13 to 19 digits keeps its last four
 digits in every document type before the payload, the query rows, exports, logs and the text chained to the next engine
-see it; corrections are masked the same way and rows of 0.1 are masked when read. The uploaded file itself is kept as
+see it; corrections are masked the same way and rows of 0.1 are masked when read (and rewritten masked by
+`nowo:document-extract:mask-cards`, 0.2.1). The uploaded file itself is kept as
 uploaded until the source purge. The utility bill supply address is left out of CSV exports unless
 `export.include_address` is on (Q-DX2-12).
 

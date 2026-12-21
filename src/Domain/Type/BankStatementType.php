@@ -225,6 +225,14 @@ final class BankStatementType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function autoApprovalFields(): array
+    {
+        return ['account.iban', 'currency', 'opening_balance', 'closing_balance', 'movements.*.date', 'movements.*.amount'];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): BankStatement
     {
         return BankStatement::fromArray($payload);

@@ -294,8 +294,11 @@ final class BundleWiringTest extends KernelTestCase
 
         $auto = $this->service(AutoApproval::class, AutoApproval::class);
         $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '10.00'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95);
+        self::assertSame('material_missing', $auto->refusal($doc), 'the material fields of a bank statement are empty');
+        $full = ['account' => ['iban' => 'ES9121000418450200051332'], 'currency' => 'EUR', 'opening_balance' => '0.00', 'closing_balance' => '10.00', 'total' => '10.00'];
+        $doc  = Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: $full, fieldConfidence: ['account.iban' => 0.95, 'currency' => 0.95, 'opening_balance' => 0.95, 'closing_balance' => 0.95, 'total' => 0.95], engine: 'norma43', confidence: 0.95);
         self::assertNull($auto->refusal($doc));
-        self::assertSame('amount', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '5000.01'], fieldConfidence: ['total' => 0.95], engine: 'norma43', confidence: 0.95)));
+        self::assertSame('amount', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', payload: ['total' => '5000.01'] + $full, fieldConfidence: $doc->fieldConfidence, engine: 'norma43', confidence: 0.95)));
         self::assertSame('tenant', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'other', documentType: 'bank_statement', engine: 'norma43', confidence: 0.95)));
         self::assertSame('engine', $auto->refusal(Extractions::make(1, status: ExtractionStatus::PendingReview, tenant: 'default', documentType: 'bank_statement', engine: 'tesseract', confidence: 0.95)));
         self::assertTrue($this->service(TenantPolicyInterface::class, TenantPolicyInterface::class)->autoApproval(new TenantId('default'), 'bank_statement'));
@@ -304,9 +307,12 @@ final class BundleWiringTest extends KernelTestCase
     #[Test]
     public function aNonParserAutoApprovalEngineIsWarnedAboutInTheCompilerLog(): void
     {
-        $warned = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement'], 'engines' => ['norma43', 'tesseract']]])->getParameter('test.compiler_log');
+        $warned = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement', 'expense_note'], 'engines' => ['norma43', 'tesseract']]])->getParameter('test.compiler_log');
         self::assertIsString($warned);
         self::assertStringContainsString('AutoApprovalEnginesPass: [WARNING] nowo_document_extract_kit.auto_approval.engines lists engines that are not bank-file parsers (tesseract)', $warned);
+        $builtIn = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement'], 'engines' => ['norma43', 'tesseract']]])->getParameter('test.compiler_log');
+        self::assertIsString($builtIn);
+        self::assertStringNotContainsString('AutoApprovalEnginesPass', $builtIn, 'built-in types gate their material fields');
         $quiet = $this->boot(['auto_approval' => ['enabled' => true, 'document_types' => ['bank_statement']]])->getParameter('test.compiler_log');
         self::assertIsString($quiet);
         self::assertStringNotContainsString('AutoApprovalEnginesPass', $quiet, 'the default parsers');

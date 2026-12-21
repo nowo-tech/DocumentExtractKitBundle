@@ -50,6 +50,9 @@ final readonly class AuditEntry
     /** An automatic approval reopened (allowed, or denied + reason `not_reopenable`). */
     public const REOPEN = 'reopen';
 
+    /** A three-way match proposal confirmed or rejected (0.2.1; context: related id and decision). */
+    public const MATCH = 'match';
+
     /** Allowed / done. */
     public const OUTCOME_ALLOWED = 'allowed';
 

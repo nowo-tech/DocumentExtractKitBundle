@@ -124,7 +124,8 @@ before running it: on MySQL / MariaDB the identifier columns must carry the bina
 `doctrine.table_prefix` (default `nowo_`, `^[a-z][a-z0-9_]{0,15}$` or empty) is applied to the mapping (tables and
 index names) **and** to every DBAL statement of the bundle, so both always agree. With the default prefix the tables
 are `nowo_document_extraction`, `nowo_document_extraction_subject`, `nowo_document_extraction_party_key`,
-`nowo_document_extraction_line`, `nowo_document_extraction_movement` and `nowo_document_extract_usage`. Changing the
+`nowo_document_extraction_line`, `nowo_document_extraction_movement`, `nowo_document_extraction_order_key`,
+`nowo_document_extraction_match` (0.2.1) and `nowo_document_extract_usage`. Changing the
 prefix of an installed application means renaming the tables in a migration.
 
 ### Tables and columns
@@ -150,6 +151,11 @@ prefix of an installed application means renaming the tables in a migration.
 `tenant`), `<prefix>document_extraction_line` and `<prefix>document_extraction_movement` (query copies of invoice /
 receipt lines and statement movements, decimal(19,4); not written when a payload cipher is configured) and
 `<prefix>document_extract_usage` (`tenant`, `usage_day`, `calls`, `pages`: the default budget guard's counters).
+From 0.2.1, `<prefix>document_extraction_order_key` (`extraction_id` PK, `tenant`, `document_type`, `order_key`
+HMAC-SHA256 under `three_way_match.key_secret`; lookup index on `tenant, order_key`) and `<prefix>document_extraction_match` (`extraction_id`, `related_id`
+composite PK with the lower id first, `tenant`, `extraction_type`, `related_type`, `decision`, `result` JSON of issue
+codes and line positions, `decided_at`, `created_at`, `updated_at`; indexes on `tenant, extraction_id` and
+`tenant, related_id`) hold the three-way match; every string column is exact (binary collation on MySQL / MariaDB).
 
 ## Optional packages
 

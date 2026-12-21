@@ -20,7 +20,9 @@ use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtraction;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionLine;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionMatch;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionMovement;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionOrderKey;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionPartyKey;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractionSubject;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Doctrine\Entity\DocumentExtractUsage;
@@ -41,6 +43,8 @@ use function str_repeat;
 #[CoversClass(SchemaMetadataListener::class)]
 #[CoversClass(DocumentExtraction::class)]
 #[CoversClass(DocumentExtractionLine::class)]
+#[CoversClass(DocumentExtractionMatch::class)]
+#[CoversClass(DocumentExtractionOrderKey::class)]
 #[CoversClass(DocumentExtractionMovement::class)]
 #[CoversClass(DocumentExtractionPartyKey::class)]
 #[CoversClass(DocumentExtractionSubject::class)]
@@ -50,10 +54,10 @@ final class SchemaTest extends DatabaseTestCase
     #[Test]
     public function theAttributeMappingDescribesThePrefixedTables(): void
     {
-        self::assertSame(['document_extract_usage', 'document_extraction', 'document_extraction_line', 'document_extraction_movement', 'document_extraction_party_key', 'document_extraction_subject'], array_keys($this->describe($this->schema(''))));
+        self::assertSame(['document_extract_usage', 'document_extraction', 'document_extraction_line', 'document_extraction_match', 'document_extraction_movement', 'document_extraction_order_key', 'document_extraction_party_key', 'document_extraction_subject'], array_keys($this->describe($this->schema(''))));
         self::assertSame('acme_document_extraction', array_keys($this->describe($this->schema('acme_')))[1]);
         $tables = $this->describe($this->schema('nowo_'));
-        self::assertSame(['nowo_document_extract_usage', 'nowo_document_extraction', 'nowo_document_extraction_line', 'nowo_document_extraction_movement', 'nowo_document_extraction_party_key', 'nowo_document_extraction_subject'], array_keys($tables));
+        self::assertSame(['nowo_document_extract_usage', 'nowo_document_extraction', 'nowo_document_extraction_line', 'nowo_document_extraction_match', 'nowo_document_extraction_movement', 'nowo_document_extraction_order_key', 'nowo_document_extraction_party_key', 'nowo_document_extraction_subject'], array_keys($tables));
         self::assertContains('unique nowo_document_extraction_retry_key(tenant,uploaded_by,idempotency_key)', $tables['nowo_document_extraction']);
         self::assertContains('index nowo_document_extraction_list(tenant,status,created_at)', $tables['nowo_document_extraction']);
     }
@@ -97,6 +101,8 @@ final class SchemaTest extends DatabaseTestCase
         self::assertSame($at, (new DocumentExtractionMovement('id', 1, 't', $at, null, null, null, null, null))->bookingDate);
         self::assertSame('k', (new DocumentExtractionPartyKey('id', 'k', 'k1', 't'))->partyKey);
         self::assertSame('7', (new DocumentExtractionSubject('id', 'customer', '7', 't'))->subjectId);
+        self::assertSame('rel', (new DocumentExtractionMatch('id', 'rel', 't', 'invoice', 'purchase_order', 'proposed', '{}', null, $at, $at))->relatedId);
+        self::assertSame('k', (new DocumentExtractionOrderKey('id', 't', 'invoice', 'k'))->orderKey);
         self::assertSame(3, (new DocumentExtractUsage('t', $at, 3, 4))->calls);
     }
 

@@ -21,6 +21,7 @@ use Nowo\DocumentExtractKitBundle\Application\PartyMatcher;
 use Nowo\DocumentExtractKitBundle\Application\PersonalData;
 use Nowo\DocumentExtractKitBundle\Application\ReviewService;
 use Nowo\DocumentExtractKitBundle\Application\Settings;
+use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicClientFactory;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicExtractor;
 use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
@@ -53,18 +54,23 @@ use Nowo\DocumentExtractKitBundle\Domain\Port\SourceFileStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantPolicyInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\TenantResolverInterface;
+use Nowo\DocumentExtractKitBundle\Domain\Port\ThreeWayMatchStoreInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Port\WriteRunnerInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\BankStatementType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\CardStatementType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\DeliveryNoteType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\InvoiceType;
+use Nowo\DocumentExtractKitBundle\Domain\Type\PurchaseOrderType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\ReceiptType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\TransferReceiptType;
 use Nowo\DocumentExtractKitBundle\Domain\Type\UtilityBillType;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Config\ConfiguredConfigProvider;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ConnectionOnlyRegistry;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalBudgetGuard;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalCardMasker;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalExtractionStore;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalThreeWayMatchStore;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\DbalWriteRunner;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\ExtractionRowMapper;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Dbal\TableNames;
@@ -97,6 +103,7 @@ use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\EnginesCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ExportCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\IntakeCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaintenanceCommand;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\MaskCardsCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\PersonalDataCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\ProcessCommand;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\Command\SettingsCommand;
@@ -195,6 +202,7 @@ use function sys_get_temp_dir;
  *     engines: Engines,
  *     remote: array{enabled: bool|string, tenants: list<string>, tenant_policy: string|null, budget_guard: string|null, daily_calls: int|string, daily_pages: int|string, max_pages: int},
  *     auto_approval: array{enabled: bool|string, tenants: list<string>, document_types: list<string>, engines: list<string>, min_confidence: float, max_total: string|null, actor: string, reopen_hours: int},
+ *     three_way_match: array{enabled: bool, price_tolerance: string, quantity_tolerance: string, max_group: int, max_lines: int, key_secret: string|null},
  *     security: array{access_roles: list<string>, review_roles: list<string>, access_checker: string|null, allow_unauthenticated: bool},
  *     ui: array{enabled: bool, path_prefix: string, layout: string|null, per_page: int, breadcrumbs: bool},
  *     api: array{enabled: bool, path_prefix: string, require_authorization_header: bool, allowed_auth_schemes: list<string>, rate_limiter: string|null, per_page: int},
@@ -264,7 +272,7 @@ final class ServiceDefinitions
         self::settings($container, $config);
         self::audit($container, $config['audit'], $logger);
 
-        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class, CardStatementType::class] as $type) {
+        foreach ([InvoiceType::class, ReceiptType::class, BankStatementType::class, CardStatementType::class, PurchaseOrderType::class, DeliveryNoteType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag(self::TYPE_TAG));
         }
         $container->setDefinition(TransferReceiptType::class, (new Definition(TransferReceiptType::class, [$clock]))->addTag(self::TYPE_TAG));
@@ -315,7 +323,23 @@ final class ServiceDefinitions
             $auto['actor'],
             $auto['reopen_hours'],
             $logger,
+            new Reference(DocumentTypeRegistry::class),
         ]))->addTag('monolog.logger', ['channel' => 'document_extract']));
+        $match = $config['three_way_match'];
+        $container->setDefinition(ThreeWayMatcher::class, (new Definition(ThreeWayMatcher::class, [
+            new Reference(ExtractionStoreInterface::class),
+            new Reference(ThreeWayMatchStoreInterface::class),
+            new Reference(WriteRunnerInterface::class),
+            $audit,
+            $clock,
+            $match['enabled'],
+            $match['price_tolerance'],
+            $match['quantity_tolerance'],
+            $match['max_group'],
+            $logger,
+            $match['enabled'] ? $match['key_secret'] : null,
+            $match['max_lines'],
+        ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ExtractionPipeline::class, (new Definition(ExtractionPipeline::class, [
             new Reference(ExtractionStoreInterface::class),
             new Reference(SourceFileStoreInterface::class),
@@ -337,6 +361,7 @@ final class ServiceDefinitions
             new Reference(AutoApproval::class),
             $config['engines']['heic']['enabled'] ? new Reference(ImageConverterInterface::class) : null,
             $config['engines']['tesseract']['max_megapixels'],
+            new Reference(ThreeWayMatcher::class),
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(ReviewService::class, (new Definition(ReviewService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -349,6 +374,7 @@ final class ServiceDefinitions
             $events,
             $audit,
             $clock,
+            new Reference(ThreeWayMatcher::class),
         ]))->setPublic(true));
         $container->setDefinition(ExportService::class, (new Definition(ExportService::class, [
             new Reference(ExtractionStoreInterface::class),
@@ -410,6 +436,8 @@ final class ServiceDefinitions
         $container->setDefinition(PartyKeys::class, new Definition(PartyKeys::class, [$keys['enabled'] ? $keys['secret'] : null, $keys['key_id'], $keys['enabled'] ? $keys['previous'] : []]));
         $container->setDefinition(DbalExtractionStore::class, new Definition(DbalExtractionStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(ExtractionRowMapper::class), new Reference(PartyKeys::class)]));
         $container->setAlias(ExtractionStoreInterface::class, DbalExtractionStore::class)->setPublic(true);
+        $container->setDefinition(DbalThreeWayMatchStore::class, new Definition(DbalThreeWayMatchStore::class, [new Reference($p . 'connection'), new Reference(TableNames::class)]));
+        $container->setAlias(ThreeWayMatchStoreInterface::class, DbalThreeWayMatchStore::class);
         $container->setDefinition($p . 'write_unit', (new Definition(WriteUnit::class, [
             new Definition(ConnectionOnlyRegistry::class, [new Reference($p . 'connection')]),
             new Definition(WriteUnitPolicy::class, [$doctrine['max_replays']]),
@@ -424,6 +452,7 @@ final class ServiceDefinitions
             (new Definition(DoctrineTransactionRunner::class))->setFactory([DoctrineTransactionRunner::class, 'forConnection'])->setArguments([new Reference($p . 'connection'), 1, $logger]),
         ]));
         $container->setAlias(WriteRunnerInterface::class, DbalWriteRunner::class);
+        $container->setDefinition(DbalCardMasker::class, (new Definition(DbalCardMasker::class, [new Reference($p . 'connection'), new Reference(TableNames::class), new Reference(ExtractionRowMapper::class), new Reference(WriteRunnerInterface::class), $logger]))->addTag('monolog.logger', ['channel' => 'document_extract']));
         $container->setDefinition(SchemaMetadataListener::class, (new Definition(SchemaMetadataListener::class, [$doctrine['table_prefix']]))
             ->addTag('doctrine.event_listener', ['event' => 'loadClassMetadata']));
     }
@@ -704,6 +733,7 @@ final class ServiceDefinitions
             SettingsCommand::class     => [new Reference(Settings::class), $tenant],
             ExportCommand::class       => [new Reference(ExportService::class), $tenant],
             PersonalDataCommand::class => [new Reference(PersonalData::class), $tenant],
+            MaskCardsCommand::class    => [new Reference(DbalCardMasker::class)],
         ];
         foreach ($commands as $class => $arguments) {
             $container->setDefinition($class, (new Definition($class, $arguments))->addTag('console.command'));
@@ -752,6 +782,7 @@ final class ServiceDefinitions
             new Reference(RemoteDialogResponder::class),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference('clock'),
+            new Reference(ThreeWayMatcher::class),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
         foreach ([UploadType::class, ReviewType::class, RowType::class, DecisionType::class] as $type) {
             $container->setDefinition($type, (new Definition($type))->addTag('form.type'));
@@ -790,6 +821,7 @@ final class ServiceDefinitions
             $clock,
             new Reference(ApiOptions::class),
             $api['rate_limiter'] === null ? null : new Reference($api['rate_limiter']),
+            new Reference(ThreeWayMatcher::class),
         ]))->setPublic(true)->addTag('controller.service_arguments'));
     }
 

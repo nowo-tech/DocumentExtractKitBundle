@@ -67,6 +67,23 @@ final class PanMasker
      */
     private const DASHES = '/(?<=\p{Nd})[\p{Pd}\x{2212}](?=\p{Nd})/u';
 
+    /**
+     * The non-ASCII runs of decimal digits (`\p{Nd}`) up to Unicode 15: first code point => length (ten, fifty for the
+     * mathematical digits U+1D7CE..U+1D7FF; ZNT-v-I3). A digit outside them (a script added later) is valued by walking
+     * back to the start of its run.
+     */
+    private const DIGIT_RUNS = [
+        0x660   => 10, 0x6F0 => 10, 0x7C0 => 10, 0x966 => 10, 0x9E6 => 10, 0xA66 => 10, 0xAE6 => 10, 0xB66 => 10,
+        0xBE6   => 10, 0xC66 => 10, 0xCE6 => 10, 0xD66 => 10, 0xDE6 => 10, 0xE50 => 10, 0xED0 => 10, 0xF20 => 10,
+        0x1040  => 10, 0x1090 => 10, 0x17E0 => 10, 0x1810 => 10, 0x1946 => 10, 0x19D0 => 10, 0x1A80 => 10,
+        0x1A90  => 10, 0x1B50 => 10, 0x1BB0 => 10, 0x1C40 => 10, 0x1C50 => 10, 0xA620 => 10, 0xA8D0 => 10,
+        0xA900  => 10, 0xA9D0 => 10, 0xA9F0 => 10, 0xAA50 => 10, 0xABF0 => 10, 0xFF10 => 10, 0x104A0 => 10,
+        0x10D30 => 10, 0x11066 => 10, 0x110F0 => 10, 0x11136 => 10, 0x111D0 => 10, 0x112F0 => 10, 0x11450 => 10,
+        0x114D0 => 10, 0x11650 => 10, 0x116C0 => 10, 0x11730 => 10, 0x118E0 => 10, 0x11950 => 10, 0x11C50 => 10,
+        0x11D50 => 10, 0x11DA0 => 10, 0x11F50 => 10, 0x16A60 => 10, 0x16AC0 => 10, 0x16B50 => 10, 0x1D7CE => 50,
+        0x1E140 => 10, 0x1E2F0 => 10, 0x1E4F0 => 10, 0x1E950 => 10, 0x1FBF0 => 10,
+    ];
+
     /** A decimal digit that is not ASCII. */
     private const WIDE_DIGIT = '/(?![0-9])\p{Nd}/u';
 
@@ -94,9 +111,9 @@ final class PanMasker
 
     /**
      * The text with Unicode decimal digits as ASCII digits and Unicode dashes as `-` (ASCII text, and text that is not
-     * valid UTF-8, unchanged).
+     * valid UTF-8, unchanged). Also used by the three-way match to fold purchase order numbers.
      */
-    private static function folded(string $text): string
+    public static function folded(string $text): string
     {
         if (preg_match('/[^\x00-\x7F]/', $text) !== 1) {
             return $text;
@@ -109,11 +126,19 @@ final class PanMasker
 
     /**
      * The value of a Unicode decimal digit. Every `\p{Nd}` range is made of whole runs of ten code points 0 to 9
-     * (Unicode stability policy), so the value is the distance to the start of its range, modulo 10.
+     * (Unicode stability policy), so the value is the distance to the start of its range, modulo 10: read from
+     * {@see self::DIGIT_RUNS}, or found by walking back one code point at a time for a digit outside the table.
+     *
+     * @param array<int, int> $runs first code point => length
      */
-    private static function digitValue(string $digit): int
+    private static function digitValue(string $digit, array $runs = self::DIGIT_RUNS): int
     {
-        $code  = mb_ord($digit, 'UTF-8');
+        $code = mb_ord($digit, 'UTF-8');
+        foreach ($runs as $first => $length) {
+            if ($code >= $first && $code < $first + $length) {
+                return ($code - $first) % 10;
+            }
+        }
         $start = $code;
         while (preg_match('/\A\p{Nd}\z/u', mb_chr($start - 1, 'UTF-8')) === 1) {
             --$start;

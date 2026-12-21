@@ -227,6 +227,14 @@ final class ReceiptType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function autoApprovalFields(): array
+    {
+        return ['date', 'currency', 'merchant.name', 'total'];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): Receipt
     {
         return Receipt::fromArray($payload);

@@ -9,6 +9,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use ReflectionClassConstant;
+use ReflectionMethod;
+
+use function mb_chr;
+use function sprintf;
 
 /**
  * Card numbers are masked (last four kept) in any text; IBANs, invoice numbers, references and amounts are not.
@@ -151,5 +156,21 @@ final class PanMaskerTest extends TestCase
         self::assertTrue(PanMasker::luhn('4111 1111 1111 1111'));
         self::assertTrue(PanMasker::luhn('60161331926813'));
         self::assertFalse(PanMasker::luhn('4111111111111112'));
+    }
+
+    #[Test]
+    public function everyNonAsciiDigitRunIsInTheTableOrFoundByWalkingBack(): void
+    {
+        $value = new ReflectionMethod(PanMasker::class, 'digitValue');
+        $runs  = new ReflectionClassConstant(PanMasker::class, 'DIGIT_RUNS');
+        foreach ((array) $runs->getValue() as $first => $length) {
+            self::assertIsInt($first);
+            self::assertIsInt($length);
+            self::assertSame(9, $value->invoke(null, mb_chr($first + 9, 'UTF-8')), sprintf('U+%X', $first));
+            self::assertSame(7, $value->invoke(null, mb_chr($first + $length - 3, 'UTF-8')));
+        }
+        self::assertSame(3, $value->invoke(null, "\u{0663}", []), 'Arabic-Indic three, without the table');
+        self::assertSame(5, $value->invoke(null, "\u{1D7D3}", []), 'mathematical bold five, without the table');
+        self::assertSame('************1111', PanMasker::text("\u{0664}\u{0661}\u{0661}\u{0661}111111111111"), 'wide digits read through the table');
     }
 }

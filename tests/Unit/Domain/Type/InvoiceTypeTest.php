@@ -88,6 +88,11 @@ final class InvoiceTypeTest extends TestCase
         self::assertSame('21.00', $f['tax_total']);
         self::assertSame('15.00', $f['withholding']);
         self::assertSame('106.00', $f['total']);
+        self::assertNull($f['order_number']);
+        self::assertSame('PO-77', $this->type->findFields("Factura\nSu pedido: PO-77")['order_number']);
+        self::assertSame('4500012345', $this->type->findFields("Invoice\nP.O. # 4500012345")['order_number']);
+        self::assertSame('A-1', $this->type->findFields('Nº pedido A-1')['order_number']);
+        self::assertNull($this->type->findFields('Por favor, pague antes del día 5')['order_number']);
     }
 
     public function testFindFieldsCreditNoteAndSameDates(): void

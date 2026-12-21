@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\DocumentExtractKitBundle\Domain\Model\ActorId;
 use Nowo\DocumentExtractKitBundle\Domain\Model\Extraction;
 use Nowo\DocumentExtractKitBundle\Domain\Model\SubjectRef;
+use Nowo\DocumentExtractKitBundle\Domain\Model\ThreeWayMatch;
 use Nowo\DocumentExtractKitBundle\Domain\Port\SubjectAccessInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Type\DocumentTypeInterface;
 use Nowo\DocumentExtractKitBundle\Domain\Validation\Issue;
@@ -109,6 +110,32 @@ final readonly class ApiDocumentPresenter
             'data'             => $extraction->payload === [] ? new stdClass() : $extraction->payload,
             'field_confidence' => $extraction->fieldConfidence === [] ? new stdClass() : $extraction->fieldConfidence,
         ];
+    }
+
+    /**
+     * The three-way match proposals of an extraction (0.2.1), from its point of view: the other document's id and
+     * type, the decision and the issue codes with line positions (0-based; `line` of this document, `related_line`
+     * of the other). The caller passes only proposals whose other document the viewer may see. The reviewer's id is
+     * never shown.
+     *
+     * @param list<array{match: ThreeWayMatch, related: Extraction}> $matches
+     *
+     * @return array{id: string, version: int, matches: list<array{related_id: string, related_type: string, decision: string, decided_at: string|null, issues: list<array{code: string, line: int|null, related_line: int|null}>}>}
+     */
+    public function matches(Extraction $extraction, array $matches): array
+    {
+        $out = [];
+        foreach ($matches as ['match' => $match, 'related' => $related]) {
+            $out[] = [
+                'related_id'   => $related->id->value,
+                'related_type' => $related->documentType,
+                'decision'     => $match->decision->value,
+                'decided_at'   => $match->decidedAt instanceof DateTimeImmutable ? self::date($match->decidedAt) : null,
+                'issues'       => $match->issuesFor($extraction->id),
+            ];
+        }
+
+        return ['id' => $extraction->id->value, 'version' => $extraction->version, 'matches' => $out];
     }
 
     /**

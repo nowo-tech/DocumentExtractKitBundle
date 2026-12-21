@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Comprovativo de transferência"
     card_statement: "Extrato do cartão"
     utility_bill: "Fatura de fornecimento"
+    purchase_order: "Nota de encomenda"
+    delivery_note: "Guia de remessa"
   role:
     issuer: Emitente
     recipient: Destinatário
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titular do cartão"
     supplier: "Fornecedor"
     customer: "Cliente"
+    buyer: "Comprador"
   reason:
     tax_id_exact: mesmo NIF
     iban_exact: mesmo IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'Não foi possível ler a imagem.'
     converter_failed: 'A conversão da imagem falhou.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "A data de entrega é anterior à data da encomenda."
+    NEGATIVE_QUANTITY: "Uma quantidade é negativa."
     FIELD_MISSING: Falta um campo obrigatório.
     TAX_ID_INVALID: O NIF não é válido.
     TAX_ID_UNVERIFIED: Não foi possível verificar o NIF.
@@ -79,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Os saldos acumulados dos movimentos não são contínuos.
     PERIOD_INVALID: O período termina antes de começar.
     MOVEMENT_OUT_OF_PERIOD: Um movimento está fora do período do extrato.
+    NO_LINES: "O documento não tem linhas."
     NO_MOVEMENTS: O extrato não tem movimentos.
     ACCOUNTS_IGNORED: 'O ficheiro contém outras contas que não foram lidas (a divisão está desativada).'
     AMOUNT_NOT_POSITIVE: "O montante deve ser superior a zero."
@@ -111,6 +117,7 @@ document_extract:
       withholding: Retenção
       total: Total
       corrected_number: Número da fatura retificada
+      order_number: "Número da encomenda"
       lines:
         '*':
           description: Descrição da linha
@@ -239,6 +246,55 @@ document_extract:
           rate: "Taxa de imposto"
           base: "Base do imposto"
           amount: "Valor do imposto"
+    purchase_order:
+      number: "Número"
+      issue_date: "Data da encomenda"
+      delivery_date: "Data de entrega"
+      currency: "Moeda"
+      buyer:
+        name: "Nome do comprador"
+        tax_id: "NIF do comprador"
+        iban: "IBAN do comprador"
+        email: "E-mail do comprador"
+        country: "País do comprador"
+      supplier:
+        name: "Nome do fornecedor"
+        tax_id: "NIF do fornecedor"
+        iban: "IBAN do fornecedor"
+        email: "E-mail do fornecedor"
+        country: "País do fornecedor"
+      subtotal: "Subtotal"
+      tax_total: "Total de impostos"
+      total: "Total"
+      lines:
+        '*':
+          code: "Código do artigo da linha"
+          description: "Descrição da linha"
+          quantity: "Quantidade da linha"
+          unit_price: "Preço unitário da linha"
+          amount: "Montante da linha"
+    delivery_note:
+      number: "Número"
+      order_number: "Número da encomenda"
+      delivery_date: "Data de entrega"
+      supplier:
+        name: "Nome do fornecedor"
+        tax_id: "NIF do fornecedor"
+        iban: "IBAN do fornecedor"
+        email: "E-mail do fornecedor"
+        country: "País do fornecedor"
+      customer:
+        name: "Nome do cliente"
+        tax_id: "NIF do cliente"
+        iban: "IBAN do cliente"
+        email: "E-mail do cliente"
+        country: "País do cliente"
+      lines:
+        '*':
+          code: "Código do artigo da linha"
+          description: "Descrição da linha"
+          quantity: "Quantidade da linha"
+          unit: "Unidade da linha"
   error:
     subject: O registo associado não é válido.
     DOCX_001: O carregamento foi recusado.
@@ -372,3 +428,21 @@ document_extract:
       partial: Outra alteração estava a ser guardada ao mesmo tempo; parte da alteração foi guardada. Recarregue e verifique.
       stale: O documento foi alterado desde que foi aberto.
       link_refused: Não foi possível associar ou desassociar o registo.
+  match:
+    title: "Documentos relacionados"
+    intro: "Documentos da mesma encomenda e fornecedor. É apenas uma sugestão: confirme-a ou rejeite-a; nada é aprovado."
+    clean: "As linhas coincidem."
+    confirm: "Confirmar"
+    reject: "Rejeitar"
+    line: "linha %line%"
+    related_line: "linha %line% do outro documento"
+    decision:
+      proposed: "Sugerido"
+      confirmed: "Confirmado"
+      rejected: "Rejeitado"
+    issue:
+      quantity_mismatch: "As quantidades não coincidem"
+      price_mismatch: "Os preços não coincidem"
+      not_delivered: "Não entregue"
+      not_ordered: "Não consta da encomenda"
+      too_many_lines: "Demasiadas linhas para comparar"

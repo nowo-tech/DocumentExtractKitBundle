@@ -14,7 +14,8 @@ use function is_array;
 
 /**
  * An invoice or a credit note (`kind` = `invoice` | `credit_note`; a credit note may carry negative amounts or
- * positive amounts with the kind saying they subtract). Canonical document of the `invoice` type.
+ * positive amounts with the kind saying they subtract). Canonical document of the `invoice` type. `orderNumber` is the
+ * purchase order the invoice refers to, when printed (0.2.1, three-way match).
  */
 final readonly class Invoice
 {
@@ -49,6 +50,7 @@ final readonly class Invoice
         public ?Decimal $withholding = null,
         public ?Decimal $total = null,
         public ?string $correctedNumber = null,
+        public ?string $orderNumber = null,
     ) {
         $this->lines = array_values($lines);
         $this->taxes = array_values($taxes);
@@ -87,6 +89,7 @@ final readonly class Invoice
             Coerce::decimal($data['withholding'] ?? null),
             Coerce::decimal($data['total'] ?? null),
             Coerce::text($data['corrected_number'] ?? null, 64),
+            Coerce::text($data['order_number'] ?? null, 64),
         );
     }
 
@@ -112,6 +115,7 @@ final readonly class Invoice
             'withholding'      => $this->withholding?->format(2),
             'total'            => $this->total?->format(2),
             'corrected_number' => $this->correctedNumber,
+            'order_number'     => $this->orderNumber,
         ];
     }
 }

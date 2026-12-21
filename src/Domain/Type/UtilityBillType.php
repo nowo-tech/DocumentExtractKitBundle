@@ -268,6 +268,14 @@ final class UtilityBillType extends AbstractDocumentType
     /**
      * {@inheritDoc}
      */
+    public function autoApprovalFields(): array
+    {
+        return ['supplier.name', 'supplier.tax_id', 'number', 'issue_date', 'currency', 'total'];
+    }
+
+    /**
+     * {@inheritDoc}
+     */
     public function hydrate(array $payload): UtilityBill
     {
         return UtilityBill::fromArray($payload);

@@ -32,7 +32,10 @@ final class RouteLoaderTest extends TestCase
     {
         $routes = (new DocumentExtractRouteLoader('/docs/', 'test'))->load('.', 'nowo_document_extract_kit');
 
-        self::assertCount(14, $routes);
+        self::assertCount(15, $routes);
+        $match = $routes->get('nowo_document_extract_kit_match');
+        self::assertSame(['/docs/{id}/matches/{related}/{decision}', ['POST']], [$match?->getPath(), $match?->getMethods()]);
+        self::assertSame(['id' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'related' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'decision' => 'confirm|reject'], $match?->getRequirements());
         self::assertSame(['/docs/{id}/reopen', ['POST']], [$routes->get('nowo_document_extract_kit_reopen')?->getPath(), $routes->get('nowo_document_extract_kit_reopen')?->getMethods()]);
         $index = $routes->get('nowo_document_extract_kit_index');
         self::assertSame('/docs', $index?->getPath());
@@ -71,7 +74,9 @@ final class RouteLoaderTest extends TestCase
         self::assertCount(0, $loader->load('.', 'nowo_document_extract_kit'), 'the pages stay off');
 
         $routes = $loader->load('.', 'nowo_document_extract_kit_api');
-        self::assertCount(10, $routes);
+        self::assertCount(12, $routes);
+        self::assertSame(['GET'], $routes->get('nowo_document_extract_kit_api_matches')?->getMethods());
+        self::assertSame('/api/document-extract/v1/documents/{id}/matches/{related}/{decision}', $routes->get('nowo_document_extract_kit_api_match')?->getPath());
         self::assertSame('/api/document-extract/v1/documents/{id}/reopen', $routes->get('nowo_document_extract_kit_api_reopen')?->getPath());
         $list = $routes->get('nowo_document_extract_kit_api_list');
         self::assertSame('/api/document-extract/v1/documents', $list?->getPath());

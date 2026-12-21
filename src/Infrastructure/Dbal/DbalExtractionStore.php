@@ -39,7 +39,8 @@ use function min;
 
 /**
  * The DBAL store: the extraction table plus its subject links, party keys and (unless the extracted data is
- * encrypted) line and movement rows, all rewritten with every version. Writes run inside the caller's write unit.
+ * encrypted) line and movement rows, all rewritten with every version. Erasing an extraction or purging its data also
+ * removes its three-way match rows (order key and proposals, 0.2.1). Writes run inside the caller's write unit.
  */
 final readonly class DbalExtractionStore implements ExtractionStoreInterface
 {
@@ -160,6 +161,7 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
             foreach ([$this->tables->partyKey(), $this->tables->line(), $this->tables->movement()] as $table) {
                 $this->connection->delete($table, ['extraction_id' => $next->id->value]);
             }
+            $this->deleteMatches($next->id);
         }
 
         return true;
@@ -349,7 +351,19 @@ final readonly class DbalExtractionStore implements ExtractionStoreInterface
     public function delete(DocumentId $id): void
     {
         $this->deleteChildren($id);
+        $this->deleteMatches($id);
         $this->connection->delete($this->tables->extraction(), ['id' => $id->value]);
+    }
+
+    /**
+     * Deletes the three-way match rows of an extraction (its order key and every proposal it is part of; 0.2.1), when
+     * it is erased or its data is purged.
+     */
+    private function deleteMatches(DocumentId $id): void
+    {
+        $this->connection->delete($this->tables->orderKey(), ['extraction_id' => $id->value]);
+        $this->connection->delete($this->tables->match(), ['extraction_id' => $id->value]);
+        $this->connection->delete($this->tables->match(), ['related_id' => $id->value]);
     }
 
     /**

@@ -23,6 +23,8 @@ document_extract:
     transfer_receipt: "Justificant de transferència"
     card_statement: "Extracte de targeta"
     utility_bill: "Factura de subministrament"
+    purchase_order: "Comanda de compra"
+    delivery_note: "Albarà"
   role:
     issuer: Emissor
     recipient: Destinatari
@@ -33,6 +35,7 @@ document_extract:
     holder: "Titular de la targeta"
     supplier: "Proveïdor"
     customer: "Client"
+    buyer: "Comprador"
   reason:
     tax_id_exact: mateix NIF
     iban_exact: mateix IBAN
@@ -60,6 +63,8 @@ document_extract:
     image_unreadable: 'No s''ha pogut llegir la imatge.'
     converter_failed: 'La conversió de la imatge ha fallat.'
   issue:
+    DELIVERY_BEFORE_ISSUE: "La data de lliurament és anterior a la data de la comanda."
+    NEGATIVE_QUANTITY: "Una quantitat és negativa."
     FIELD_MISSING: Falta un camp obligatori.
     TAX_ID_INVALID: El NIF no és vàlid.
     TAX_ID_UNVERIFIED: No s'ha pogut verificar el NIF.
@@ -79,6 +84,7 @@ document_extract:
     BALANCE_CONTINUITY: Els saldos acumulats dels moviments no són continus.
     PERIOD_INVALID: El període acaba abans de començar.
     MOVEMENT_OUT_OF_PERIOD: Un moviment queda fora del període de l'extracte.
+    NO_LINES: "El document no té línies."
     NO_MOVEMENTS: L'extracte no té moviments.
     ACCOUNTS_IGNORED: 'El fitxer conté altres comptes que no s''han llegit (la divisió està desactivada).'
     AMOUNT_NOT_POSITIVE: "L'import ha de ser més gran que zero."
@@ -111,6 +117,7 @@ document_extract:
       withholding: Retenció
       total: Total
       corrected_number: Número de la factura rectificada
+      order_number: "Número de comanda"
       lines:
         '*':
           description: Descripció de la línia
@@ -239,6 +246,55 @@ document_extract:
           rate: "Tipus impositiu"
           base: "Base de l'impost"
           amount: "Quota de l'impost"
+    purchase_order:
+      number: "Número"
+      issue_date: "Data de la comanda"
+      delivery_date: "Data de lliurament"
+      currency: "Moneda"
+      buyer:
+        name: "Nom del comprador"
+        tax_id: "NIF del comprador"
+        iban: "IBAN del comprador"
+        email: "Correu electrònic del comprador"
+        country: "País del comprador"
+      supplier:
+        name: "Nom del proveïdor"
+        tax_id: "NIF del proveïdor"
+        iban: "IBAN del proveïdor"
+        email: "Correu electrònic del proveïdor"
+        country: "País del proveïdor"
+      subtotal: "Subtotal"
+      tax_total: "Total d'impostos"
+      total: "Total"
+      lines:
+        '*':
+          code: "Codi de l'article de la línia"
+          description: "Descripció de la línia"
+          quantity: "Quantitat de la línia"
+          unit_price: "Preu unitari de la línia"
+          amount: "Import de la línia"
+    delivery_note:
+      number: "Número"
+      order_number: "Número de comanda"
+      delivery_date: "Data de lliurament"
+      supplier:
+        name: "Nom del proveïdor"
+        tax_id: "NIF del proveïdor"
+        iban: "IBAN del proveïdor"
+        email: "Correu electrònic del proveïdor"
+        country: "País del proveïdor"
+      customer:
+        name: "Nom del client"
+        tax_id: "NIF del client"
+        iban: "IBAN del client"
+        email: "Correu electrònic del client"
+        country: "País del client"
+      lines:
+        '*':
+          code: "Codi de l'article de la línia"
+          description: "Descripció de la línia"
+          quantity: "Quantitat de la línia"
+          unit: "Unitat de la línia"
   error:
     subject: El registre vinculat no és vàlid.
     DOCX_001: S'ha rebutjat la pujada.
@@ -372,3 +428,21 @@ document_extract:
       partial: S'estava desant un altre canvi alhora; s'ha desat una part del canvi. Cal recarregar i comprovar.
       stale: El document ha canviat des que es va obrir.
       link_refused: No s'ha pogut vincular o desvincular el registre.
+  match:
+    title: "Documents relacionats"
+    intro: "Documents de la mateixa comanda i proveïdor. És només un suggeriment: confirmeu-lo o rebutgeu-lo; no s'aprova res."
+    clean: "Les línies coincideixen."
+    confirm: "Confirmar"
+    reject: "Rebutjar"
+    line: "línia %line%"
+    related_line: "línia %line% de l'altre document"
+    decision:
+      proposed: "Suggerit"
+      confirmed: "Confirmat"
+      rejected: "Rebutjat"
+    issue:
+      quantity_mismatch: "Les quantitats no coincideixen"
+      price_mismatch: "Els preus no coincideixen"
+      not_delivered: "No lliurat"
+      not_ordered: "No consta a la comanda"
+      too_many_lines: "Massa línies per comparar"

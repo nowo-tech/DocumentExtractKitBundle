@@ -2,6 +2,11 @@
 
 ## Table of contents
 
+- [To 0.2.1](#to-021)
+  - [Database schema: three-way match](#database-schema-three-way-match)
+  - [Purchase orders, delivery notes and the three-way match (opt-in)](#purchase-orders-delivery-notes-and-the-three-way-match-opt-in)
+  - [Auto-approval: material fields](#auto-approval-material-fields)
+  - [Card numbers stored by 0.1](#card-numbers-stored-by-01)
 - [To 0.2.0](#to-020)
   - [Database schema: `request_fingerprint`](#database-schema-request_fingerprint)
   - [REST API (opt-in)](#rest-api-opt-in)
@@ -20,6 +25,104 @@
   - [Scheduling and Messenger](#scheduling-and-messenger)
   - [Enabling remote engines safely](#enabling-remote-engines-safely)
   - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.2.1
+
+### Database schema: three-way match
+
+Two new tables (S8): the order key of each invoice, purchase order and delivery note, and the proposals linking them.
+The bundle deletes their rows when a document is erased or its data is purged, so **the migration is mandatory and
+must run before 0.2.1 is deployed, even if you leave the three-way match off**: without the tables every erasure
+(GDPR) and every data purge fails. Generate the migration with `doctrine:migrations:diff`, or write it
+by hand (default prefix `nowo_`; MySQL / MariaDB shown):
+
+```php
+public function up(Schema $schema): void
+{
+    $this->addSql('CREATE TABLE nowo_document_extraction_order_key (extraction_id VARCHAR(36) NOT NULL, tenant VARCHAR(128) NOT NULL, document_type VARCHAR(32) NOT NULL, order_key VARCHAR(64) NOT NULL, INDEX nowo_document_extraction_order_lookup (tenant, order_key), PRIMARY KEY (extraction_id))');
+    $this->addSql('CREATE TABLE nowo_document_extraction_match (extraction_id VARCHAR(36) NOT NULL, related_id VARCHAR(36) NOT NULL, tenant VARCHAR(128) NOT NULL, extraction_type VARCHAR(32) NOT NULL, related_type VARCHAR(32) NOT NULL, decision VARCHAR(16) NOT NULL, result LONGTEXT NOT NULL, decided_at DATETIME DEFAULT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL, INDEX nowo_document_extraction_match_tenant (tenant, extraction_id), INDEX nowo_document_extraction_match_related (tenant, related_id), PRIMARY KEY (extraction_id, related_id))');
+}
+
+public function down(Schema $schema): void
+{
+    $this->addSql('DROP TABLE nowo_document_extraction_match');
+    $this->addSql('DROP TABLE nowo_document_extraction_order_key');
+}
+```
+
+- **MySQL and MariaDB.** Every `VARCHAR` column of both tables is an exact column: add
+  `CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin` (MySQL) or `COLLATE utf8mb4_nopad_bin` (MariaDB) to each of them,
+  as for the other identifiers (INSTALLATION, "Supported databases"), or `doctrine:migrations:diff` shows drift
+  afterwards. The entity maps `string(36)` for the ids: `VARCHAR(36)`, not `CHAR(36)`.
+- **PostgreSQL.** `result TEXT`, the dates `TIMESTAMP(0) WITHOUT TIME ZONE`, and the indexes as separate statements:
+  `CREATE INDEX nowo_document_extraction_order_lookup ON nowo_document_extraction_order_key (tenant, order_key)`,
+  `CREATE INDEX nowo_document_extraction_match_tenant ON nowo_document_extraction_match (tenant, extraction_id)`,
+  `CREATE INDEX nowo_document_extraction_match_related ON nowo_document_extraction_match (tenant, related_id)`.
+- **SQLite.** `result CLOB`, `DATETIME` dates, separate `CREATE INDEX` statements as on PostgreSQL.
+
+### Purchase orders, delivery notes and the three-way match (opt-in)
+
+- Two new built-in types: `purchase_order` and `delivery_note`. A host type registered with one of these names now
+  clashes with the built-in one: rename it before upgrading.
+- **Invoices gain `order_number`** (the purchase order the invoice answers; schema version stays 1, the field is
+  additive). The invoice CSV `header` table gains an `order_number` column **at the end**: a consumer that reads
+  columns by position keeps working, one that rejects unknown columns must accept it. Stored invoices read it as
+  `null`.
+- **The three-way match is off** unless `three_way_match.enabled` is true. When on, each invoice, purchase order and
+  delivery note pending review or approved gets an order key, and documents of the same tenant, order number and
+  supplier are proposed to each other with their line issues (codes and line positions only). A reviewer confirms or
+  rejects each proposal on the review page or through `POST /documents/{id}/matches/{related}/{decision}`: nothing is
+  approved, changed or linked to host records. Only documents written after it is turned on are matched; documents
+  already pending or approved join their group the next time they are written (a correction, a decision).
+- **Turning it on needs `three_way_match.key_secret`**: an env-only secret of at least 32 bytes
+  (`%env(DOCUMENT_EXTRACT_ORDER_KEY_SECRET)%`); the container build fails without it. The stored order keys are an
+  HMAC under it, so a database reader cannot recover purchase order numbers by guessing. Changing the secret splits
+  existing groups until their documents are written again.
+- **Bounds.** `three_way_match.max_group` now accepts 2..50 (default 20); the new `three_way_match.max_lines`
+  (1..500, default 200) is the most lines of a document compared line by line: a pair with a longer document gets the
+  single issue `too_many_lines`, and such a delivery note counts as nothing delivered.
+- **What a proposal means.** Its issues sum the deliveries of the whole group, including delivery notes the viewer may
+  not open; a decision applies to the pair, needs `review` on the document answered and `view` on the other one, and
+  does not raise the version (two reviewers deciding the same pair: the later one wins). Match issues do not stop an
+  automatic approval: keep invoices out of `auto_approval.document_types` if a `price_mismatch` must stop one. See
+  SECURITY "Three-way match" and CONCURRENCY.
+- **Host extraction stores** (a custom `ExtractionStoreInterface`) need nothing new; the proposals live in the new
+  `ThreeWayMatchStoreInterface` (DBAL by default). A host that erases rows itself must also delete the rows of these
+  two tables.
+
+### Auto-approval: material fields
+
+Owner decision B (0.2.1): each built-in type names its material fields (amounts, dates, IBAN, counterparty;
+`AbstractDocumentType::autoApprovalFields()`), and an empty material field counts as 0 in the read confidence the
+auto-approval compares with `auto_approval.min_confidence`. On top of that, a document with any material field empty
+is never approved automatically, whatever its read confidence (refusal `material_missing`): every scalar material
+field must hold a value and every row of a list each material field of its rows (a list with no rows is left to the
+type's validation). Bank files that carry their account, currency and balances, the default case, are not affected.
+A host that reads `AutoApproval::refusal()` reasons gets the new code `material_missing`.
+
+- **Host types** name none by default (`[]`, as in 0.2.0): override `autoApprovalFields()` to opt in.
+- **The build warning** for engines that are not bank-file parsers in `auto_approval.engines` is now logged only when
+  `auto_approval.document_types` lists a host type: the built-in types are covered by their material fields, a host
+  type cannot be inspected when the container is built.
+
+### Card numbers stored by 0.1
+
+Rows written by 0.1 keep full card numbers in the stored JSON and in the line / movement query rows (0.2.0 masks
+them on read). Rewrite them once with the new command, which is safe while the application runs:
+
+```bash
+php bin/console nowo:document-extract:mask-cards --dry-run   # count only
+php bin/console nowo:document-extract:mask-cards             # batches of 200; -v prints the last id of each batch
+php bin/console nowo:document-extract:mask-cards --after=<id> --max-batches=50   # resume, bounded
+```
+
+Each row is rewritten only if it is still at the version read, and its version is not raised (readers already saw
+it masked). A row changed meanwhile is skipped: the application wrote it masked. A second run changes nothing. With a
+payload cipher the payload is encrypted again with the same cipher; rows whose data cannot be read are counted and
+left alone. The line and movement texts are rebuilt from the masked payload (cut at 500 / 64 characters as the store
+writes them), so a card number that 0.1 cut at that limit, whose remaining digits no longer pass the Luhn check, is
+masked too. A batch holds up to `--batch` full payloads in memory (statements of thousands of movements are large):
+keep the default 200, or lower it for such files. Back up the extraction tables first, as for any data rewrite.
 
 ## To 0.2.0
 
@@ -154,8 +257,8 @@ extractions of the same tenant, uploader and source file. Check:
 - **Card numbers are masked** in every document type (Q-DX2-11): a Luhn-valid run of 13 to 19 digits keeps its last
   four digits only, in stored data, query rows, exports, logs and corrections. Rows written by 0.1 are masked when
   read; no data migration is needed, but the stored JSON and the line / movement query rows of old rows keep the
-  digits until the row is next written (masked on read, not rewritten; a rewrite command is planned for 0.2.1, see
-  ROADMAP). A host that needs full card numbers must not read them from this bundle. Unicode digits (full-width,
+  digits until the row is next written (masked on read, not rewritten; 0.2.1 adds the rewrite command
+  `nowo:document-extract:mask-cards`, see [To 0.2.1](#card-numbers-stored-by-01)). A host that needs full card numbers must not read them from this bundle. Unicode digits (full-width,
   Arabic-Indic…) and Unicode dashes between digits are read as ASCII before masking.
 - **Utility bill supply address** is left out of CSV exports by default (Q-DX2-12). Set `export.include_address: true`
   to export it. JSON exports and the review page always show it.
