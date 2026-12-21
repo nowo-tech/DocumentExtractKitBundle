@@ -15,6 +15,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude engine: long generations were cut after `connect_timeout`** (10 s by default). The option was passed to
+  HttpClient as `timeout`, which is the idle timeout, and the API sends no byte while the model generates. The call may
+  now stay silent for the whole `engines.anthropic.timeout` (default 120 s), which still bounds it in total.
+- SECURITY listed two retries for the Claude engine; it makes none inside a call.
+
+### Changed
+
+- `engines.anthropic.connect_timeout` is still accepted and validated but has no effect: HttpClient has no connect
+  timeout on every transport (as already documented for the local vision model engine). An unreachable API address that
+  drops packets now holds the worker for up to `timeout` per attempt.
+
 ## [0.2.1] - 2026-12-21
 
 ### Added

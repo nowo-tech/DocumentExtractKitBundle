@@ -2,6 +2,7 @@
 
 ## Table of contents
 
+- [To 0.2.2](#to-022)
 - [To 0.2.1](#to-021)
   - [Database schema: three-way match](#database-schema-three-way-match)
   - [Purchase orders, delivery notes and the three-way match (opt-in)](#purchase-orders-delivery-notes-and-the-three-way-match-opt-in)
@@ -25,6 +26,17 @@
   - [Scheduling and Messenger](#scheduling-and-messenger)
   - [Enabling remote engines safely](#enabling-remote-engines-safely)
   - [Known limitations to plan for](#known-limitations-to-plan-for)
+
+## To 0.2.2
+
+No schema or code change is needed. Only hosts with the Claude engine on (`engines.anthropic.enabled`) are affected:
+
+- A generation is no longer cut after `engines.anthropic.connect_timeout` (10 s by default). If you raised that option
+  to work around the cut, you can remove it.
+- `engines.anthropic.connect_timeout` is still accepted (1..60) but has no effect. `engines.anthropic.timeout` (default
+  120 s) is the only limit: it bounds the whole call, connection included. An API address that drops packets now holds
+  the worker for up to `timeout` per attempt instead of `connect_timeout`; lower `timeout` if that is too long.
+- `routing.processing_lease` needs no change: its build check already counted `engines.anthropic.timeout`.
 
 ## To 0.2.1
 

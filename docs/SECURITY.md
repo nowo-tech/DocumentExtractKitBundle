@@ -382,7 +382,7 @@ uploaded until the source purge. The utility bill supply address is left out of 
 | `pdfinfo` | 10 s total / 10 s idle | `engines.pdf_info.*` |
 | `pdftotext` | 30 s total / 15 s idle | `engines.pdf_text.*` |
 | `tesseract` per page | 60 s total / 30 s idle | `engines.tesseract.*` |
-| Claude request | 120 s total, 10 s connect, 2 retries, 16 000 output tokens | `engines.anthropic.*` |
+| Claude request | 120 s total, no retry in the call, 16 000 output tokens | `engines.anthropic.*` |
 | Local vision model request | 180 s total, no retry, no redirect, 4 MiB answer, 8 000 output tokens, 10 pages | `engines.openai_compatible.*` |
 | clamd | 5 s connect, 60 s read | `scanner.clamd.*` |
 | Processing lease | 1 800 s (checked against the engine timeouts) | `routing.processing_lease` |

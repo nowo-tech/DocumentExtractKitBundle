@@ -566,7 +566,9 @@ final class ServiceDefinitions
         }
         Requirement::check(class_exists(AnthropicClient::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs anthropic-ai/sdk.');
         Requirement::check(class_exists(Psr18Client::class) && interface_exists(RequestFactoryInterface::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs symfony/http-client and a PSR-17 implementation (nyholm/psr7).');
-        $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['connect_timeout'], 'max_duration' => $anthropic['timeout']]]);
+        // HttpClient's `timeout` is the idle timeout and the API sends no byte while the model generates: it must last as
+        // long as the whole call, which `max_duration` bounds. HttpClient has no connect timeout on every transport.
+        $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['timeout'], 'max_duration' => $anthropic['timeout']]]);
         $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url']]));
         $container->setDefinition(AnthropicExtractor::class, (new Definition(AnthropicExtractor::class, [new Reference(AnthropicClientFactory::class), new Reference(Settings::class), $anthropic['max_tokens'], $anthropic['region'], $anthropic['retention']]))->addTag(self::ENGINE_TAG, ['priority' => 20]));
     }

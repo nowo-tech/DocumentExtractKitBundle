@@ -137,8 +137,8 @@ nowo_document_extract_kit:
             model: claude-haiku-5-5     # runtime setting anthropic_model
             base_url: 'https://api.anthropic.com'   # env-only, https
             max_tokens: 16000           # 1024..64000
-            timeout: 120.0              # seconds of one API request, 5..600
-            connect_timeout: 10.0       # seconds, 1..60
+            timeout: 120.0              # total seconds of one API request, 5..600
+            connect_timeout: 10.0       # no effect since 0.2.2, accepted for compatibility, 1..60 (see Timeouts)
             region: null                # data region stated to administrators (per your provider agreement)
             retention: null             # data retention stated to administrators
         openai_compatible:              # local vision model behind an OpenAI-compatible endpoint (kind remote)
@@ -698,6 +698,13 @@ reservation is one call; a transient failure is a new pipeline attempt). With th
 `tesseract.timeout` (the page render) and twice `pdf_pages.timeout` (with both remote engines on and the defaults: 1180 s). Your own engines' timeouts are yours to fit
 in. Without Messenger, processing runs in the upload request: keep PHP `max_execution_time` (and your server's write
 timeout) above the engines' timeouts, or enable Messenger.
+
+Both remote engines have one time limit, `timeout`: it bounds the whole call (connection, generation and answer), and
+the endpoint may stay silent for all of it, because a model sends no byte while it generates. Neither has a separate
+connect timeout: HttpClient has no option for it on every transport. `anthropic.connect_timeout` is still accepted
+and validated (1..60) but **has no effect since 0.2.2**. Until 0.2.1 it was applied as the longest silence allowed, so
+a generation longer than it (10 s by default) was cut. An endpoint that drops packets holds the worker for up to
+`timeout` per attempt.
 
 ## Rules checked at build time
 
