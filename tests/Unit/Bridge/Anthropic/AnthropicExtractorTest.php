@@ -245,7 +245,7 @@ final class AnthropicExtractorTest extends TestCase
         self::assertSame(['total' => '7'], $this->engine()->extract($this->input('application/pdf'), $this->type)->fields);
     }
 
-    public function testAConnectionErrorNeverReachedTheProvider(): void
+    public function testAConnectionErrorWithoutDetailsCountsAsReached(): void
     {
         $this->http->answers[] = static fn (RequestInterface $request): NetworkExceptionInterface => new class('refused', $request) extends RuntimeException implements NetworkExceptionInterface {
             public function __construct(string $message, private readonly RequestInterface $request)
@@ -261,7 +261,7 @@ final class AnthropicExtractorTest extends TestCase
 
         $e = $this->failure($this->input('application/pdf'));
 
-        self::assertSame(['connection', true, false], [$e->reason, $e->transient, $e->reachedProvider]);
+        self::assertSame(['connection', true, true], [$e->reason, $e->transient, $e->reachedProvider], 'a transport that does not say whether it connected: the call counts');
         self::assertNull($e->usage);
         self::assertNull($e->getPrevious(), 'the provider exception is never chained');
     }

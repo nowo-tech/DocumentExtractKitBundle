@@ -29,8 +29,17 @@
 
 ## To 0.2.2
 
-No schema or code change is needed. Only hosts with the Claude engine on (`engines.anthropic.enabled`) are affected:
+No schema or code change is needed. Only hosts with a remote engine on (`engines.anthropic.enabled`
+or `engines.openai_compatible.enabled`) are affected:
 
+- **Calls cut by a timeout now count towards the daily cap** (`remote.daily_calls`, `remote.daily_pages`), and so do
+  calls whose connection was lost after it was made. Each attempt of a document is one call. If your provider or your
+  own server is slow or unstable the cap is reached sooner: raise `timeout` first, then the cap if it is too tight. A
+  budget guard of your own gets `settle()` instead of `release()` for these calls.
+- The Claude engine fails on a redirect (`redirect`). If `engines.anthropic.base_url` points at a gateway that redirects,
+  set the final address.
+- `base_url` of both engines may be `%env(…)%`. A value that is not allowed leaves the engine unavailable at run time
+  instead of failing the build: check it with `nowo:document-extract:engines`.
 - A generation is no longer cut after `engines.anthropic.connect_timeout` (10 s by default). If you raised that option
   to work around the cut, you can remove it.
 - `engines.anthropic.connect_timeout` is still accepted (1..60) but has no effect. `engines.anthropic.timeout` (default

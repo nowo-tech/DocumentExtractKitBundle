@@ -6,8 +6,11 @@ namespace Nowo\DocumentExtractKitBundle\Bridge\Anthropic;
 
 use Anthropic\Client;
 use Anthropic\RequestOptions;
+use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Psr\Http\Client\ClientInterface;
 use SensitiveParameter;
+
+use function preg_match;
 
 /**
  * Builds the official SDK client for one call: the API key and base URL are always passed explicitly (the SDK then
@@ -18,11 +21,14 @@ use SensitiveParameter;
  */
 final readonly class AnthropicClientFactory
 {
+    /** The base URL rule: https, host, optional port and path. Checked at build time for a literal, on every call always. */
+    public const BASE_URL = '#\Ahttps://[a-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._/-]*)?\z#D';
+
     /**
-     * @param ClientInterface $transport PSR-18 client with a total timeout
+     * @param ClientInterface $transport PSR-18 client with the limits of a call ({@see AnthropicTransport})
      * @param string $baseUrl API base URL (env-only, https)
      *
-     * The timeouts live on `$transport`: the SDK refuses its own `timeout` option with a transport it did not discover.
+     * The limits live on `$transport`: the SDK refuses its own `timeout` option with a transport it did not discover.
      * SDK retries are off (`maxRetries: 0`): one budget reservation is one provider call; a transient failure is
      * retried by the pipeline (a new attempt, a new reservation).
      */
@@ -33,10 +39,24 @@ final readonly class AnthropicClientFactory
     }
 
     /**
+     * Whether the base URL, as resolved at run time, follows {@see self::BASE_URL}.
+     */
+    public function usable(): bool
+    {
+        return preg_match(self::BASE_URL, $this->baseUrl) === 1;
+    }
+
+    /**
      * A client using `$apiKey`.
+     *
+     * @throws EngineFailedException when the base URL is not allowed (nothing is sent)
      */
     public function create(#[SensitiveParameter] string $apiKey): Client
     {
+        if (!$this->usable()) {
+            throw new EngineFailedException('unavailable', false, null, false);
+        }
+
         return new Client(
             apiKey: $apiKey,
             baseUrl: $this->baseUrl,

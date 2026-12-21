@@ -87,11 +87,11 @@ deptrac:
       collectors:
         - type: classLike
           value: '^(Nowo\\(UiKitBundle|FormKitBundle)|Twig)\\'
-    # Bridged packages (optional, suggested): the official Anthropic SDK and the audit bundle.
+    # Bridged packages (optional, suggested): the official Anthropic SDK (with the PSR-17 discovery it uses) and the audit bundle.
     - name: Anthropic
       collectors:
         - type: classLike
-          value: '^Anthropic\\'
+          value: '^(Anthropic|Http\\Discovery)\\'
     - name: BridgedPackages
       collectors:
         - type: classLike

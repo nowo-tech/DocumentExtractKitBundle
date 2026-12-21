@@ -5,26 +5,23 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible;
 
 use JsonException;
+use Nowo\DocumentExtractKitBundle\Bridge\Http\RemoteCall;
 use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Nowo\OutboundUrlGuardBundle\Exception\UnsafeOutboundUrlException;
 use Nowo\OutboundUrlGuardBundle\Guard\OutboundUrlGuardInterface;
 use Nowo\OutboundUrlGuardBundle\Network\PrivateNetworkTarget;
 use SensitiveParameter;
-use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
-use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 use function filter_var;
 use function is_array;
-use function is_numeric;
 use function json_decode;
 use function json_encode;
 use function parse_url;
+use function preg_match;
 use function reset;
 use function rtrim;
-use function strlen;
 use function strtolower;
-use function trim;
 
 use const FILTER_VALIDATE_IP;
 use const JSON_PRESERVE_ZERO_FRACTION;
@@ -58,6 +55,9 @@ final readonly class OpenAiCompatibleClient
     /** Path appended to the base URL. */
     public const PATH = '/chat/completions';
 
+    /** The base URL rule (http only with both switches). Checked at build time for a literal, on every call always. */
+    public const BASE_URL = '#\Ahttps?://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?\z#D';
+
     /**
      * @param OutboundUrlGuardInterface $guard dedicated guard instance (its own `allow_private`)
      * @param string|null $baseUrl endpoint base URL (env-only), null when not configured
@@ -83,9 +83,9 @@ final readonly class OpenAiCompatibleClient
      */
     public function endpoint(): ?string
     {
-        $base  = trim((string) $this->baseUrl);
-        $parts = $base === '' ? false : parse_url($base);
-        if (!is_array($parts) || !isset($parts['scheme'], $parts['host']) || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+        $base  = (string) $this->baseUrl;
+        $parts = preg_match(self::BASE_URL, $base) === 1 ? parse_url($base) : false;
+        if (!is_array($parts) || !isset($parts['scheme'])) {
             return null;
         }
         $scheme = strtolower($parts['scheme']);
@@ -127,45 +127,16 @@ final readonly class OpenAiCompatibleClient
             $headers['Authorization'] = 'Bearer ' . $apiKey;
         }
 
-        try {
-            $response = $this->http->request('POST', $url, [
-                'headers'       => $headers,
-                'body'          => $payload,
-                'max_redirects' => 0,
-                'timeout'       => $this->timeout,
-                'max_duration'  => $this->timeout,
-                'no_proxy'      => '*',
-                'resolve'       => $pin['resolve'] ?? [],
-            ]);
-            $status = $response->getStatusCode();
-            if ($status < 200 || $status >= 300) {
-                $response->cancel();
-
-                throw new EngineFailedException(self::statusReason($status), self::transientStatus($status), null, true);
-            }
-            $length = $response->getHeaders(false)['content-length'][0] ?? null;
-            if (is_numeric($length) && $this->maxResponseBytes < (int) $length) {
-                $response->cancel();
-
-                throw new EngineFailedException('too_large', false, null, true);
-            }
-            $content = '';
-            foreach ($this->http->stream($response) as $chunk) {
-                $content .= $chunk->getContent();
-                if ($this->maxResponseBytes < strlen($content)) {
-                    $response->cancel();
-
-                    throw new EngineFailedException('too_large', false, null, true);
-                }
-            }
-        } catch (TimeoutExceptionInterface) {
-            throw new EngineFailedException('timeout', true, null, true);
-        } catch (TransportExceptionInterface) {
-            throw new EngineFailedException('connection', true, null, false);
+        $answer = (new RemoteCall($this->http, $this->timeout, $this->maxResponseBytes))->send('POST', $url, $headers, $payload, [
+            'no_proxy' => '*',
+            'resolve'  => $pin['resolve'] ?? [],
+        ]);
+        if (!$answer->successful()) {
+            throw new EngineFailedException(self::statusReason($answer->status), self::transientStatus($answer->status), null, true);
         }
 
         try {
-            $envelope = json_decode($content, true, 16, JSON_THROW_ON_ERROR);
+            $envelope = json_decode($answer->content, true, 16, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             throw new EngineFailedException('invalid_output', false, null, true);
         }
@@ -201,11 +172,10 @@ final readonly class OpenAiCompatibleClient
     private static function statusReason(int $status): string
     {
         return match (true) {
-            $status >= 300 && $status < 400 => 'redirect',
-            $status === 408                 => 'timeout',
-            $status === 429                 => 'rate_limited',
-            $status >= 500                  => 'provider_error',
-            default                         => 'rejected',
+            $status === 408 => 'timeout',
+            $status === 429 => 'rate_limited',
+            $status >= 500  => 'provider_error',
+            default         => 'rejected',
         };
     }
 

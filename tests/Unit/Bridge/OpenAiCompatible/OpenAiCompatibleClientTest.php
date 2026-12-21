@@ -15,7 +15,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
-use Symfony\Component\HttpClient\Exception\TimeoutException;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -59,6 +58,7 @@ final class OpenAiCompatibleClientTest extends TestCase
     {
         yield 'https' => ['https://models.example.net/v1/', false, false, 'https://models.example.net/v1/chat/completions'];
         yield 'missing' => [null, false, false, null];
+        yield 'padded' => [' https://models.example.net/v1', false, false, null];
         yield 'blank' => ['  ', false, false, null];
         yield 'not a URL' => ['models', false, false, null];
         yield 'user info' => ['https://user:pass@models.example.net/v1', false, false, null];
@@ -239,14 +239,18 @@ final class OpenAiCompatibleClientTest extends TestCase
 
     public function testTransportFailuresKeepNoProviderMessage(): void
     {
-        $timeout = $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new TimeoutException('Idle timeout for ' . self::KEY)])->complete([], self::KEY), 'timeout', true, true);
+        // The transport does not say whether it connected (no connect_time): the call counts.
+        $timeout = $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new MockResponse([''])])->complete([], self::KEY), 'timeout', true, true);
         self::assertNull($timeout->getPrevious());
 
-        $broken = $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new MockResponse('', ['error' => 'connection refused by ' . self::KEY])])->complete([], self::KEY), 'connection', true, false);
+        $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new MockResponse('', ['error' => 'reset'])])->complete([], self::KEY), 'connection', true, true);
+
+        $broken = $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new MockResponse('', ['error' => 'connection refused by ' . self::KEY, 'connect_time' => 0.0])])->complete([], self::KEY), 'connection', true, false);
         self::assertNull($broken->getPrevious());
         self::assertStringNotContainsString(self::KEY, $broken->getMessage());
 
-        $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new TransportException('reset')])->complete([], self::KEY), 'connection', true, false);
+        // Thrown before there is a response, as for a name that does not resolve.
+        $this->assertFails(fn (): array => $this->client('https://models.example.net/v1', [new TransportException('unresolved')])->complete([], self::KEY), 'connection', true, false);
     }
 
     /**

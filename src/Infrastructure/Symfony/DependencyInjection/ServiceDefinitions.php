@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\DocumentExtractKitBundle\Infrastructure\Symfony\DependencyInjection;
 
 use Anthropic\Client as AnthropicClient;
+use Http\Discovery\Psr17FactoryDiscovery;
 use Nowo\AuditKitBundle\ActionLog\ActionLogRecorderInterface;
 use Nowo\DocumentExtractKitBundle\Application\ApiDocumentPresenter;
 use Nowo\DocumentExtractKitBundle\Application\Auditor;
@@ -24,7 +25,9 @@ use Nowo\DocumentExtractKitBundle\Application\Settings;
 use Nowo\DocumentExtractKitBundle\Application\ThreeWayMatcher;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicClientFactory;
 use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicExtractor;
+use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicTransport;
 use Nowo\DocumentExtractKitBundle\Bridge\AuditKit\AuditKitAuditSink;
+use Nowo\DocumentExtractKitBundle\Bridge\Http\RemoteCall;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\MessengerExtractionQueue;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtraction;
 use Nowo\DocumentExtractKitBundle\Bridge\Messenger\ProcessExtractionHandler;
@@ -140,6 +143,8 @@ use Nowo\TransactionDoctrine\WriteUnit\WriteUnitPolicy;
 use Nowo\UiKitBundle\Dialog\RemoteDialogResponder;
 use Nowo\UiKitBundle\View\ListPage;
 use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\StreamFactoryInterface;
 use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
@@ -149,7 +154,6 @@ use Symfony\Component\DependencyInjection\Exception\InvalidArgumentException;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Form\FormFactoryInterface;
 use Symfony\Component\HttpClient\HttpClient;
-use Symfony\Component\HttpClient\Psr18Client;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
@@ -565,11 +569,16 @@ final class ServiceDefinitions
             return;
         }
         Requirement::check(class_exists(AnthropicClient::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs anthropic-ai/sdk.');
-        Requirement::check(class_exists(Psr18Client::class) && interface_exists(RequestFactoryInterface::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs symfony/http-client and a PSR-17 implementation (nyholm/psr7).');
-        // HttpClient's `timeout` is the idle timeout and the API sends no byte while the model generates: it must last as
-        // long as the whole call, which `max_duration` bounds. HttpClient has no connect timeout on every transport.
-        $http = (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create'])->setArguments([['timeout' => $anthropic['timeout'], 'max_duration' => $anthropic['timeout']]]);
-        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Definition(Psr18Client::class, [$http]), $anthropic['base_url']]));
+        Requirement::check(class_exists(HttpClient::class) && interface_exists(RequestFactoryInterface::class), 'nowo_document_extract_kit.engines.anthropic.enabled needs symfony/http-client and a PSR-17 implementation (nyholm/psr7).');
+        $p = self::P . 'anthropic.';
+        $container->setDefinition($p . 'http_client', (new Definition('Symfony\Contracts\HttpClient\HttpClientInterface'))->setFactory([HttpClient::class, 'create']));
+        // The PSR-17 factories the SDK itself finds.
+        $container->setDefinition(AnthropicTransport::class, new Definition(AnthropicTransport::class, [
+            new Definition(RemoteCall::class, [new Reference($p . 'http_client'), $anthropic['timeout'], AnthropicTransport::MAX_RESPONSE]),
+            (new Definition(ResponseFactoryInterface::class))->setFactory([Psr17FactoryDiscovery::class, 'findResponseFactory']),
+            (new Definition(StreamFactoryInterface::class))->setFactory([Psr17FactoryDiscovery::class, 'findStreamFactory']),
+        ]));
+        $container->setDefinition(AnthropicClientFactory::class, new Definition(AnthropicClientFactory::class, [new Reference(AnthropicTransport::class), $anthropic['base_url']]));
         $container->setDefinition(AnthropicExtractor::class, (new Definition(AnthropicExtractor::class, [new Reference(AnthropicClientFactory::class), new Reference(Settings::class), $anthropic['max_tokens'], $anthropic['region'], $anthropic['retention']]))->addTag(self::ENGINE_TAG, ['priority' => 20]));
     }
 

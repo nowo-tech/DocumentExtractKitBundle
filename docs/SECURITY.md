@@ -164,7 +164,8 @@ A document reaches a remote engine only when **all** of these allow it:
 
 Each decision, allowed or denied with its reason, is audited (`remote_call`). `routing.prefer` defaults to `local`:
 a remote engine runs only when the parsers and local OCR stay below `accept_confidence`. The Claude engine's base URL
-is env-only and must be `https`; so is the local vision model's (below). No URL from a document or a user is ever
+is env-only and must be `https`, checked on every call, and no redirect is followed (any 3xx answer fails the call);
+so is the local vision model's (below). No URL from a document or a user is ever
 fetched (there is no URL input at all).
 Provider region and retention, as stated in the configuration, are stored on the extraction.
 
@@ -382,7 +383,7 @@ uploaded until the source purge. The utility bill supply address is left out of 
 | `pdfinfo` | 10 s total / 10 s idle | `engines.pdf_info.*` |
 | `pdftotext` | 30 s total / 15 s idle | `engines.pdf_text.*` |
 | `tesseract` per page | 60 s total / 30 s idle | `engines.tesseract.*` |
-| Claude request | 120 s total, no retry in the call, 16 000 output tokens | `engines.anthropic.*` |
+| Claude request | 120 s total, no retry in the call, no redirect, 4 MiB answer, 16 000 output tokens | `engines.anthropic.*` |
 | Local vision model request | 180 s total, no retry, no redirect, 4 MiB answer, 8 000 output tokens, 10 pages | `engines.openai_compatible.*` |
 | clamd | 5 s connect, 60 s read | `scanner.clamd.*` |
 | Processing lease | 1 800 s (checked against the engine timeouts) | `routing.processing_lease` |
@@ -406,7 +407,8 @@ Without Messenger, engines run in the upload request: enable `messenger.enabled`
   to `previous` until the documents keyed with it are erased or past retention.
 - The default budget guard caps remote **calls and pages** per tenant and day, not spend: `settle()` receives the
   engine's reported usage (tokens, cost) but the default guard does not store it. Alias a token- or cost-aware guard
-  for money caps. The Claude SDK does not retry inside a call (`maxRetries` 0), so one reservation is one request.
+  for money caps. The Claude SDK does not retry inside a call (`maxRetries` 0), so one reservation is one request. A call
+  that is cut (time limit, lost connection) keeps its reservation; only a call that got no connection gives it back.
 - Without Messenger (`messenger.enabled: false`, the default) extraction runs synchronously in the upload request
   (OCR and remote calls can take minutes). Enable Messenger with an async transport in production.
 - A self-hosted model on another machine is still a transfer of the document to that machine and its operator; the

@@ -31,7 +31,10 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Application/SettingsCatalog.php` | FR-SET-001 |
 | `Bridge/Anthropic/AnthropicClientFactory.php` | FR-ENGINE-004 |
 | `Bridge/Anthropic/AnthropicExtractor.php` | FR-ENGINE-004 |
+| `Bridge/Anthropic/AnthropicTransport.php` | FR-ENGINE-004 |
 | `Bridge/AuditKit/AuditKitAuditSink.php` | FR-AUDIT-001 |
+| `Bridge/Http/RemoteAnswer.php` | FR-ENGINE-004, FR-ENGINE-005 |
+| `Bridge/Http/RemoteCall.php` | FR-ENGINE-004, FR-ENGINE-005 |
 | `Bridge/Messenger/MessengerExtractionQueue.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtraction.php` | FR-QUEUE-001 |
 | `Bridge/Messenger/ProcessExtractionHandler.php` | FR-QUEUE-001 |

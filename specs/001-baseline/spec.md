@@ -65,7 +65,7 @@ writes, read-only mapping).
   document is `deferred` with failure `budget` and `retryAfter`, no attempt is spent, `DocumentExtracted` says why,
   and maintenance re-queues it after `retryAfter`.
 - **Given** a granted reservation, **when** the call returns, fails after reaching the provider, or never reaches it,
-  **then** the reservation is settled with the real usage or released.
+  **then** the reservation is settled with the real usage or released (released only when no connection was made).
 - **Given** a host engine that meters itself (`meteredByHost()`), **when** it runs, **then** the bundle guard is not
   asked and its usage event is flagged `hostMetered`; an `EngineBudgetExceededException` from it defers the document.
 - **Given** any engine call, **when** it returns, **then** `ExtractionUsageRecorded` is dispatched right away with a
@@ -159,7 +159,8 @@ Code paths are relative to `src/`.
 - **FR-ENGINE-003**: PDF text and Tesseract OCR through external programs with timeouts —
   `Infrastructure/Engine/{PdfTextEngine,TesseractEngine}.php`, `Infrastructure/Process`.
 - **FR-ENGINE-004**: Claude engine through the official SDK, structured output, stop reason first, untrusted-document
-  system prompt, no exception chaining — `Bridge/Anthropic`.
+  system prompt, no exception chaining, no redirects, size and time caps, https base URL checked per call —
+  `Bridge/Anthropic`, `Bridge/Http`.
 - **FR-ENGINE-005** (0.2): local vision model engine over an OpenAI-compatible endpoint, kind `remote` (budget
   skippable with `count_in_budget: false`), dedicated outbound URL guard per call with the checked address pinned, no
   redirects, size and time caps, env-only `allow_private` / `allow_http`, strict schema shape check of the answer, PDF
