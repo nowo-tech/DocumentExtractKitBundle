@@ -450,8 +450,8 @@ Rules:
 - `name()` is unique, `[a-z][a-z0-9_]{0,31}`. `kind()` is `Parser` (deterministic, free), `Local` (on this host) or
   `Remote` (the document leaves the host: kill switch, tenant opt-in, page cap and budget apply).
 - Throw `EngineDeclinedException` when the input is not for you, `EngineFailedException` with a static reason code
-  (`transient: true` for timeouts, rate limits, overload; `reachedProvider: false` when nothing was sent, so the budget
-  reservation is released), `EngineBudgetExceededException` when your own cap refused the call.
+  (`transient: true` for timeouts, rate limits, overload; `reachedProvider: false` only when you know nothing was sent, so
+  the budget reservation is released; a timeout counts), `EngineBudgetExceededException` when your own cap refused the call.
 - Fill `EngineCandidate::$text` (and `textConfidence`) when you read the document's text, so later engines can use it.
 - An engine whose provider may train on submitted data must not be registered.
 - Your engine's timeouts must fit in `routing.processing_lease` (the build checks only the built-in ones).

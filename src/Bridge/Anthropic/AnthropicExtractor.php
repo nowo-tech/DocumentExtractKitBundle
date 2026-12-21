@@ -7,7 +7,6 @@ namespace Nowo\DocumentExtractKitBundle\Bridge\Anthropic;
 use Anthropic\Client;
 use Anthropic\Core\Exceptions\AnthropicException;
 use Anthropic\Core\Exceptions\APIConnectionException;
-use Anthropic\Core\Exceptions\APITimeoutException;
 use Anthropic\Core\Exceptions\InternalServerException;
 use Anthropic\Core\Exceptions\RateLimitException;
 use Anthropic\Core\Exceptions\RequestTimeoutException;
@@ -47,7 +46,7 @@ use const JSON_THROW_ON_ERROR;
  * answer only fills the schema and is normalised and validated like any other engine's, and it never chooses an
  * action. Usage (tokens) is reported; content, prompts and answers are never logged.
  *
- * Available only when the SDK is installed and an API key is configured (`engines.anthropic`).
+ * Available only when the SDK is installed, the base URL is an allowed https URL and an API key is configured (`engines.anthropic`).
  */
 final readonly class AnthropicExtractor implements DocumentExtractorInterface
 {
@@ -100,7 +99,7 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
      */
     public function isAvailable(TenantId $tenant): bool
     {
-        return class_exists(Client::class) && $this->settings->anthropicApiKey($tenant) !== null;
+        return class_exists(Client::class) && $this->clients->usable() && $this->settings->anthropicApiKey($tenant) !== null;
     }
 
     /**
@@ -172,7 +171,8 @@ final readonly class AnthropicExtractor implements DocumentExtractorInterface
             );
         } catch (AnthropicException $e) {
             // The provider's exception is not chained: its message may echo request details.
-            throw new EngineFailedException(self::reason($e), self::transient($e), null, !($e instanceof APIConnectionException) || $e instanceof APITimeoutException);
+            // A connection failure of a transport that does not say more than that may have reached the provider: it counts.
+            throw new EngineFailedException(self::reason($e), self::transient($e), null, true);
         }
 
         $usage = new EngineUsage($input->pages, $message->usage->inputTokens, $message->usage->outputTokens);

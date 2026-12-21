@@ -98,7 +98,8 @@ runs once as a nested level (savepoint). After the last attempt:
 - Before a remote call that the host does not meter itself, the pipeline asks
   `ExtractionBudgetGuardInterface::reserve()`. A grant carries a `reservationId`; after the call the pipeline calls
   `settle(reservationId, actualUsage)` when the provider was reached and `release(reservationId)` when it was not
-  (declined, budget exceeded, failure before the provider). A failing guard is logged and never breaks the run; a
+  (declined, budget exceeded, failure before the provider). The built-in remote engines release only when no connection
+  was made: a call cut by its time limit or by a lost connection keeps its reservation. A failing guard is logged and never breaks the run; a
   guard that throws on `reserve()` counts as a denial (`guard_error`).
 - A denial with a `retryAfter` (or an engine's `EngineBudgetExceededException`) defers the document with failure
   `budget`, without spending an attempt. It is **not** re-dispatched by the pipeline; the maintenance command re-queues

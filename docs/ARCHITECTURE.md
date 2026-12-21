@@ -57,7 +57,8 @@ src/Infrastructure/Symfony/ Command (console), Controller + Form + Routing (revi
                             DocumentExtractApiController, ApiProblem, ApiOptions), Security (guard, access
                             checkers, actor and tenant resolvers), DependencyInjection (configuration tree, service
                             definitions, compiler passes)
-src/Bridge/Anthropic/       AnthropicExtractor, AnthropicClientFactory (anthropic-ai/sdk)
+src/Bridge/Http/            RemoteCall, RemoteAnswer: one bounded HTTP call of a remote engine
+src/Bridge/Anthropic/       AnthropicExtractor, AnthropicClientFactory, AnthropicTransport (anthropic-ai/sdk)
 src/Bridge/OpenAiCompatible/ OpenAiCompatibleExtractor, OpenAiCompatibleClient (symfony/http-client contracts,
                             nowo-tech/outbound-url-guard-bundle)
 src/Bridge/Messenger/       ProcessExtraction, ProcessExtractionHandler, MessengerExtractionQueue

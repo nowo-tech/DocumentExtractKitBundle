@@ -63,11 +63,12 @@ abstract class KernelTestCase extends TestCase
      * @param array<string, mixed> $config
      * @param array<string, bool> $features
      * @param 'first'|'named'|'second'|'standard' $host
+     * @param array<string, string> $env environment variables of the kernel
      */
-    protected function boot(array $config = [], array $features = [], string $host = 'standard', bool $schema = true): ContainerInterface
+    protected function boot(array $config = [], array $features = [], string $host = 'standard', bool $schema = true, array $env = []): ContainerInterface
     {
         $this->kernel?->shutdown();
-        $this->kernel = new TestKernel($config, $features, $host);
+        $this->kernel = new TestKernel($config, $features, $host, $env);
         $this->kernel->boot();
         if ($schema) {
             $manager = $this->container()->get('nowo_document_extract_kit.entity_manager');
