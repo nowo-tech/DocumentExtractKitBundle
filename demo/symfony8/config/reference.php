@@ -1999,7 +1999,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *             base_url?: scalar|Param|null, // API base URL (env-only, https). // Default: "https://api.anthropic.com"
  *             max_tokens?: int|Param, // Default: 16000
  *             timeout?: float|Param, // Total seconds of one API request. // Default: 120.0
- *             connect_timeout?: float|Param, // Default: 10.0
+ *             connect_timeout?: float|Param, // No effect since 0.2.2 (accepted for compatibility): HttpClient has no connect timeout on every transport; timeout bounds the whole call. // Default: 10.0
  *             region?: scalar|Param|null, // Data region stated to administrators (per your agreement with the provider). // Default: null
  *             retention?: scalar|Param|null, // Data retention stated to administrators (per your agreement with the provider). // Default: null
  *         },

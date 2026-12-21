@@ -346,7 +346,7 @@ final class ConfigurationTree
                             ->end()
                             ->integerNode('max_tokens')->min(1024)->max(64000)->defaultValue(16000)->end()
                             ->floatNode('timeout')->info('Total seconds of one API request.')->min(5)->max(600)->defaultValue(120.0)->end()
-                            ->floatNode('connect_timeout')->min(1)->max(60)->defaultValue(10.0)->end()
+                            ->floatNode('connect_timeout')->info('No effect since 0.2.2 (accepted for compatibility): HttpClient has no connect timeout on every transport; timeout bounds the whole call.')->min(1)->max(60)->defaultValue(10.0)->end()
                             ->scalarNode('region')->info('Data region stated to administrators (per your agreement with the provider).')->defaultNull()->end()
                             ->scalarNode('retention')->info('Data retention stated to administrators (per your agreement with the provider).')->defaultNull()->end()
                         ->end()

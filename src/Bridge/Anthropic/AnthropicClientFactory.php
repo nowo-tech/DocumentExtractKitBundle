@@ -19,7 +19,7 @@ use SensitiveParameter;
 final readonly class AnthropicClientFactory
 {
     /**
-     * @param ClientInterface $transport PSR-18 client with connect and total timeouts
+     * @param ClientInterface $transport PSR-18 client with a total timeout
      * @param string $baseUrl API base URL (env-only, https)
      *
      * The timeouts live on `$transport`: the SDK refuses its own `timeout` option with a transport it did not discover.
