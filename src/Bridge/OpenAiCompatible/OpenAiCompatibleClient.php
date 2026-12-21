@@ -78,17 +78,24 @@ final readonly class OpenAiCompatibleClient
     }
 
     /**
+     * Whether a base URL follows {@see self::BASE_URL}, with a port up to 65535 (`parse_url()` refuses a higher one).
+     */
+    public static function allows(string $baseUrl): bool
+    {
+        return preg_match(self::BASE_URL, $baseUrl) === 1 && parse_url($baseUrl) !== false;
+    }
+
+    /**
      * The endpoint URL, or null when the base URL is missing or not allowed (scheme, user info, query, fragment).
      * Checks the form only: the network policy is the guard's, on every call.
      */
     public function endpoint(): ?string
     {
-        $base  = (string) $this->baseUrl;
-        $parts = preg_match(self::BASE_URL, $base) === 1 ? parse_url($base) : false;
-        if (!is_array($parts) || !isset($parts['scheme'])) {
+        $base = (string) $this->baseUrl;
+        if (!self::allows($base)) {
             return null;
         }
-        $scheme = strtolower($parts['scheme']);
+        $scheme = parse_url($base, PHP_URL_SCHEME);
         if ($scheme !== 'https' && !($scheme === 'http' && $this->allowHttp && $this->allowPrivate)) {
             return null;
         }

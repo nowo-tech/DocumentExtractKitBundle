@@ -21,8 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   limit, or whose connection was lost after the request was sent, gave its budget reservation back and was tried again,
   so a tenant could go over `remote.daily_calls` and `remote.daily_pages`. The reservation is now released only when no
   connection was made; when that cannot be known, the call counts. Such a call fails with the reason `timeout` when it
-  used up its time limit, otherwise `connection`. Every call also opens its own connection, so the HTTP client never
-  sends a request a second time by itself.
+  used up its time limit, otherwise `connection`. With curl or PHP streams every call also opens its own connection, so
+  that a request is not sent a second time over a connection that was kept.
 - **The Claude engine no longer follows redirects.** A `307` or `308` answer made it send the document to the address in
   the answer. Any 3xx answer now fails the call (`redirect`, not retried), as in the local vision model engine.
 
@@ -34,6 +34,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`%env(…)%` works in `base_url`** of both remote engines; the container did not build with it. The resolved URL is
   checked on every call with the rules of a literal one (https only for the Claude engine): with a URL that is not
   allowed the engine is not available and nothing is sent.
+- **`%env(…)%` works as the whole `scanner.clamd.dsn`**, as README and INSTALLATION show it; the container did not build
+  with it. The resolved DSN is checked on every scan with the rule of a literal one: with a value that is not allowed
+  every upload is refused with `scan_failed`, and the value is not printed.
+- A port above 65535 is refused in `base_url` of both remote engines and in `scanner.clamd.dsn`. The Claude engine used up
+  a call of the daily cap with such a URL although nothing was sent.
 - The answer of the Claude engine is read up to 4 MiB; a larger one fails with `too_large`.
 - SECURITY listed two retries for the Claude engine; it makes none inside a call.
 

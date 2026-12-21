@@ -81,6 +81,9 @@ final class ConfigurationTreeTest extends TestCase
         self::assertSame(['date' => 0, 'amount' => 1], self::at($config, 'engines', 'csv', 'mappings', 'bank', 'columns'));
         self::assertSame(',', self::at($config, 'engines', 'csv', 'mappings', 'bank', 'delimiter'));
         self::assertSame('/admin/documents', self::at($config, 'ui', 'path_prefix'));
+
+        $ports = self::process(['engines' => ['anthropic' => ['base_url' => 'https://api.example.com:65535'], 'openai_compatible' => ['base_url' => 'https://models.example.net:65535/v1']]]);
+        self::assertSame(['https://api.example.com:65535', 'https://models.example.net:65535/v1'], [self::at($ports, 'engines', 'anthropic', 'base_url'), self::at($ports, 'engines', 'openai_compatible', 'base_url')]);
     }
 
     #[Test]
@@ -135,6 +138,10 @@ final class ConfigurationTreeTest extends TestCase
         yield 'mapping' => [['doctrine' => ['mapping' => 'yaml']], 'mapping'];
         yield 'dsn' => [['scanner' => ['clamd' => ['dsn' => 'http://clamav']]], 'dsn must start with unix:// or tcp://'];
         yield 'dsn type' => [['scanner' => ['clamd' => ['dsn' => 1]]], 'dsn must start'];
+        yield 'dsn empty' => [['scanner' => ['clamd' => ['dsn' => '']]], 'dsn must start with unix:// or tcp://; it is empty'];
+        yield 'dsn port' => [['scanner' => ['clamd' => ['dsn' => 'tcp://clamav:65536']]], 'dsn must start with unix:// or tcp://'];
+        yield 'base url port' => [['engines' => ['anthropic' => ['base_url' => 'https://api.example.com:65536']]], 'base_url must be an https URL'];
+        yield 'local base url port' => [['engines' => ['openai_compatible' => ['base_url' => 'https://models.example.net:99999/v1']]], 'openai_compatible.base_url must be an http(s) URL'];
         yield 'languages' => [['engines' => ['tesseract' => ['languages' => 'spa eng']]], 'languages must look like'];
         yield 'languages type' => [['engines' => ['tesseract' => ['languages' => 1]]], 'languages must look like'];
         yield 'memory limit too small' => [['engines' => ['memory_limit' => 1048576]], 'memory_limit must be 0 or at least 67108864'];

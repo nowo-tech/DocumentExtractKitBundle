@@ -355,7 +355,8 @@ candidates; with a cipher the `line` and `movement` query tables are not written
 ## Scanner
 
 The scan is mandatory. `scanner.clamd.dsn` accepts `unix:///path/clamd.ctl`, `tcp://host:3310` or an `%env()%`
-placeholder. A scanner error (daemon down, timeout) refuses the upload with `scan_failed`.
+placeholder, whose value is checked on every scan. A scanner error (daemon down, timeout, a DSN that is not allowed)
+refuses the upload with `scan_failed`.
 
 ## Engines and routing
 
@@ -708,6 +709,7 @@ a generation longer than it (10 s by default) was cut. An endpoint that drops pa
 `timeout` per attempt.
 
 A call that is cut counts towards the daily cap: its budget reservation is released only when no connection was made.
+If you decorate an engine's HTTP client with a retrying client, one reservation covers several requests.
 
 Install `ext-curl` in production. Without it (and without `amphp/http-client`) HttpClient uses PHP streams, where an
 endpoint that sends its response headers very slowly, byte by byte, is not bounded by `timeout`.

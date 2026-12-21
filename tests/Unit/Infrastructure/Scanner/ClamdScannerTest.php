@@ -7,15 +7,22 @@ namespace Nowo\DocumentExtractKitBundle\Tests\Unit\Infrastructure\Scanner;
 use Nowo\DocumentExtractKitBundle\Domain\Port\ScanVerdict;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Scanner\ClamdScanner;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
 use function dirname;
+use function fclose;
 use function file_get_contents;
 use function file_put_contents;
 use function sha1;
 use function str_contains;
 use function str_repeat;
+use function stream_socket_accept;
+use function stream_socket_get_name;
+use function stream_socket_server;
+use function strlen;
+use function substr;
 
 use const PHP_BINARY;
 
@@ -129,5 +136,45 @@ final class ClamdScannerTest extends TestCase
     public function testUnreadableFileIsAnErrorWithoutConnecting(): void
     {
         self::assertSame(ScanVerdict::Error, (new ClamdScanner('unix://' . $this->dir . '/missing.sock'))->scan($this->dir . '/does-not-exist'));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function dsns(): iterable
+    {
+        yield 'unix' => ['unix:///run/clamav/clamd.ctl', true];
+        yield 'tcp' => ['tcp://clamav:3310', true];
+        yield 'tcp, IPv6' => ['tcp://[::1]:3310', true];
+        yield 'highest port' => ['tcp://clamav:65535', true];
+        yield 'port above the highest' => ['tcp://clamav:65536', false];
+        yield 'five digit port' => ['tcp://clamav:99999', false];
+        yield 'tcp without a host' => ['tcp://', false];
+        yield 'empty' => ['', false];
+        yield 'no scheme' => ['clamav:3310', false];
+        yield 'other scheme' => ['udp://clamav:3310', false];
+    }
+
+    #[DataProvider('dsns')]
+    public function testTheDsnRule(string $dsn, bool $allowed): void
+    {
+        self::assertSame($allowed, ClamdScanner::allows($dsn));
+    }
+
+    /**
+     * PHP would connect with these values: a bare address means tcp, and a port above 65535 may wrap around.
+     */
+    public function testADsnThatIsNotAllowedFailsClosedWithoutConnecting(): void
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertIsResource($server);
+        $address = (string) stream_socket_get_name($server, false);
+        $port    = (int) substr($address, strlen('127.0.0.1:'));
+
+        foreach ([$address, 'tcp://127.0.0.1:' . ($port + 65536), ''] as $dsn) {
+            self::assertSame(ScanVerdict::Error, (new ClamdScanner($dsn, 0.5, 1))->scan($this->file('data')), $dsn);
+            self::assertFalse(@stream_socket_accept($server, 0.0), $dsn . ' was connected to');
+        }
+        fclose($server);
     }
 }

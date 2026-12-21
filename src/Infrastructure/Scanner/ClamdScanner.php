@@ -14,7 +14,9 @@ use function fread;
 use function fwrite;
 use function is_resource;
 use function pack;
+use function parse_url;
 use function str_ends_with;
+use function str_starts_with;
 use function stream_set_timeout;
 use function stream_socket_client;
 use function strlen;
@@ -24,7 +26,8 @@ use function trim;
  * Scans through a ClamAV daemon (`clamd`) with `INSTREAM` over a Unix or TCP socket (`scanner.clamd.dsn`, env-only:
  * `unix:///run/clamav/clamd.sock` or `tcp://clamav:3310`), with a connect and a read timeout. Anything but an
  * explicit `OK` is not clean: a `FOUND` answer is infected, every other outcome (timeout, size limit, broken socket)
- * is an error, so intake fails closed.
+ * is an error, so intake fails closed. A DSN that is not allowed ({@see self::allows()}) is such an error too: nothing
+ * is connected to, and the DSN is not printed.
  */
 final readonly class ClamdScanner implements MalwareScannerInterface
 {
@@ -39,10 +42,22 @@ final readonly class ClamdScanner implements MalwareScannerInterface
     }
 
     /**
+     * The DSN rule: `unix://` or `tcp://`, with a port up to 65535. Checked at build time for a literal, on every scan
+     * always (an environment variable is only known then).
+     */
+    public static function allows(string $dsn): bool
+    {
+        return str_starts_with($dsn, 'unix://') || (str_starts_with($dsn, 'tcp://') && parse_url($dsn) !== false);
+    }
+
+    /**
      * {@inheritDoc}
      */
     public function scan(string $path): ScanVerdict
     {
+        if (!self::allows($this->dsn)) {
+            return ScanVerdict::Error;
+        }
         $file = @fopen($path, 'r');
         if (!is_resource($file)) {
             return ScanVerdict::Error;

@@ -228,7 +228,7 @@ final class RemoteCallLimitsTest extends KernelTestCase
     public static function badBaseUrls(): iterable
     {
         foreach ([self::CLAUDE, self::LOCAL] as $engine) {
-            foreach (['', 'model.test.invalid', 'ftp://model.test.invalid', 'https://user:pass@model.test.invalid', 'https://model.test.invalid/?a=b', 'https://model.test.invalid/#a', "https://model.test.invalid\n", 'https://model.test.invalid:99999999'] as $url) {
+            foreach (['', 'model.test.invalid', 'ftp://model.test.invalid', 'https://user:pass@model.test.invalid', 'https://model.test.invalid/?a=b', 'https://model.test.invalid/#a', "https://model.test.invalid\n", 'https://model.test.invalid:99999999', 'https://model.test.invalid:65536', 'https://model.test.invalid:99999/v1'] as $url) {
                 yield $engine . ' "' . trim($url) . '"' . ($url === trim($url) ? '' : ' with a line break') => [$engine, $url];
             }
         }

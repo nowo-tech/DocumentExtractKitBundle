@@ -11,6 +11,7 @@ use Nowo\DocumentExtractKitBundle\Bridge\Anthropic\AnthropicClientFactory;
 use Nowo\DocumentExtractKitBundle\Bridge\OpenAiCompatible\OpenAiCompatibleClient;
 use Nowo\DocumentExtractKitBundle\Domain\Document\PartyKeys;
 use Nowo\DocumentExtractKitBundle\Infrastructure\Engine\CsvMapping;
+use Nowo\DocumentExtractKitBundle\Infrastructure\Scanner\ClamdScanner;
 use Nowo\RuntimeSettingContract\Bridge\Symfony\DependencyInjection\RuntimeSettingsConfiguration;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
@@ -176,12 +177,16 @@ final class ConfigurationTree
                                 ->info('clamd socket (env-only): unix:///path/clamd.ctl or tcp://host:3310.')
                                 ->defaultValue('unix:///run/clamav/clamd.ctl')
                                 ->validate()
-                                    ->ifTrue(static fn (mixed $d): bool => !is_string($d) || (!str_contains($d, '%env(') && !str_starts_with($d, 'unix://') && !str_starts_with($d, 'tcp://')))
-                                    ->thenInvalid('nowo_document_extract_kit.scanner.clamd.dsn must start with unix:// or tcp://; got %s.')
+                                    ->ifTrue(static fn (mixed $d): bool => !is_string($d) || (!self::fromEnv($d) && !ClamdScanner::allows($d)))
+                                    ->thenInvalid('nowo_document_extract_kit.scanner.clamd.dsn must start with unix:// or tcp:// and be a valid address; got %s.')
                                 ->end()
                             ->end()
                             ->floatNode('connect_timeout')->min(0.1)->max(60)->defaultValue(5.0)->end()
                             ->integerNode('read_timeout')->min(1)->max(600)->defaultValue(60)->end()
+                        ->end()
+                        ->validate()
+                            ->ifTrue(static fn (array $c): bool => $c['dsn'] === '')
+                            ->thenInvalid('nowo_document_extract_kit.scanner.clamd.dsn must start with unix:// or tcp://; it is empty.')
                         ->end()
                     ->end()
                 ->end()
@@ -342,7 +347,7 @@ final class ConfigurationTree
                                 ->info('API base URL (env-only, https).')
                                 ->defaultValue('https://api.anthropic.com')
                                 ->validate()
-                                    ->ifTrue(static fn (mixed $u): bool => !is_string($u) || (!self::fromEnv($u) && preg_match(AnthropicClientFactory::BASE_URL, $u) !== 1))
+                                    ->ifTrue(static fn (mixed $u): bool => !is_string($u) || (!self::fromEnv($u) && !AnthropicClientFactory::allows($u)))
                                     ->thenInvalid('nowo_document_extract_kit.engines.anthropic.base_url must be an https URL; got %s.')
                                 ->end()
                             ->end()
@@ -366,7 +371,7 @@ final class ConfigurationTree
                                 ->info('Endpoint base URL (env-only); the bundle calls {base_url}/chat/completions. https unless allow_http.')
                                 ->defaultNull()
                                 ->validate()
-                                    ->ifTrue(static fn (mixed $u): bool => $u !== null && (!is_string($u) || (!self::fromEnv($u) && preg_match(OpenAiCompatibleClient::BASE_URL, $u) !== 1)))
+                                    ->ifTrue(static fn (mixed $u): bool => $u !== null && (!is_string($u) || (!self::fromEnv($u) && !OpenAiCompatibleClient::allows($u))))
                                     ->thenInvalid('nowo_document_extract_kit.engines.openai_compatible.base_url must be an http(s) URL without user info, query or fragment.')
                                 ->end()
                             ->end()
@@ -629,11 +634,12 @@ final class ConfigurationTree
     }
 
     /**
-     * Whether a base URL holds an environment variable, so its value is only known at run time and is checked there.
-     * Symfony shows this rule the `%env()%` text, its internal placeholder, or an empty string standing for the value.
+     * Whether a base URL or DSN holds an environment variable, so its value is only known at run time and is checked
+     * there. Symfony shows this rule the `%env()%` text, its internal placeholder, or an empty string standing for the
+     * value; a literal empty value is refused by a rule on the parent node, which sees the placeholder instead.
      */
-    private static function fromEnv(string $url): bool
+    private static function fromEnv(string $value): bool
     {
-        return $url === '' || str_contains($url, '%env(') || preg_match('/env_[0-9a-f]{16}_\w+_[0-9a-f]{32}/', $url) === 1;
+        return $value === '' || str_contains($value, '%env(') || preg_match('/env_[0-9a-f]{16}_\w+_[0-9a-f]{32}/', $value) === 1;
     }
 }

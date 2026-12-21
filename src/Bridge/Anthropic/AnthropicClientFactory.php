@@ -10,6 +10,7 @@ use Nowo\DocumentExtractKitBundle\Domain\Exception\EngineFailedException;
 use Psr\Http\Client\ClientInterface;
 use SensitiveParameter;
 
+use function parse_url;
 use function preg_match;
 
 /**
@@ -39,11 +40,19 @@ final readonly class AnthropicClientFactory
     }
 
     /**
-     * Whether the base URL, as resolved at run time, follows {@see self::BASE_URL}.
+     * Whether a base URL follows {@see self::BASE_URL}, with a port up to 65535 (`parse_url()` refuses a higher one).
+     */
+    public static function allows(string $baseUrl): bool
+    {
+        return preg_match(self::BASE_URL, $baseUrl) === 1 && parse_url($baseUrl) !== false;
+    }
+
+    /**
+     * Whether the base URL, as resolved at run time, is allowed ({@see self::allows()}).
      */
     public function usable(): bool
     {
-        return preg_match(self::BASE_URL, $this->baseUrl) === 1;
+        return self::allows($this->baseUrl);
     }
 
     /**
