@@ -49,6 +49,7 @@ final class ScratchJanitor
      */
     public static function purge(string $dir): void
     {
+        // @igor-ignore - removal half of the push in track() (ignored there): callers purge in a finally, so the list is bounded to the running document
         unset(self::$live[$dir]);
         if (is_link($dir) || !is_dir($dir)) {
             return;
