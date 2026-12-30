@@ -539,12 +539,17 @@ wins. To override one, create the same relative path under `templates/bundles/No
 | `index.html.twig` | List of extractions (filters, rows, pager) |
 | `upload.html.twig` | Upload form |
 | `show.html.twig` | Review page (fields, issues, source preview, actions) |
+| `row.html.twig` | Form page to add, edit or remove one row of a list |
 | `message.html.twig` | Notice page shown after an action |
 | `_upload_fragment.html.twig` | Dialog body of the upload form (form, root errors, actions row), answered instead of `upload.html.twig` when the request carries `X-Nowo-Dialog: 1` |
+| `_row_fragment.html.twig` | Dialog body of the row form (form, root errors, actions row), answered instead of `row.html.twig` when the request carries `X-Nowo-Dialog: 1` |
+| `_row_summary.html.twig` | Values of the row to remove; included by `row.html.twig` and `_row_fragment.html.twig` |
 
-The bundle ships one partial, `_upload_fragment.html.twig`; every other subpath above is a page that extends a UiKit page template, so a surgical override
-can extend the vendor template (`{% extends '@!NowoDocumentExtractKitBundle/show.html.twig' %}`) and replace one block
-(`nowo_ui_list_filters`, `nowo_ui_list_row`, `nowo_ui_list_after`, `nowo_ui_show_after`) instead of copying the file.
+The three subpaths that start with `_` are partials. The other five are pages that extend a UiKit page template, so a
+surgical override can extend the vendor template (`{% extends '@!NowoDocumentExtractKitBundle/show.html.twig' %}`) and
+replace one block (`nowo_ui_list_filters`, `nowo_ui_list_row`, `nowo_ui_list_after`, `nowo_ui_show_after`,
+`nowo_ui_form_body`) instead of copying the file. The two dialog bodies extend the UiKit fragment layout and have one
+block, `body`; `_row_summary.html.twig` has no block, so copy the whole file to change it.
 
 Freeze versus update: a file in `templates/bundles/NowoDocumentExtractKitBundle/` hides the vendor file at that path
 until you delete or merge it, so it does not pick up the bundle's fixes on `composer update`. Prefer `ui.layout`, the
