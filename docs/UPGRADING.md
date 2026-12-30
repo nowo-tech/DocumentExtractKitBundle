@@ -11,6 +11,7 @@
 - [To 0.2.0](#to-020)
   - [Database schema: `request_fingerprint`](#database-schema-request_fingerprint)
   - [REST API (opt-in)](#rest-api-opt-in)
+  - [Local vision model engine (opt-in)](#local-vision-model-engine-opt-in)
   - [Row corrections](#row-corrections)
   - [Database schema: split Norma 43 files](#database-schema-split-norma-43-files)
   - [New document types and card number masking](#new-document-types-and-card-number-masking)

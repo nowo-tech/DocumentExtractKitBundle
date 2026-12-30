@@ -2,7 +2,7 @@
 
 **Feature Branch**: `001-baseline`
 **Created**: 2026-12-16
-**Status**: Baseline of release 0.1.0 (core pipeline, engines, review UI, console, Messenger) — not tagged yet
+**Status**: Baseline of the package up to release 0.2.2 (first written for 0.1.0: core pipeline, engines, review UI, console, Messenger)
 **Input**: The 0.1.0 contract (owner answers Q-DX-1 … 12 of 2026-12-16, all as recommended, plus the host-integration
 scope addition of the same day), the host port-shape review P-01 … P-20 folded into 0.1.0, and the 0.1.0 source tree.
 
@@ -20,8 +20,8 @@ engines), normalised into a document type, validated deterministically (sums, ta
 left `pending_review`. A reviewer corrects, approves or rejects it on the review pages; approved data is exported as
 JSON or CSV and announced by events. The configuration root is `nowo_document_extract_kit` (strict). Main surfaces:
 the ports in `src/Domain/Port`, the application services in `src/Application`, the review UI
-(`Infrastructure/Symfony/Controller`), the commands `nowo:document-extract:{intake,process,maintain,engines,settings,export,personal-data}`,
-the Messenger bridge and the six tables `<prefix>document_extraction*` / `<prefix>document_extract_usage` (DBAL
+(`Infrastructure/Symfony/Controller`), the commands `nowo:document-extract:{intake,process,maintain,engines,settings,export,personal-data,mask-cards}`,
+the Messenger bridge and the eight tables `<prefix>document_extraction*` / `<prefix>document_extract_usage` (DBAL
 writes, read-only mapping).
 
 ## User scenarios
@@ -124,6 +124,13 @@ writes, read-only mapping).
 - **Given** a worker that dies while processing, **when** the processing lease expires, **then** maintenance re-queues
   the document; a document still inside its lease is never re-queued.
 
+### US-10 — Match invoices, orders and delivery notes (Priority: P2, 0.2.1)
+
+- **Given** `three_way_match.enabled` with a key secret, **when** documents of one tenant name the same purchase order
+  and supplier, **then** they are proposed to each other with their line issues (codes and line positions only).
+- **Given** a proposal, **when** a reviewer confirms or rejects it, **then** the decision is audited and nothing is
+  approved, changed or linked to host records.
+
 ## Requirements
 
 Code paths are relative to `src/`.
@@ -180,6 +187,21 @@ Code paths are relative to `src/`.
   `Infrastructure/Dbal/DbalBudgetGuard.php`, `Domain/Exception/EngineBudgetExceededException.php`.
 - **FR-TYPE-001**: document types with JSON schema, `schema_version`, normalisation, CSV columns and validators;
   host types by tag — `Domain/Type`, `Domain/Document`, `Application/DocumentTypeRegistry.php`.
+- **FR-TYPE-002** (0.2.1): the types `purchase_order` and `delivery_note` with their documents and lines, text finders,
+  validation and CSV tables; a delivery note has no prices — `Domain/Type/{PurchaseOrderType,DeliveryNoteType}.php`,
+  `Domain/Document/{PurchaseOrder,OrderLine,DeliveryNote,DeliveryLine}.php`.
+- **FR-TWM-001** (0.2.1): three-way match, off by default: documents of one tenant grouped by an HMAC-SHA256 order key
+  under the env-only `three_way_match.key_secret`, pairs proposed when the suppliers agree, line issues
+  `not_ordered`, `price_mismatch`, `quantity_mismatch`, `not_delivered`, `too_many_lines`; refreshed in the write unit
+  of every extraction write — `Application/ThreeWayMatcher.php`, `Domain/Model/ThreeWayMatch.php`.
+- **FR-TWM-002** (0.2.1): a reviewer confirms or rejects a proposal (review page and REST API); audited as `match`;
+  a proposal is shown only when the viewer may view the other document — `Domain/Model/{MatchDecision,ThreeWayMatch}.php`.
+- **FR-TWM-003** (0.2.1): store port and DBAL default for order keys and proposals, every read scoped to the tenant;
+  tables `document_extraction_match` and `document_extraction_order_key` — `Domain/Port/ThreeWayMatchStoreInterface.php`,
+  `Infrastructure/Dbal/DbalThreeWayMatchStore.php`, `Infrastructure/Doctrine/Entity/DocumentExtraction{Match,OrderKey}.php`.
+- **FR-MASK-001** (0.2.1): `nowo:document-extract:mask-cards` rewrites card numbers of rows stored before 0.2 as
+  masked, in batches, resumable, per tenant, with `--dry-run`, each row only at the version read and without raising
+  it — `Infrastructure/Dbal/DbalCardMasker.php`, `Infrastructure/Symfony/Command/MaskCardsCommand.php`.
 - **FR-VALID-001**: deterministic validation and confidence scale (0..1, three decimals, error fields capped) —
   `Domain/Validation`, `Domain/Support/Decimal.php`. Card numbers (Luhn-valid runs of 13 to 19 digits) keep their last
   four digits in every type before anything is stored, logged, exported or handed on — `Domain/Support/PanMasker.php`.
@@ -194,7 +216,7 @@ Code paths are relative to `src/`.
   changed, moved and removed on the version shown, whole payload re-validated, audit with counts, `DocumentCorrected`
   — `Application/ReviewService.php`, `Domain/Exception/StaleExtractionException.php`, `Domain/Event/DocumentCorrected.php`.
 - **FR-AUTO-001** (0.2): fenced auto-approval, off by default (configuration switch, tenant, type), only listed engines
-  (bank-file parsers by default), no issue of any severity (a masked card number is a warning), no duplicate, no
+  (bank-file parsers by default), every material field filled (0.2.1, `material_missing`), no issue of any severity (a masked card number is a warning), no duplicate, no
   ambiguous party, a clean split file, an optional amount ceiling, a read-confidence threshold of 0.90 at least; written
   in the pipeline's write unit as a conditional status change on the `pending_review` version; audited as `approve` /
   `automatic`, `DocumentApproved::$automatic`; reopen within `reopen_hours` by a reviewer with `approve` access
@@ -232,9 +254,9 @@ Code paths are relative to `src/`.
   `Bridge/AuditKit`, `Infrastructure/Symfony/DependencyInjection/Compiler/AuditSinkPass.php`.
 - **FR-CONC-001**: DBAL write units (transaction-doctrine), conditional updates on `version`, `CONFLICT_001` /
   `CONFLICT_002` with `X-Conflict-Code` — `Domain/Port/WriteRunnerInterface.php`, `Infrastructure/Dbal`.
-- **FR-PERSIST-001**: six tables with prefix, read-only PHP attribute mapping on a chosen entity manager, exact
+- **FR-PERSIST-001**: eight tables with prefix, read-only PHP attribute mapping on a chosen entity manager, exact
   identifier columns — `Infrastructure/Doctrine`, `NowoDocumentExtractKitBundle.php`.
-- **FR-CLI-001**: commands intake, process, maintain, engines, settings, export, personal-data —
+- **FR-CLI-001**: commands intake, process, maintain, engines, settings, export, personal-data, mask-cards —
   `Infrastructure/Symfony/Command`.
 - **FR-ERR-001**: stable error codes `DOCX_001` … `DOCX_009` with static messages — `Domain/Exception`.
 
@@ -308,7 +330,7 @@ make release-check           # all of the above + demo smoke and e2e
 - **SC-006**: the worker tests show no crossed actor, tenant or document and less than 512 KiB memory growth over 100
   requests.
 - **SC-007**: after an erasure nothing the GDPR export returned remains readable, and `DocumentErased` was dispatched.
-- **SC-008**: [code-inventory.md](code-inventory.md) maps **193/193** production files under `src/` (every file, none
+- **SC-008**: [code-inventory.md](code-inventory.md) maps **246/246** production files under `src/` (every file, none
   unmapped) to the requirements above.
 
 ## Key entities
@@ -318,10 +340,10 @@ confidence, party matches, subjects, duplicate of, idempotency key, region, rete
 `SourceFile`, `SubjectRef`, `PartyMatch`, `Receipt`, `Invoice` (`InvoiceLine`, `TaxLine`, `Party`), `BankStatement`
 (`Movement`), `Issue`, `ValidationReport`, `EngineCandidate`, `EngineUsage`, `BudgetDecision`, `AuditEntry`. Tables:
 `document_extraction`, `document_extraction_subject`, `document_extraction_party_key`, `document_extraction_line`,
-`document_extraction_movement`, `document_extract_usage` (with the configured prefix).
+`document_extraction_movement`, `document_extraction_match`, `document_extraction_order_key`, `document_extract_usage`
+(with the configured prefix).
 
-## Non-goals (0.1.0)
+## Non-goals
 
-A REST API, a local vision LLM, auto-approval, more document types, line / movement corrections in the UI, cost
-dashboards, Azure / Mindee engines (see [`docs/ROADMAP.md`](../../docs/ROADMAP.md)). Never: engines that train on
+Cost dashboards, further cloud engines (see [`docs/ROADMAP.md`](../../docs/ROADMAP.md)). Never: engines that train on
 submitted data, actions taken from document content, auto-created or auto-linked host records.

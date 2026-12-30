@@ -150,7 +150,6 @@ Claude engine disabled. `make -C demo/symfony8 up`, then `make test-e2e` for the
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
-- [REST API](docs/API.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)
@@ -164,6 +163,7 @@ Claude engine disabled. `make -C demo/symfony8 up`, then `make test-e2e` for the
 
 ### Additional documentation
 
+- [REST API](docs/API.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Concurrency](docs/CONCURRENCY.md)
 - [Privacy](docs/PRIVACY.md)

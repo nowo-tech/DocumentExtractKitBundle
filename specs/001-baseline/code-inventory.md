@@ -2,7 +2,7 @@
 
 Every production file under `src/` mapped to the functional requirements of [spec.md](spec.md). Keep it in step with `src/` in every pull request (files added, moved or removed).
 
-**Last audited:** 2026-12-20 (0.2.0 slices S6 auto-approval and S7 HEIC conversion added; earlier: the full REQ audit of 2026-12-17).
+**Last audited:** 2026-12-30 (0.2.2: the three-way match, purchase order and delivery note, card masking, PNG check and auto-approval build warning files added; earlier: 2026-12-20, 0.2.0 slices S6 auto-approval and S7 HEIC conversion added; earlier: the full REQ audit of 2026-12-17).
 
 | File (under `src/`) | Requirements |
 |---|---|
@@ -29,6 +29,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Application/ReviewService.php` | FR-REVIEW-001, FR-SUBJ-001 |
 | `Application/Settings.php` | FR-SET-001 |
 | `Application/SettingsCatalog.php` | FR-SET-001 |
+| `Application/ThreeWayMatcher.php` | FR-TWM-001 |
 | `Bridge/Anthropic/AnthropicClientFactory.php` | FR-ENGINE-004 |
 | `Bridge/Anthropic/AnthropicExtractor.php` | FR-ENGINE-004 |
 | `Bridge/Anthropic/AnthropicTransport.php` | FR-ENGINE-004 |
@@ -45,11 +46,15 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Document/BankStatement.php` | FR-TYPE-001 |
 | `Domain/Document/CardMovement.php` | FR-TYPE-001 |
 | `Domain/Document/CardStatement.php` | FR-TYPE-001 |
+| `Domain/Document/DeliveryLine.php` | FR-TYPE-002 |
+| `Domain/Document/DeliveryNote.php` | FR-TYPE-002 |
 | `Domain/Document/Invoice.php` | FR-TYPE-001 |
 | `Domain/Document/InvoiceLine.php` | FR-TYPE-001 |
 | `Domain/Document/Movement.php` | FR-TYPE-001 |
+| `Domain/Document/OrderLine.php` | FR-TYPE-002 |
 | `Domain/Document/Party.php` | FR-TYPE-001 |
 | `Domain/Document/PartyKeys.php` | FR-PARTY-001, FR-GDPR-001 |
+| `Domain/Document/PurchaseOrder.php` | FR-TYPE-002 |
 | `Domain/Document/Receipt.php` | FR-TYPE-001 |
 | `Domain/Document/TaxLine.php` | FR-TYPE-001 |
 | `Domain/Document/TransferReceipt.php` | FR-TYPE-001 |
@@ -83,10 +88,12 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Model/Extraction.php` | FR-TENANT-001 |
 | `Domain/Model/ExtractionStatus.php` | FR-TENANT-001 |
 | `Domain/Model/ListCursor.php` | FR-API-001 |
+| `Domain/Model/MatchDecision.php` | FR-TWM-002 |
 | `Domain/Model/PartyMatch.php` | FR-PARTY-001 |
 | `Domain/Model/SourceFile.php` | FR-TENANT-001 |
 | `Domain/Model/SubjectRef.php` | FR-SUBJ-001 |
 | `Domain/Model/TenantId.php` | FR-TENANT-001 |
+| `Domain/Model/ThreeWayMatch.php` | FR-TWM-001, FR-TWM-002 |
 | `Domain/Port/AbstractTenantPolicy.php` | FR-AUTO-001, FR-ENGINE-001 |
 | `Domain/Port/AccessCheckerInterface.php` | FR-ACCESS-001 |
 | `Domain/Port/ActorResolverInterface.php` | FR-ENGINE-001 |
@@ -121,15 +128,19 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Domain/Port/SubjectAccessInterface.php` | FR-SUBJ-001 |
 | `Domain/Port/TenantPolicyInterface.php` | FR-ENGINE-001 |
 | `Domain/Port/TenantResolverInterface.php` | FR-ENGINE-001 |
+| `Domain/Port/ThreeWayMatchStoreInterface.php` | FR-TWM-003 |
 | `Domain/Port/WriteRunnerInterface.php` | FR-CONC-001 |
 | `Domain/Support/Coerce.php` | FR-VALID-001 |
 | `Domain/Support/Decimal.php` | FR-VALID-001 |
 | `Domain/Support/PanMasker.php` | FR-VALID-001, FR-GDPR-001 |
+| `Domain/Support/PngImage.php` | FR-ENGINE-006 |
 | `Domain/Type/AbstractDocumentType.php` | FR-TYPE-001 |
 | `Domain/Type/BankStatementType.php` | FR-TYPE-001 |
 | `Domain/Type/CardStatementType.php` | FR-TYPE-001 |
+| `Domain/Type/DeliveryNoteType.php` | FR-TYPE-002 |
 | `Domain/Type/DocumentTypeInterface.php` | FR-TYPE-001 |
 | `Domain/Type/InvoiceType.php` | FR-TYPE-001 |
+| `Domain/Type/PurchaseOrderType.php` | FR-TYPE-002 |
 | `Domain/Type/ReceiptType.php` | FR-TYPE-001 |
 | `Domain/Type/Schema.php` | FR-TYPE-001 |
 | `Domain/Type/SchemaConformance.php` | FR-ENGINE-005, FR-TYPE-001 |
@@ -145,8 +156,10 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Config/ConfiguredConfigProvider.php` | FR-SET-001 |
 | `Infrastructure/Dbal/ConnectionOnlyRegistry.php` | FR-CONC-001 |
 | `Infrastructure/Dbal/DbalBudgetGuard.php` | FR-BUDGET-001, FR-CONC-001 |
+| `Infrastructure/Dbal/DbalCardMasker.php` | FR-MASK-001 |
 | `Infrastructure/Dbal/DbalExtractionStore.php` | FR-CONC-001, FR-INTAKE-002 |
 | `Infrastructure/Dbal/DbalSql.php` | FR-CONC-001 |
+| `Infrastructure/Dbal/DbalThreeWayMatchStore.php` | FR-TWM-003 |
 | `Infrastructure/Dbal/DbalWriteRunner.php` | FR-CONC-001 |
 | `Infrastructure/Dbal/ExtractionRowMapper.php` | FR-CIPHER-001, FR-CONC-001 |
 | `Infrastructure/Dbal/TableNames.php` | FR-CONC-001 |
@@ -154,7 +167,9 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Doctrine/Entity/DocumentExtractUsage.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtraction.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractionLine.php` | FR-PERSIST-001 |
+| `Infrastructure/Doctrine/Entity/DocumentExtractionMatch.php` | FR-TWM-003, FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractionMovement.php` | FR-PERSIST-001 |
+| `Infrastructure/Doctrine/Entity/DocumentExtractionOrderKey.php` | FR-TWM-003, FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractionPartyKey.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/Entity/DocumentExtractionSubject.php` | FR-PERSIST-001 |
 | `Infrastructure/Doctrine/SchemaMetadataListener.php` | FR-PERSIST-001 |
@@ -190,6 +205,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Command/ExportCommand.php` | FR-CLI-001 |
 | `Infrastructure/Symfony/Command/IntakeCommand.php` | FR-CLI-001 |
 | `Infrastructure/Symfony/Command/MaintenanceCommand.php` | FR-CLI-001, FR-MAINT-001 |
+| `Infrastructure/Symfony/Command/MaskCardsCommand.php` | FR-MASK-001, FR-CLI-001 |
 | `Infrastructure/Symfony/Command/PersonalDataCommand.php` | FR-CLI-001, FR-GDPR-001 |
 | `Infrastructure/Symfony/Command/ProcessCommand.php` | FR-CLI-001 |
 | `Infrastructure/Symfony/Command/SettingsCommand.php` | FR-CLI-001, FR-SET-001 |
@@ -200,6 +216,7 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Infrastructure/Symfony/Controller/DocumentExtractController.php` | FR-UI-001 |
 | `Infrastructure/Symfony/Controller/UiOptions.php` | FR-UI-001 |
 | `Infrastructure/Symfony/DependencyInjection/Compiler/AuditSinkPass.php` | FR-AUDIT-001 |
+| `Infrastructure/Symfony/DependencyInjection/Compiler/AutoApprovalEnginesPass.php` | FR-AUTO-001 |
 | `Infrastructure/Symfony/DependencyInjection/Compiler/CsrfProtectionPass.php` | FR-UI-001 |
 | `Infrastructure/Symfony/DependencyInjection/Compiler/RuntimeSettingsPass.php` | FR-CONFIG-001 |
 | `Infrastructure/Symfony/DependencyInjection/ConfigurationTree.php` | FR-CONFIG-001 |
@@ -236,4 +253,4 @@ Every production file under `src/` mapped to the functional requirements of [spe
 | `Resources/views/show.html.twig` | FR-UI-001 |
 | `Resources/views/upload.html.twig` | FR-UI-001 |
 
-**Total production sources: 193**
+**Total production sources: 246**

@@ -18,6 +18,7 @@
   - [Local engines and external programs](#local-engines-and-external-programs)
   - [HEIC / HEIF conversion](#heic--heif-conversion)
   - [Auto-approval](#auto-approval)
+  - [Three-way match](#three-way-match)
   - [Exports](#exports)
   - [Secrets](#secrets)
   - [Logging and audit](#logging-and-audit)
